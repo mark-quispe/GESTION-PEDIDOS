@@ -1,0 +1,211 @@
+/* Inicio en modo claro (Mark, 29/11): fondo gris muy claro, tarjetas blancas con sombra suave
+   y bordes finos, como su referencia. Solo aplica en claro; el oscuro queda igual. */
+:root[data-theme="light"] body:has(.home-skin) {
+  --bg: #f4f5f7;
+  --grid: #eceef1;
+}
+:root[data-theme="light"] .home-skin {
+  --surface: #ffffff;
+  --surface-a: rgba(255, 255, 255, 0.8);
+  --hover: #f3f4f6;
+  --line: #eceef1;
+  --border: #e4e6ea;
+  --border-strong: #cfd3da;
+  --fg: #111418;
+  --fg-2: #3b4048;
+  --muted: #6b7280;
+  --faint: #9aa0a8;
+  --bar: #d6d9de;
+}
+:root[data-theme="light"] .home-skin .bg-surface {
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 2px 8px rgba(16, 24, 40, 0.05);
+}
+:root[data-theme="light"] .home-skin .rounded-xl.bg-surface {
+  border-radius: 16px;
+}
+
+/* Inicio en modo oscuro (Mark, 29/11): casillas en relieve como su referencia —
+   un poco más claras que el fondo, borde finito claro, esquinas más redondas y sombra profunda. */
+:root[data-theme="dark"] .home-skin {
+  --surface: #171718;
+  --line: rgba(255, 255, 255, 0.07);
+}
+:root[data-theme="dark"] .home-skin .bg-surface {
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 1px 2px rgba(0, 0, 0, 0.6),
+    0 8px 20px rgba(0, 0, 0, 0.55),
+    0 22px 48px rgba(0, 0, 0, 0.45);
+}
+:root[data-theme="dark"] .home-skin .rounded-xl.bg-surface {
+  border-radius: 16px;
+}
+
+/* Fila de casillas (Mark, 29/11): la que tiene el mouse se agranda y las demás se encogen. */
+@media (min-width: 1280px) and (hover: hover) {
+  .home-skin .kpi-row { display: flex; }
+  .home-skin .kpi-row > * {
+    flex: 1 1 0;
+    min-width: 0;
+    transition: flex-grow 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .home-skin .kpi-row > *:hover { flex-grow: 1.7; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-skin .kpi-row > * { transition: none; }
+}
+
+/* Columna derecha (Mark, 29/11): igual, pero hacia arriba y abajo. */
+@media (min-width: 1280px) and (hover: hover) {
+  .home-skin .grow-col > * {
+    flex: 1 1 0;
+    min-height: 0;
+    transition: flex-grow 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .home-skin .grow-col > *:hover { flex-grow: 1.5; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-skin .grow-col > * { transition: none; }
+}
+
+/* Casillas de abajo (Mark, 29/11): al pasar el mouse también crecen hacia arriba encogiendo la agenda. */
+@media (min-width: 1280px) and (hover: hover) {
+  .home-skin .left-col > :nth-child(2) {
+    max-height: 420px;
+    overflow: hidden;
+    transition: max-height 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .home-skin .left-col:has(> :nth-child(3) > :hover) > :nth-child(2) { max-height: 260px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-skin .left-col > :nth-child(2) { transition: none; }
+}
+
+/* Agenda y barra de arriba (Mark, 29/11): todo crece al pasar el mouse. */
+@media (min-width: 1280px) and (hover: hover) {
+  .home-skin .left-col > :nth-child(2) {
+    min-height: 0;
+    transition: max-height 320ms cubic-bezier(0.32, 0.72, 0, 1), min-height 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .home-skin .left-col > :nth-child(2):hover { max-height: 560px; min-height: 520px; }
+  .home-skin .top-actions form {
+    transition: width 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .home-skin .top-actions form:hover,
+  .home-skin .top-actions form:focus-within { width: 460px; }
+  .home-skin .top-actions :is(a, button) {
+    transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .home-skin .top-actions :is(a, button):hover { transform: scale(1.08); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-skin .top-actions *, .home-skin .left-col > * { transition: none !important; }
+}
+/* Tomar ocupa su propio espacio, sin cubrir el titulo. */
+@media (hover: hover) and (pointer: fine) {
+  .home-skin .home-take-slot {
+    position: relative;
+    z-index: 1;
+    max-width: 0;
+    margin-right: 0;
+    overflow: hidden;
+    transform: none;
+    transition: max-width 220ms ease-out, margin-right 220ms ease-out, opacity 180ms ease-out;
+  }
+
+  .home-skin .reveal:is(:hover, :focus-within) .home-take-slot {
+    max-width: 120px;
+    margin-right: 12px;
+    overflow: visible;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-skin .reveal:is(:hover, :focus-within) .home-take-slot:has(.take:not(:disabled)) {
+    will-change: transform;
+    animation: home-take-pulse 1400ms ease-in-out infinite;
+  }
+}
+
+@keyframes home-take-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.07); }
+}
+
+.home-skin .reveal .home-take-slot:has(.take:disabled) {
+  max-width: 120px;
+  margin-right: 12px;
+  overflow: visible;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.home-skin .take[data-taken] {
+  opacity: 1;
+  border-color: var(--success);
+  color: var(--success);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-skin .take[data-taken] {
+    animation:
+      home-take-confirm 360ms ease-out both,
+      home-taken-depart 1640ms linear 360ms forwards;
+  }
+
+  .home-skin .take-taken-label {
+    display: inline-block;
+  }
+}
+
+@keyframes home-take-confirm {
+  0% { transform: scale(1); }
+  45% { transform: scale(0.82); }
+  75% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+@keyframes home-taken-depart {
+  0%, 15% { transform: translate3d(0, 0, 0); opacity: 1; }
+  60% { transform: translate3d(138px, 0, 0); opacity: 1; }
+  100% { transform: translate3d(260px, 0, 0); opacity: 0; }
+}
+
+/* Aumento suave de los items de Inicio, sin desplazar las filas vecinas. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .home-skin .row {
+    position: relative;
+    transition:
+      background-color 150ms var(--ease-out),
+      opacity 220ms ease-out,
+      border-radius 220ms cubic-bezier(0.32, 0.72, 0, 1),
+      scale 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .home-skin .row:hover {
+    z-index: 1;
+    border-radius: 12px;
+    scale: 1.12;
+  }
+
+  .home-skin .scroll-thin:has(.row:hover) .row:not(:hover) {
+    opacity: 0.55;
+  }
+
+  /* El relieve puede sobresalir de todos los contenedores de la tarjeta. */
+  .home-skin section:has(.row:hover),
+  .home-skin .scroll-thin:has(.row:hover),
+  .home-skin .left-col > :nth-child(2):has(.row:hover) {
+    overflow: visible;
+  }
+
+  .home-skin section:has(.row:hover) {
+    position: relative;
+    z-index: 2;
+  }
+}
+

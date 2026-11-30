@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Search, Sparkles } from "lucide-react";
+import { ChevronDown, Plus, Search, Sparkles } from "lucide-react";
 import type { TarifaItem } from "@/lib/queries/catalog";
 import { lineAmount, normalizeText } from "@/lib/domain";
 import { cn } from "@/lib/utils";
@@ -10,7 +10,7 @@ import { Kbd } from "@/components/jobs/bits";
 /**
  * Agregar ítem (RF-59): buscador por código o nombre con el precio ya calculado
  * con el ciclo. Avisa si ya está en el trabajo. ↑↓ para elegir, Enter agrega 1.
- * Personalizado siempre al final (RF-68).
+ * Personalizado al inicio y al final de la lista (Mark, 28/11).
  */
 export function ItemPicker({
   tarifario,
@@ -27,7 +27,9 @@ export function ItemPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [hi, setHi] = useState(0);
+  // Con Personalizado arriba, el resaltado arranca en el primer ítem del tarifario (Enter agrega ese).
+  const first = tarifario.some((t) => t.isCustom) ? 1 : 0;
+  const [hi, setHi] = useState(first);
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -53,10 +55,33 @@ export function ItemPicker({
       .map((x) => x.t)
       .slice(0, 40);
   }, [q, tarifario]);
-  const all = custom ? [...results, custom] : results;
+  // Personalizado arriba y abajo de la lista, para tenerlo a mano sin bajar (Mark, 28/11; RF-68 lo pedía solo al final).
+  const all = custom ? [custom, ...results, custom] : results;
 
   useEffect(() => {
     if (open) input.current?.focus();
+  }, [open]);
+
+  // Clic fuera del tarifario: se cierra (Mark, 27/11).
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    // Esc cierra solo la lista, no la ventana de atrás: se atrapa antes que el diálogo (window, captura).
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", down);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("pointerdown", down);
+      window.removeEventListener("keydown", key, true);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -69,29 +94,49 @@ export function ItemPicker({
     input.current?.select();
   };
 
+  // Cerrado: botón «Agregar ítem» y buscador del tarifario lado a lado (Mark, 27/11). Escribir abre la lista.
   if (!open)
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="press flex h-10 w-full items-center gap-2 rounded-md border border-dashed border-border-strong px-3 text-[13px] text-muted hover-fine:hover:border-muted hover-fine:hover:text-fg"
-      >
-        <Plus className="size-4" />
-        Agregar ítem
-        <span className="text-faint">· código o nombre del tarifario</span>
-      </button>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="press inline-flex h-11 shrink-0 items-center gap-2 rounded-lg border bg-line/60 px-4 text-[15px] font-medium hover-fine:hover:border-border-strong"
+        >
+          <Plus className="size-4" /> Agregar ítem
+        </button>
+        <span className="h-7 w-px bg-border" />
+        <label className="flex h-11 min-w-0 flex-1 items-center gap-3 rounded-lg border bg-bg/60 px-4 focus-within:border-muted">
+          <Search className="size-[18px] text-muted" />
+          <input
+            value={q}
+            onFocus={() => setOpen(true)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setHi(first);
+              setOpen(true);
+            }}
+            placeholder="Buscar en el tarifario…"
+            aria-label="Buscar en el tarifario"
+            className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted"
+          />
+          <button type="button" aria-label="Ver el tarifario" onClick={() => setOpen(true)} className="text-muted hover-fine:hover:text-fg">
+            <ChevronDown className="size-5" />
+          </button>
+        </label>
+      </div>
     );
 
   return (
-    <div className="modal overflow-hidden rounded-lg border bg-bg" data-state="open" data-esc-local>
-      <label className="flex h-10 items-center gap-2 border-b px-3">
-        <Search className="size-4 text-muted" />
+    <div ref={box} className="modal overflow-hidden rounded-lg border bg-bg" data-state="open" data-esc-local>
+      <label className="flex h-11 items-center gap-3 border-b px-4">
+        <Search className="size-[18px] text-muted" />
         <input
           ref={input}
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
-            setHi(0);
+            setHi(first);
           }}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") {
@@ -109,9 +154,9 @@ export function ItemPicker({
               setOpen(false);
             }
           }}
-          placeholder="Código o nombre (plan, PL-06, render…)"
+          placeholder="Buscar en el tarifario… (plan, PL-06, render)"
           aria-label="Buscar en el tarifario"
-          className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
+          className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint"
         />
         <button type="button" onClick={() => setOpen(false)} className="font-mono text-[11px] text-faint">
           esc
@@ -127,7 +172,7 @@ export function ItemPicker({
           if (t.isCustom)
             return (
               <button
-                key={t.id}
+                key={`${t.id}-${i}`}
                 type="button"
                 data-i={i}
                 role="option"

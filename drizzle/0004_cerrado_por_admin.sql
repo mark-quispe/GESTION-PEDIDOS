@@ -1,0 +1,1 @@
+ALTER TABLE "job_items" ADD COLUMN "done_by_admin" boolean DEFAULT false NOT NULL;

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, batch } from "@/db";
-import { jobExtras, jobs, payments } from "@/db/schema";
+import { jobExtras, jobItems, jobs, payments } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
 import { assertRole } from "@/lib/auth-guard";
 import { fail, invalid, UserError } from "@/lib/action-utils";
@@ -21,7 +21,7 @@ function paidInstant(day: string) {
 }
 
 /** RF-14 y RF-15: el pago queda confirmado al momento; el admin lo revisa después. */
-export async function registerPayment(input: PaymentInput): Promise<ActionResult<{ pending: number }>> {
+export async function registerPayment(input: PaymentInput): Promise<ActionResult<{ pending: number; confirmed: boolean }>> {
   try {
     const user = await assertRole();
     const parsed = paymentSchema.safeParse(input);
@@ -47,9 +47,16 @@ export async function registerPayment(input: PaymentInput): Promise<ActionResult
         createdById: user.id,
       }),
       audit({ entity: "pago", entityId: job.id, jobId: job.id, action: "pago", summary: `registró un pago de ${formatMoney(v.amount)}`, after: v, userId: user.id }),
-    ]);
+      // Cotización que llega al 50 % con este pago: pasa sola a Confirmado (Mark, 28/11).
+      ...(job.status === "cotizacion" && paid + v.amount + 0.004 >= total / 2
+        ? [
+            db.update(jobs).set({ status: "confirmado" as const, statusChangedAt: new Date() }).where(eq(jobs.id, job.id)),
+            audit({ entity: "trabajo", entityId: job.id, jobId: job.id, action: "estado", summary: "confirmó la cotización al registrar el adelanto", before: { status: "cotizacion" }, after: { status: "confirmado" }, userId: user.id }),
+          ]
+        : []),
+    ] as unknown as Parameters<typeof batch>[0]);
     done();
-    return { ok: true, data: { pending: round2(Math.max(0, total - paid - v.amount)) } };
+    return { ok: true, data: { pending: round2(Math.max(0, total - paid - v.amount)), confirmed: job.status === "cotizacion" && paid + v.amount + 0.004 >= total / 2 } };
   } catch (e) {
     return fail(e);
   }
@@ -70,7 +77,33 @@ export async function registerRefund(input: RefundInput): Promise<ActionResult> 
     const paid = paidNet(pays);
     if (v.amount > paid + 0.004) throw new UserError(`No se puede devolver más de lo pagado (${formatMoney(paid)}).`);
     const reason = `${REFUND_REASON[v.reasonKind]}${v.reasonNote ? ` · ${v.reasonNote}` : ""}`;
+    // «Quitó un ítem»: el ítem sale del pedido y el precio baja lo que costaba (con su recargo).
+    // Sin esto la devolución dejaría un «pendiente» falso por algo que ya no se cobra.
+    const items = v.reasonKind === "quito_item" && v.removeItemIds?.length ? await db.select().from(jobItems).where(eq(jobItems.jobId, job.id)) : [];
+    const gone = items.filter((i) => v.removeItemIds!.includes(i.id));
+    if (gone.length && gone.length >= items.length) throw new UserError("No se pueden quitar todos los ítems: para eso anula el pedido.");
+    const less = round2(gone.reduce((a, i) => a + i.amount, 0) * (1 + job.urgencyPct / 100));
+    const newPrice = Math.max(0, round2(job.price - less));
     const q = [
+      ...gone.map((i) => db.delete(jobItems).where(eq(jobItems.id, i.id))),
+      ...(gone.length
+        ? [
+            db
+              .update(jobs)
+              .set({ price: newPrice, estimatedHours: Math.max(0, round2(job.estimatedHours - gone.reduce((a, i) => a + i.hours, 0))) })
+              .where(eq(jobs.id, job.id)),
+            audit({
+              entity: "trabajo",
+              entityId: job.id,
+              jobId: job.id,
+              action: "precio",
+              summary: `quitó ${gone.map((i) => i.code).join(", ")} del pedido: ${formatMoney(job.price)} → ${formatMoney(newPrice)}`,
+              before: { price: job.price },
+              after: { price: newPrice },
+              userId: user.id,
+            }),
+          ]
+        : []),
       db.insert(payments).values({
         jobId: job.id,
         kind: "devolucion",
@@ -173,6 +206,8 @@ export type JobMoney = {
   payments: { id: string; paidAt: string; method: string; amount: number; kind: "pago" | "devolucion"; voided: boolean }[];
   itemsTotal: number;
   itemsDone: number;
+  /** Ítems con lo que costó cada uno ya con el recargo (para «Quitó un ítem»). */
+  items: { id: string; code: string; name: string; quantity: number; amount: number; done: boolean }[];
 };
 
 /** Resumen de dinero del trabajo para los paneles de pago y devolución. */
@@ -180,7 +215,7 @@ export async function getJobMoney(jobId: string): Promise<JobMoney | null> {
   await assertRole();
   const job = await db.query.jobs.findFirst({
     where: and(eq(jobs.id, jobId), isNull(jobs.deletedAt)),
-    with: { client: { columns: { name: true, university: true } }, items: { columns: { doneAt: true } } },
+    with: { client: { columns: { name: true, university: true } }, items: { columns: { id: true, code: true, name: true, detail: true, categoryCode: true, quantity: true, amount: true, doneAt: true, sortOrder: true } } },
   });
   if (!job) return null;
   const pays = await db.select().from(payments).where(and(eq(payments.jobId, job.id), isNull(payments.deletedAt)));
@@ -208,6 +243,9 @@ export async function getJobMoney(jobId: string): Promise<JobMoney | null> {
       .map((p) => ({ id: p.id, paidAt: p.paidAt.toISOString(), method: p.method, amount: p.amount, kind: p.kind, voided: !!p.voidedAt })),
     itemsTotal: job.items.length,
     itemsDone: job.items.filter((i) => i.doneAt).length,
+    items: [...job.items]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((i) => ({ id: i.id, code: i.code, name: i.categoryCode === "OT" ? (i.detail ?? i.name) : i.name, quantity: i.quantity, amount: round2(i.amount * (1 + job.urgencyPct / 100)), done: !!i.doneAt })),
   };
 }
 

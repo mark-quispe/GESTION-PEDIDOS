@@ -110,6 +110,46 @@ export async function addObservation(input: z.input<typeof obsSchema>): Promise<
   }
 }
 
+/** Observación que el usuario puede tocar: el admin cualquiera; los demás, solo las suyas (Mark, 28/11). */
+async function ownObservation(user: { id: string; isAdmin: boolean }, id: string) {
+  const o = await db.query.clientObservations.findFirst({ where: eq(clientObservations.id, z.string().uuid().parse(id)) });
+  if (!o) throw new UserError("Esa observación ya no existe.");
+  if (!user.isAdmin && o.authorId !== user.id) throw new UserError("Solo puedes cambiar las observaciones que escribiste tú.");
+  return o;
+}
+
+export async function editObservation(id: string, input: { body: string; kind: string | null; alertOnNewJob: boolean }): Promise<ActionResult> {
+  try {
+    const user = await assertRole();
+    const o = await ownObservation(user, id);
+    const v = obsSchema.omit({ clientId: true }).parse(input);
+    await batch([
+      db.update(clientObservations).set({ body: v.body, kind: v.kind ?? null, alertOnNewJob: v.alertOnNewJob }).where(eq(clientObservations.id, o.id)),
+      audit({ entity: "cliente", entityId: o.clientId, action: "observacion", summary: "editó una observación", before: { body: o.body, kind: o.kind, alert: o.alertOnNewJob }, after: v, userId: user.id }),
+    ]);
+    done();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Borrar una observación: el texto queda en el registro de cambios por si hace falta recuperarlo. */
+export async function deleteObservation(id: string): Promise<ActionResult> {
+  try {
+    const user = await assertRole();
+    const o = await ownObservation(user, id);
+    await batch([
+      db.delete(clientObservations).where(eq(clientObservations.id, o.id)),
+      audit({ entity: "cliente", entityId: o.clientId, action: "observacion", summary: "borró una observación", before: { body: o.body, authorId: o.authorId }, userId: user.id }),
+    ]);
+    done();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 /** RF-29: eliminar es ocultar (solo admin). Se restaura desde Eliminados. */
 export async function deleteClient(id: string, reason?: string): Promise<ActionResult> {
   try {

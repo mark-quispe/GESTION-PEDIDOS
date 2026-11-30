@@ -11,7 +11,7 @@ export default async function ServicesPage() {
   const admin = user.isAdmin && !user.viewAsEmployee;
   const data = await getServices();
   return (
-    <PageBody className="lg:h-dvh lg:max-h-dvh lg:min-h-[860px] lg:overflow-hidden">
+    <PageBody>
       <ServicesBoard data={data} admin={admin} n={admin ? "08" : "05"} />
     </PageBody>
   );

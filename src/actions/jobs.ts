@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, batch } from "@/db";
 import {
@@ -22,7 +23,7 @@ import type { ActionResult } from "@/actions/result";
 import { assertRole, type CurrentUser } from "@/lib/auth-guard";
 import { fail, invalid, UserError } from "@/lib/action-utils";
 import { audit } from "@/lib/audit";
-import { limaInstant, timeAgo, yearLima } from "@/lib/dates";
+import { dayKey as dayKeyLima, limaInstant, timeAgo, yearLima } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
 import {
   academicTermFor,
@@ -234,6 +235,11 @@ export async function createJob(input: CreateJobInput): Promise<ActionResult<{ c
         userId: user.id,
       }),
     );
+    // El pedido anterior también lo registra: «se retomó en …» (Mark, 28/11).
+    if (v.continuesJobId)
+      queries.push(
+        audit({ entity: "trabajo", entityId: v.continuesJobId, jobId: v.continuesJobId, action: "continuar", summary: `se retomó en ${code} · ${v.title}`, userId: user.id }),
+      );
     if (confirmed && v.advance) {
       queries.push(
         db.insert(payments).values({
@@ -317,7 +323,9 @@ export async function releaseJob(input: { jobId: string; note?: string }): Promi
       : null;
     const items = await db.select().from(jobItems).where(eq(jobItems.jobId, job.id));
     const pending = items.filter((i) => !i.doneAt);
-    const doneItems = items.filter((i) => i.doneAt);
+    // Lo hecho por otra persona antes no se le atribuye a quien suelta (Mark, 28/11).
+    const holder = job.externoId ?? job.responsibleId;
+    const doneItems = items.filter((i) => i.doneAt && (i.doneByExternoId ?? i.doneById) === holder);
     const q = [
       db
         .update(jobs)
@@ -336,8 +344,8 @@ export async function releaseJob(input: { jobId: string; note?: string }): Promi
         action: "soltar",
         summary: removed
           ? `sacó a ${who} del trabajo${v.note ? ` · «${v.note}»` : ""}`
-          : pending.length && doneItems.length
-            ? `soltó el trabajo: hizo ${doneItems.map((i) => i.code).join(", ")}; falta ${pending.map((i) => i.code).join(", ")}`
+          : pending.length
+            ? `soltó el trabajo: ${doneItems.length ? `hizo ${doneItems.map((i) => i.code).join(", ")}; ` : ""}falta ${pending.map((i) => i.code).join(", ")}`
             : "soltó el trabajo",
         after: { hechos: doneItems.map((i) => i.code), faltan: pending.map((i) => i.code), nota: v.note },
         userId: user.id,
@@ -364,13 +372,15 @@ export async function toggleItem(jobItemId: string, doneNow: boolean): Promise<A
     const mine = job.responsibleId === user.id;
     // Producción marca lo suyo; un trabajo de externo lo marca quien se lo encargó; el admin todo.
     if (!mine && !user.isAdmin && !job.externoId) throw new UserError("Toma el trabajo para marcar su avance.");
+    // Sin ningún pago (por ejemplo, se anuló el adelanto) no se avanza (Mark, 28/11).
+    if (doneNow && (await netPaid(job.id)) <= 0.004) throw new UserError("Este trabajo no tiene ningún pago: registra el adelanto antes de seguir marcando avance.");
     await batch([
       db
         .update(jobItems)
         .set(
           doneNow
-            ? { doneAt: new Date(), doneById: job.externoId ? null : user.id, doneByExternoId: job.externoId }
-            : { doneAt: null, doneById: null, doneByExternoId: null },
+            ? { doneAt: new Date(), doneById: job.externoId ? null : user.id, doneByExternoId: job.externoId, doneByAdmin: !job.externoId && !mine && user.isAdmin }
+            : { doneAt: null, doneById: null, doneByExternoId: null, doneByAdmin: false },
         )
         .where(eq(jobItems.id, item.id)),
       audit({
@@ -405,6 +415,11 @@ async function moveStatus(user: CurrentUser, jobId: string, from: JobStatus[], t
 }
 
 /** Terminado: lo marca quien lo hizo (o quien se lo encargó al externo). Solo con todos los ítems hechos. */
+async function netPaid(jobId: string) {
+  const pays = await db.select().from(payments).where(and(eq(payments.jobId, jobId), isNull(payments.deletedAt)));
+  return paidNet(pays);
+}
+
 export async function markFinished(jobId: string): Promise<ActionResult> {
   try {
     const user = await assertRole();
@@ -415,7 +430,20 @@ export async function markFinished(jobId: string): Promise<ActionResult> {
       .from(jobItems)
       .where(eq(jobItems.jobId, jobId));
     if (pending > 0) throw new UserError(`Faltan ${pending} ítems por marcar.`);
+    if ((await netPaid(jobId)) <= 0.004) throw new UserError("Este trabajo no tiene ningún pago: registra el adelanto antes de marcarlo terminado.");
     await moveStatus(user, jobId, ["en_proceso", "confirmado"], "terminado", "lo marcó terminado");
+    done();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Deshacer «Enviado al cliente» (Mark, 28/11): vuelve a Terminado para volver a enviarlo. */
+export async function unmarkSent(jobId: string): Promise<ActionResult> {
+  try {
+    const user = await assertRole();
+    await moveStatus(user, jobId, ["en_revision"], "terminado", "deshizo el envío al cliente: volvió a Terminado", { sentAt: null });
     done();
     return { ok: true };
   } catch (e) {
@@ -481,7 +509,7 @@ export async function requestCorrection(input: CorrectionInput): Promise<ActionR
     if (!parsed.success) return invalid(parsed.error);
     const v = parsed.data;
     const job = await loadJob(v.jobId);
-    if (!["en_proceso", "en_revision", "terminado", "correcciones"].includes(job.status)) throw new UserError("Este trabajo no está para correcciones.");
+    if (!["confirmado", "en_proceso", "en_revision", "terminado", "correcciones"].includes(job.status)) throw new UserError("Este trabajo no está para correcciones.");
     // Las correcciones también las puede hacer el empleado (pedido de Mark, 27/11).
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(jobCorrections).where(eq(jobCorrections.jobId, job.id));
     const number = n + 1;
@@ -605,9 +633,16 @@ export async function editJob(input: EditJobInput): Promise<ActionResult<{ overp
     const price = Math.max(0, round2(subtotal * (1 + pct / 100) + v.complexityExtra - v.discount));
     const hours = round2(merged.reduce((a, m) => a + m.hours, 0));
 
+    // Ítems nuevos = pedido nuevo (Mark, 28/11): el plazo corre de nuevo desde hoy y el avance se reinicia.
+    const added = merged.filter((m) => !m.keep);
+    const restart = added.length > 0 && job.status !== "cancelado" && job.status !== "cotizacion";
+    const held = !!(job.responsibleId || job.externoId);
+    const backTo = restart && ["terminado", "en_revision", "finalizado"].includes(job.status) ? (held ? ("en_proceso" as const) : ("confirmado" as const)) : null;
+
     // Al cambiar la urgencia la entrega se ajusta al plazo del nivel (RF-16).
     let dueAt = job.dueAt;
     if (v.dueDate && v.dueTime) dueAt = limaInstant(v.dueDate, v.dueTime);
+    else if (added.length) dueAt = dueByPlazo(s.urgency[v.urgency].hours);
     else if (v.urgency !== job.urgency) {
       const byPlazo = new Date(Date.now() + s.urgency[v.urgency].hours * 3_600_000);
       const up = s.urgency[v.urgency].pct > job.urgencyPct;
@@ -622,7 +657,9 @@ export async function editJob(input: EditJobInput): Promise<ActionResult<{ overp
     const changes: string[] = [];
     if (price !== job.price) changes.push(`precio ${formatMoney(job.price)} → ${formatMoney(price)}`);
     if (v.urgency !== job.urgency) changes.push(`urgencia ${URGENCY_LABEL[job.urgency]} → ${URGENCY_LABEL[v.urgency]}`);
-    if (dueAt.getTime() !== job.dueAt.getTime()) changes.push("entrega movida");
+    if (added.length) changes.push(`agregó ${added.map((a) => a.code).join(", ")}: el plazo empezó de nuevo`);
+    else if (dueAt.getTime() !== job.dueAt.getTime()) changes.push("entrega movida");
+    if (backTo) changes.push(`volvió a ${backTo === "en_proceso" ? "En proceso" : "Confirmado · por tomar"}`);
 
     const q = [
       db
@@ -639,6 +676,7 @@ export async function editJob(input: EditJobInput): Promise<ActionResult<{ overp
           professor: v.professor,
           section: v.section,
           title: v.title,
+          ...(backTo ? { status: backTo, statusChangedAt: new Date(), sentAt: null, finishedAt: null, finishedById: null } : {}),
           ...(v.externoId !== undefined && v.externoId !== job.externoId
             ? { externoId: v.externoId, responsibleId: v.externoId ? null : job.responsibleId, takenAt: v.externoId ? new Date() : job.takenAt, status: v.externoId && job.status === "confirmado" ? ("en_proceso" as const) : job.status }
             : {}),
@@ -675,8 +713,8 @@ export async function editJob(input: EditJobInput): Promise<ActionResult<{ overp
         jobId: job.id,
         action: price !== job.price ? "precio" : "editar",
         summary: `editó el trabajo${changes.length ? `: ${changes.join(", ")}` : ""} · «${v.reason}»`,
-        before: { price: job.price, urgency: job.urgency, dueAt: job.dueAt },
-        after: { price, urgency: v.urgency, dueAt, reason: v.reason },
+        before: { price: job.price, urgency: job.urgency, dueAt: job.dueAt, status: job.status },
+        after: { price, urgency: v.urgency, dueAt, reason: v.reason, status: backTo ?? job.status },
         userId: user.id,
       }),
     ];
@@ -690,6 +728,15 @@ export async function editJob(input: EditJobInput): Promise<ActionResult<{ overp
   } catch (e) {
     return fail(e);
   }
+}
+
+/** Entrega según el plazo del nivel, como en Nuevo trabajo: 2 días o más cierra a las 18:00; menos, a la hora siguiente. */
+function dueByPlazo(hours: number) {
+  const d = new Date(Date.now() + hours * 3_600_000);
+  if (hours >= 48) return limaInstant(dayKeyLima(d), "18:00");
+  d.setMinutes(0, 0, 0);
+  d.setHours(d.getHours() + 1);
+  return d;
 }
 
 /** Campos opcionales desde la ficha («+ Agregar» curso o profesor). */
@@ -822,15 +869,75 @@ export async function confirmQuote(jobId: string): Promise<ActionResult> {
 
 /* ---------- Notas (RF-44, RF-67) ---------- */
 
-export async function addNote(input: { jobId: string; body: string }): Promise<ActionResult> {
+export async function addNote(input: { jobId: string; body: string; kind?: "apunte" | "aviso" | "entrega" }): Promise<ActionResult> {
   try {
     const user = await assertRole();
     const parsed = noteSchema.safeParse(input);
     if (!parsed.success) return invalid(parsed.error);
     await loadJob(parsed.data.jobId);
     await batch([
-      db.insert(jobNotes).values({ jobId: parsed.data.jobId, body: parsed.data.body, authorId: user.id }),
-      audit({ entity: "nota", entityId: parsed.data.jobId, jobId: parsed.data.jobId, action: "nota", summary: "escribió un apunte", userId: user.id }),
+      db.insert(jobNotes).values({ jobId: parsed.data.jobId, body: parsed.data.body, kind: parsed.data.kind, authorId: user.id }),
+      audit({ entity: "nota", entityId: parsed.data.jobId, jobId: parsed.data.jobId, action: "nota", summary: parsed.data.kind === "apunte" ? "escribió un apunte" : `escribió una nota de ${parsed.data.kind}`, userId: user.id }),
+    ]);
+    done();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Nota que el usuario puede tocar: el admin cualquiera; los demás, solo las suyas (Mark, 28/11). */
+async function ownNote(user: CurrentUser, noteId: string) {
+  const note = await db.query.jobNotes.findFirst({ where: eq(jobNotes.id, z.string().uuid().parse(noteId)) });
+  if (!note) throw new UserError("Esa nota ya no existe.");
+  if (!user.isAdmin && note.authorId !== user.id) throw new UserError("Solo puedes cambiar las notas que escribiste tú.");
+  await loadJob(note.jobId);
+  return note;
+}
+
+export async function editNote(noteId: string, body: string): Promise<ActionResult> {
+  try {
+    const user = await assertRole();
+    const note = await ownNote(user, noteId);
+    const text = z.string().trim().min(2, "Escribe la nota").max(2000).parse(body);
+    if (text === note.body) return { ok: true };
+    await batch([
+      db.update(jobNotes).set({ body: text }).where(eq(jobNotes.id, note.id)),
+      audit({ entity: "nota", entityId: note.jobId, jobId: note.jobId, action: "nota", summary: "editó una nota", before: { body: note.body }, after: { body: text }, userId: user.id }),
+    ]);
+    done();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Borrar una nota: el texto queda guardado en el Historial por si hace falta recuperarlo. */
+export async function deleteNote(noteId: string): Promise<ActionResult> {
+  try {
+    const user = await assertRole();
+    const note = await ownNote(user, noteId);
+    await batch([
+      db.delete(jobNotes).where(eq(jobNotes.id, note.id)),
+      audit({ entity: "nota", entityId: note.jobId, jobId: note.jobId, action: "nota", summary: "borró una nota", before: { body: note.body, authorId: note.authorId }, userId: user.id }),
+    ]);
+    done();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Fijar o soltar una nota arriba de la lista (rediseño de Notas, Mark, 28/11). */
+export async function setNotePinned(noteId: string, pinned: boolean): Promise<ActionResult> {
+  try {
+    const user = await assertRole();
+    const note = await db.query.jobNotes.findFirst({ where: eq(jobNotes.id, z.string().uuid().parse(noteId)) });
+    if (!note) throw new UserError("Esa nota ya no existe.");
+    await loadJob(note.jobId);
+    await batch([
+      db.update(jobNotes).set({ pinned }).where(eq(jobNotes.id, note.id)),
+      audit({ entity: "nota", entityId: note.jobId, jobId: note.jobId, action: "nota", summary: pinned ? "fijó una nota" : "dejó de fijar una nota", userId: user.id }),
     ]);
     done();
     return { ok: true };
@@ -886,7 +993,8 @@ export type ClientContext = {
   client: ClientHit & { software: string | null; softwareVersion: string | null; usualFormat: string | null; requestedFiles: string | null; otherPrefs: string | null };
   debts: { code: string; title: string; pending: number; dueAt: string }[];
   openJobs: { id: string; code: string; title: string; course: string | null }[];
-  finished: { id: string; code: string; title: string }[];
+  /** Para reconocer el pedido al vincular (Mark, 28/11): curso, ciclo, cuándo terminó y qué tenía. */
+  finished: { id: string; code: string; title: string; course: string | null; cycle: number; finishedAt: string | null; responsible: string | null; items: { code: string; name: string; quantity: number; unit: string | null }[] }[];
   alerts: { body: string }[];
   usualPerson: string | null;
 };
@@ -898,7 +1006,7 @@ export async function clientContext(clientId: string): Promise<ClientContext | n
   if (!c) return null;
   const money = await clientMoney(c.id);
   const js = await db
-    .select({ id: jobs.id, code: jobs.code, title: jobs.title, course: jobs.course, status: jobs.status, price: jobs.price, dueAt: jobs.dueAt, responsibleId: jobs.responsibleId })
+    .select({ id: jobs.id, code: jobs.code, title: jobs.title, course: jobs.course, cycle: jobs.cycle, finishedAt: jobs.finishedAt, status: jobs.status, price: jobs.price, dueAt: jobs.dueAt, responsibleId: jobs.responsibleId })
     .from(jobs)
     .where(and(eq(jobs.clientId, c.id), isNull(jobs.deletedAt)));
   const ids = js.map((j) => j.id);
@@ -936,10 +1044,33 @@ export async function clientContext(clientId: string): Promise<ClientContext | n
     },
     debts,
     openJobs: js.filter((j) => !["finalizado", "cancelado"].includes(j.status)).map((j) => ({ id: j.id, code: j.code, title: j.title, course: j.course })),
-    finished: js.filter((j) => j.status === "finalizado").map((j) => ({ id: j.id, code: j.code, title: j.title })),
+    finished: await finishedPreview(js.filter((j) => j.status === "finalizado")),
     alerts: c.observations.filter((o) => o.alertOnNewJob).map((o) => ({ body: o.body })),
     usualPerson,
   };
+}
+
+async function finishedPreview(list: { id: string; code: string; title: string; course: string | null; cycle: number; finishedAt: Date | null; responsibleId: string | null }[]) {
+  const top = [...list].sort((a, b) => (b.finishedAt?.getTime() ?? 0) - (a.finishedAt?.getTime() ?? 0)).slice(0, 3);
+  if (!top.length) return [];
+  const its = await db
+    .select({ jobId: jobItems.jobId, code: jobItems.code, name: jobItems.name, detail: jobItems.detail, quantity: jobItems.quantity, unit: jobItems.unit, sortOrder: jobItems.sortOrder })
+    .from(jobItems)
+    .where(inArray(jobItems.jobId, top.map((j) => j.id)));
+  const people = await db.select({ id: users.id, name: users.name }).from(users);
+  return top.map((j) => ({
+    id: j.id,
+    code: j.code,
+    title: j.title,
+    course: j.course,
+    cycle: j.cycle,
+    finishedAt: j.finishedAt?.toISOString() ?? null,
+    responsible: people.find((p) => p.id === j.responsibleId)?.name ?? null,
+    items: its
+      .filter((i) => i.jobId === j.id)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((i) => ({ code: i.code, name: i.detail || i.name, quantity: i.quantity, unit: i.unit })),
+  }));
 }
 
 /** RF-36: si el número ya existe, se ofrece usar al cliente existente. */

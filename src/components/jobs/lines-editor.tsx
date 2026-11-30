@@ -104,7 +104,7 @@ export function LinesEditor({
                   </label>
                   <label className="flex flex-col gap-1">
                     <span className="font-mono text-[11px] text-muted">Precio acordado con el admin</span>
-                    <Stepper label="Precio acordado" value={l.basePrice} min={0} step={5} prefix="S/" decimals={2} onChange={(v) => update(l.key, { basePrice: v })} size="sm" />
+                    <Stepper label="Precio acordado" value={l.basePrice} min={0} step={1} prefix="S/" decimals={2} onChange={(v) => update(l.key, { basePrice: v })} size="sm" />
                   </label>
                 </div>
                 <p className="text-xs text-faint">Sin factor por ciclo. El recargo por urgencia se suma en el total.</p>

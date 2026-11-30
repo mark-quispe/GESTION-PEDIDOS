@@ -7,12 +7,16 @@ import { round2 } from "@/lib/domain";
 import { listJobs, type JobRow } from "@/lib/queries/jobs";
 import { getSettings } from "@/lib/settings";
 
-export type DayCol = { day: string; jobs: { code: string; client: string; time: string; urgency: JobRow["urgency"]; late: boolean; id: string }[] };
+export type DayCol = { day: string; jobs: { code: string; client: string; time: string; urgency: JobRow["urgency"]; late: boolean; id: string; stage: string }[] };
 
 export type Dashboard = {
   week: DayCol[];
   /** Trabajos abiertos que no son cotización. */
   active: number;
+  /** Minigráficos de las tarjetas: últimos 14 días, el último es hoy (Mark, 29/11). */
+  trends: { active: number[]; late: number[]; quotes: number[]; cobrar: number[]; review: number[] };
+  /** En revisión: esperan el visto bueno del cliente (Mark, 28/11). */
+  review: number;
   late: JobRow[];
   quotes: (JobRow & { ageDays: number })[];
   pool: JobRow[];
@@ -46,7 +50,7 @@ export async function getDashboard(withMoney: boolean): Promise<Dashboard> {
       day,
       jobs: open
         .filter((r) => r.status !== "cotizacion" && dayKey(r.dueAt) === day)
-        .map((r) => ({ id: r.id, code: r.code, client: r.clientName, time: new Date(r.dueAt).toLocaleTimeString("es-PE", { timeZone: "America/Lima", hour: "2-digit", minute: "2-digit", hour12: false }), urgency: r.urgency, late: r.late })),
+        .map((r) => ({ id: r.id, code: r.code, client: r.clientName, time: new Date(r.dueAt).toLocaleTimeString("es-PE", { timeZone: "America/Lima", hour: "2-digit", minute: "2-digit", hour12: false }), urgency: r.urgency, late: r.late, stage: stageLabel(r) })),
     };
   });
 
@@ -90,9 +94,22 @@ export async function getDashboard(withMoney: boolean): Promise<Dashboard> {
     pendingDays: s.alerts.pendingDays,
   };
 
+  // Una foto por día (últimos 14 días): cuántos había al cierre de cada uno.
+  const ends = Array.from({ length: 14 }, (_, i) => new Date(now.getTime() - (13 - i) * 86_400_000).toISOString());
+  const at = (end: string, r: (typeof all)[number]) => r.createdAt <= end && r.status !== "cancelado" && !(r.finishedAt && r.finishedAt <= end);
+  const trends = {
+    active: ends.map((e) => all.filter((r) => at(e, r) && r.status !== "cotizacion").length),
+    late: ends.map((e) => all.filter((r) => at(e, r) && r.status !== "cotizacion" && r.dueAt < e).length),
+    quotes: ends.map((e) => all.filter((r) => r.status === "cotizacion" && r.createdAt <= e).length),
+    cobrar: ends.map((e) => all.filter((r) => r.createdAt <= e && r.status !== "cancelado" && r.status !== "cotizacion" && r.pending > 0.004).length),
+    review: ends.map((e) => all.filter((r) => r.status === "en_revision" && r.statusChangedAt <= e).length),
+  };
+
   const result: Dashboard = {
+    trends,
     week,
     active: open.filter((r) => r.status !== "cotizacion").length,
+    review: open.filter((r) => r.status === "en_revision").length,
     late,
     quotes,
     pool,
@@ -140,4 +157,23 @@ export async function getDashboard(withMoney: boolean): Promise<Dashboard> {
     };
   }
   return result;
+}
+
+/** En qué va cada entrega, para la agenda del Inicio (Mark, 28/11). */
+function stageLabel(r: JobRow): string {
+  const who = (r.externoName ?? r.responsibleName ?? "").split(" ")[0];
+  switch (r.status) {
+    case "confirmado":
+      return r.itemsDone > 0 ? `Por tomar · falta ${r.itemsTotal - r.itemsDone} de ${r.itemsTotal}` : "Por tomar";
+    case "en_proceso":
+      return who ? `En proceso por ${who} · ${r.itemsDone} de ${r.itemsTotal}` : "En proceso";
+    case "correcciones":
+      return who ? `En corrección por ${who}` : "En corrección · por tomar";
+    case "terminado":
+      return "Terminado y listo para enviar a revisión";
+    case "en_revision":
+      return "En revisión por el cliente";
+    default:
+      return "";
+  }
 }

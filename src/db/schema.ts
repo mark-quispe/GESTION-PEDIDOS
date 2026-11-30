@@ -206,6 +206,11 @@ export const serviceItems = pgTable(
     /** ★ precio definido por el estudio (sin estrella = referencial). */
     starred: boolean().notNull().default(false),
     active: boolean().notNull().default(true),
+    /** Detenido por un tiempo (Mark, 28/11): no sale al registrar pedidos; se reanuda con un clic. */
+    pausedAt: timestamp({ withTimezone: true }),
+    pauseReason: text(),
+    /** «AAAA-MM-DD» hasta cuándo, opcional. */
+    pausedUntil: text(),
     sortOrder: integer().notNull().default(0),
     ...timestamps,
   },
@@ -377,6 +382,8 @@ export const jobItems = pgTable(
     doneAt: timestamp({ withTimezone: true }),
     doneById: uuid(),
     doneByExternoId: uuid(),
+    /** Lo marcó un admin en un trabajo que no era suyo (Mark, 28/11): no cuenta en sus estadísticas, va a «Cerrado por administración». */
+    doneByAdmin: boolean().notNull().default(false),
     ...timestamps,
   },
   (t) => [index("job_items_job_idx").on(t.jobId)],
@@ -437,6 +444,9 @@ export const jobNotes = pgTable(
     body: text().notNull(),
     /** La nota que deja quien soltó el trabajo. */
     isHandoff: boolean().notNull().default(false),
+    /** Rediseño de Notas (Mark, 28/11): tipo de nota y si queda fijada arriba. */
+    kind: text().$type<"apunte" | "aviso" | "entrega">().notNull().default("apunte"),
+    pinned: boolean().notNull().default(false),
     authorId: uuid(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

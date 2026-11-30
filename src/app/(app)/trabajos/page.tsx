@@ -17,11 +17,13 @@ export default async function TrabajosPage({ searchParams }: PageProps<"/trabajo
     <PageBody className="md:pt-7">
       <JobsBoard
         rows={visible}
+        meId={user.id}
         canTake={user.canTake}
         last={last ? { code: last.code, title: last.title } : null}
         initialQ={typeof sp.q === "string" ? sp.q.slice(0, 80) : ""}
         respName={respName}
         isAdmin={user.isAdmin && !user.viewAsEmployee}
+        initialFilter={typeof sp.f === "string" ? sp.f : undefined}
       />
     </PageBody>
   );

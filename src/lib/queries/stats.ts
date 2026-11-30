@@ -144,7 +144,8 @@ export async function getStats(period: StatsPeriod) {
         const fromAudit = taken.filter((a) => a.userId === p.id && inP(a.createdAt)).map((a) => ({ jobId: a.jobId, at: a.createdAt }));
         const fromJobs = allJobs.filter((j) => j.responsibleId === p.id && inP(j.takenAt)).map((j) => ({ jobId: j.id, at: j.takenAt! }));
         const t = [...new Map([...fromJobs, ...fromAudit].map((x) => [x.jobId, x])).values()].map((x) => ({ createdAt: x.at }));
-        const its = doneItems.filter((i) => i.doneById === p.id);
+        // Lo que un admin cerró en trabajos ajenos no cuenta para él (Mark, 28/11).
+        const its = doneItems.filter((i) => i.doneById === p.id && !i.doneByAdmin);
         return {
           id: p.id,
           name: p.name,
@@ -174,6 +175,25 @@ export async function getStats(period: StatsPeriod) {
         series: buckets.map((_, i) => js.filter((j) => bucketOf(j.takenAt ?? j.createdAt) === i).length),
       };
     }),
+    // Todo lo que cerraron los admins en trabajos de otros, junto (Mark, 28/11).
+    ...(() => {
+      const its = doneItems.filter((i) => i.doneByAdmin);
+      if (!its.length) return [];
+      return [
+        {
+          id: "admin",
+          name: "Administración",
+          role: "Cerrado por admins en trabajos de otros",
+          ext: false,
+          taken: 0,
+          takenPrev: 0,
+          items: its.length,
+          hours: round2(its.reduce((a, i) => a + i.hours, 0)),
+          released: 0,
+          series: buckets.map(() => 0),
+        },
+      ];
+    })(),
   ]
     .filter((p) => p.taken > 0 || p.items > 0 || !p.ext)
     .sort((a, b) => b.taken - a.taken || b.hours - a.hours);

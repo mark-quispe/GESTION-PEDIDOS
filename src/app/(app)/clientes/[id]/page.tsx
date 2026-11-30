@@ -21,7 +21,7 @@ export default async function ClientPage({ params }: PageProps<"/clientes/[id]">
   const usualPerson = admin ? ([...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null) : null;
   return (
     <ClientDetail
-      c={JSON.parse(JSON.stringify({ ...c, observations: c.observations.map((o) => ({ ...o, author: admin ? o.author : null })) }))}
+      c={JSON.parse(JSON.stringify({ ...c, observations: c.observations.map(({ authorId, ...o }) => ({ ...o, author: admin ? o.author : null, mine: admin || authorId === user.id })) }))}
       jobs={jobs}
       isAdmin={admin}
       usualPerson={usualPerson}

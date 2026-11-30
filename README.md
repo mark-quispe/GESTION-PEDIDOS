@@ -94,6 +94,10 @@ El login solo pide nombre y correo. El permiso de Drive es aparte: lo da el admi
 - **Finalizar (pedido de Mark, 27/11):** un trabajo no pasa a Finalizado si le falta cobrar algo. El botón queda desactivado y el servidor lo rechaza. El documento de requerimientos (sección «sin reglas en la v1») debe actualizarse con esta regla.
 - **Correcciones (pedido de Mark, 27/11):** el empleado también registra y hace correcciones. En la ventana de corrección puede elegir «Yo la tomo» aunque no tenga el rol Producción, y luego marca «Corrección hecha». Tomar trabajos nuevos del pozo sigue siendo solo de Producción y del admin.
 - **Confirmar (pedido de Mark, 27/11):** un trabajo solo pasa a Confirmado con al menos el 50 % pagado. En Nuevo trabajo el adelanto mínimo es el 50 %; una cotización se confirma después de registrar ese adelanto.
+- **Confirmado y En proceso (pedido de Mark, 28/11):** en la barra de estados, Confirmado lleva debajo «por tomar» en ámbar y En proceso «con <nombre>», para que se entienda que la diferencia es si alguien lo tiene. Soltar un trabajo lo regresa a Confirmado · por tomar.
+- **Agregar ítems en Editar (pedido de Mark, 28/11):** cuenta como pedido nuevo: la entrega se recalcula con el plazo de la urgencia desde ese momento y, si el trabajo estaba Terminado, En revisión o Finalizado, vuelve a En proceso (o a Confirmado · por tomar si nadie lo tiene). Los ítems ya hechos se mantienen. Ojo: RF-64 dice que un finalizado no se reabre al *continuar*; esto es distinto porque es editar el mismo pedido.
+- **Personalizado en el tarifario (pedido de Mark, 28/11):** en Agregar ítem aparece al inicio y al final de la lista (RF-68 lo ponía solo al final).
+- **Sin cuadrícula (pedido de Mark, 29/11):** el fondo es liso en modo claro y oscuro; RF-54 pedía el fondo cuadriculado de lámina. El Inicio en modo claro usa fondo gris claro y tarjetas blancas con sombra suave.
 - **Logo del estudio:** se guarda como imagen pequeña (máx. 150 KB) en la base, sin depender de Drive.
 
 ## Pendientes con el dueño (sección 9 del documento)

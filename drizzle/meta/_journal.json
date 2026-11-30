@@ -15,6 +15,27 @@
       "when": 1795788022779,
       "tag": "0001_config",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795848773094,
+      "tag": "0002_notas",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795876727393,
+      "tag": "0003_servicios_detenidos",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795881206150,
+      "tag": "0004_cerrado_por_admin",
+      "breakpoints": true
     }
   ]
 }

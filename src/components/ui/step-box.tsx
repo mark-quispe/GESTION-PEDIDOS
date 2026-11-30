@@ -26,6 +26,7 @@ export function StepBox({
   label,
   readOnly,
   delay = 700,
+  emphasis,
 }: {
   value: number;
   onCommit: (v: number) => void;
@@ -37,6 +38,8 @@ export function StepBox({
   unit?: string;
   icon?: ReactNode;
   tone?: "danger";
+  /** Valor grande y resaltado (Mark, 28/11): verde para dinero, azul para horas y factores, rojo para recargos. */
+  emphasis?: "money" | "info" | "danger" | "plain";
   height?: number;
   minWidth?: number;
   arrowWidth?: number;
@@ -66,7 +69,16 @@ export function StepBox({
   const shown = draft ?? (decimals ? local.toFixed(decimals) : String(local));
 
   return (
-    <span style={{ height }} className="inline-flex items-stretch overflow-hidden rounded-md border bg-bg focus-within:border-muted">
+    <span
+      style={{ height }}
+      className={cn(
+        "inline-flex items-stretch overflow-hidden rounded-md border bg-bg focus-within:border-muted",
+        emphasis === "money" && "rounded-lg border-success-line bg-success/10",
+        emphasis === "info" && "rounded-lg border-info-line bg-info/10",
+        emphasis === "danger" && "rounded-lg border-danger-line bg-danger/10",
+        emphasis === "plain" && "rounded-lg border-border-strong",
+      )}
+    >
       <span style={{ minWidth }} className="inline-flex items-center justify-between gap-2 pr-2.5 pl-3">
         <span className="inline-flex items-center gap-[7px] text-muted">
           {icon}
@@ -98,7 +110,14 @@ export function StepBox({
                 bump(-step);
               }
             }}
-            className={cn("bg-transparent p-0 font-mono text-[15px] tabular-nums outline-none", height < 38 && "text-[13.5px]", tone === "danger" ? "text-danger" : "text-fg")}
+            className={cn(
+              "bg-transparent p-0 font-mono text-[15px] tabular-nums outline-none",
+              height < 38 && "text-[13.5px]",
+              tone === "danger" ? "text-danger" : "text-fg",
+              emphasis && "font-sans !text-[18px] font-bold",
+              emphasis === "money" && "text-success",
+              emphasis === "danger" && "text-danger",
+            )}
           />
         </span>
         {unit && <span className="font-mono text-[13px] text-faint">{unit}</span>}

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Work_Sans } from "next/font/google";
 import "./globals.css";
+import "./fondo.css";
 import { themeScript } from "@/lib/theme";
 import { InlineScript } from "@/components/layout/inline-script";
 

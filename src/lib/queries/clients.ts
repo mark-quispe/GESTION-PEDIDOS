@@ -49,7 +49,7 @@ export async function getClient(id: string) {
   const c = await db.query.clients.findFirst({ where: and(eq(clients.id, id), isNull(clients.deletedAt)) });
   if (!c) return null;
   const observations = await db
-    .select({ id: clientObservations.id, body: clientObservations.body, kind: clientObservations.kind, alert: clientObservations.alertOnNewJob, createdAt: clientObservations.createdAt, author: users.name })
+    .select({ id: clientObservations.id, body: clientObservations.body, kind: clientObservations.kind, alert: clientObservations.alertOnNewJob, createdAt: clientObservations.createdAt, author: users.name, authorId: clientObservations.authorId })
     .from(clientObservations)
     .leftJoin(users, eq(users.id, clientObservations.authorId))
     .where(eq(clientObservations.clientId, id))

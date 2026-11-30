@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { ArrowLeft, MessageCircle, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, CalendarDays, Clock3, Coins, Layers, MessageCircle, MessageSquare, NotebookText, Pencil, Plus, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
-import { deleteClient } from "@/actions/clients";
+import { useCancelConfirm } from "@/lib/use-cancel-confirm";
+import { deleteClient, deleteObservation } from "@/actions/clients";
 import type { JobRow } from "@/lib/queries/jobs";
 import { formatPhone, initials, STATUS_LABEL, statusTone } from "@/lib/domain";
 import { dayMonth, dueLabel, timeAgo } from "@/lib/dates";
@@ -13,7 +14,7 @@ import { cn, formatMoney } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dot } from "@/components/ui/badge";
 import { useJobDialogs } from "@/components/jobs/job-dialogs";
-import { ClientFormDialog, ObservationDialog, PreferencesDialog } from "@/components/clients/client-dialogs";
+import { ClientFormDialog, ObservationDialog, PreferencesDialog, type ObsEdit } from "@/components/clients/client-dialogs";
 import { HoldButton } from "@/components/ui/hold-button";
 import { DialogContent, DialogRoot } from "@/components/ui/dialog";
 
@@ -30,7 +31,7 @@ export type ClientDetailData = {
   usualFormat: string | null;
   requestedFiles: string | null;
   otherPrefs: string | null;
-  observations: { id: string; body: string; kind: string | null; alert: boolean; createdAt: string; author: string | null }[];
+  observations: { id: string; body: string; kind: string | null; alert: boolean; createdAt: string; author: string | null; /** Puede editarla o borrarla (admin, o quien la escribió). */ mine: boolean }[];
 };
 
 
@@ -40,6 +41,17 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
   const [dialog, setDialog] = useState<null | "edit" | "prefs" | "obs" | "delete">(null);
   const [reason, setReason] = useState("");
   const [, start] = useTransition();
+  const [obsEdit, setObsEdit] = useState<ObsEdit | null>(null);
+  const [obsDel, setObsDel] = useState<string | null>(null);
+  useCancelConfirm(obsDel, () => setObsDel(null));
+  const removeObs = (id: string) =>
+    start(async () => {
+      setObsDel(null);
+      const r = await deleteObservation(id);
+      if (!r.ok) return void toast.error(r.error);
+      toast.success("Observación borrada.");
+      router.refresh();
+    });
   const open = jobs.filter((j) => !["finalizado", "cancelado", "cotizacion"].includes(j.status));
   const pendingJobs = jobs.filter((j) => j.status !== "cancelado" && j.status !== "cotizacion" && j.pending > 0);
   const pending = pendingJobs.reduce((a, j) => a + j.pending, 0);
@@ -53,84 +65,94 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
     openNewJob({ client: { id: c.id, name: c.name, whatsapp: c.whatsapp, university: c.university, career: c.career, cycle: c.cycle, jobs: jobs.length, debt } });
 
   return (
-    <article className="enter flex min-w-0 flex-1 flex-col gap-[18px] px-4 pt-4 pb-28 md:px-8 md:pt-7 md:pb-10">
-      <Link href="/clientes" className="inline-flex items-center gap-1.5 text-[13px] text-muted md:hidden">
+    <article className="enter flex min-w-0 flex-1 flex-col gap-5 px-4 pt-4 pb-28 md:px-8 md:pt-6 md:pb-10">
+      <Link href="/clientes" className="inline-flex items-center gap-2 text-[15px] text-muted hover-fine:hover:text-fg">
         <ArrowLeft className="size-4" /> Clientes
       </Link>
       <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <span className="grid size-12 shrink-0 place-items-center rounded-full border bg-line text-base font-semibold">{initials(c.name)}</span>
+        <div className="flex items-center gap-5">
+          <span className="grid size-[72px] shrink-0 place-items-center rounded-full bg-line text-[22px] font-semibold">{initials(c.name)}</span>
           <div className="min-w-0">
-            <h2 className="text-2xl leading-tight font-medium tracking-[-0.025em]">{c.name}</h2>
-            <p className="mt-1 text-sm text-muted">{subtitle || "Sin universidad"}</p>
-            <p className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px]">
-              <a href={`https://wa.me/51${c.whatsapp}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-mono text-fg hover-fine:hover:underline">
-                <MessageCircle className="size-3.5" /> {formatPhone(c.whatsapp)}
+            <h2 className="text-[30px] leading-tight font-semibold tracking-[-0.025em]">{c.name}</h2>
+            <p className="mt-1 text-[16px] text-muted">{subtitle ? subtitle.replaceAll(" · ", " • ") : "Sin universidad"}</p>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[15px]">
+              <a href={`https://wa.me/51${c.whatsapp}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 font-mono font-medium text-fg hover-fine:hover:underline">
+                <MessageCircle className="size-[18px]" /> {formatPhone(c.whatsapp)}
               </a>
-              <span className="text-muted">
-                desde {since}
-                {c.source ? ` · ${c.source.toLowerCase()}` : ""}
-              </span>
+              <span className="text-faint">•</span>
+              <span className="text-muted">desde {since}</span>
+              {c.source && (
+                <>
+                  <span className="text-faint">•</span>
+                  <span className="text-muted">{c.source.toLowerCase()}</span>
+                </>
+              )}
             </p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2.5">
           {isAdmin && (
-            <Button size="icon" className="size-10 text-muted" aria-label="Eliminar cliente" title="Eliminar cliente" onClick={() => setDialog("delete")}>
+            <Button variant="danger" size="icon" className="size-11" aria-label="Eliminar cliente" title="Eliminar cliente" onClick={() => setDialog("delete")}>
               <Trash2 />
             </Button>
           )}
-          <Button onClick={() => setDialog("edit")}>Editar</Button>
-          <Button variant="primary" onClick={newJob}>
+          <Button className="h-11 px-4 text-[15px]" onClick={() => setDialog("edit")}>
+            <Pencil /> Editar
+          </Button>
+          <Button variant="primary" className="h-11 px-4 text-[15px]" onClick={newJob}>
             <Plus /> Nuevo trabajo
           </Button>
         </div>
       </header>
 
-      <div className="grid grid-cols-2 overflow-hidden rounded-lg border bg-surface md:grid-cols-4 [&>*]:border-line [&>*:nth-child(odd)]:border-r md:[&>*:not(:last-child)]:border-r [&>*:nth-child(n+3)]:border-t md:[&>*:nth-child(n+3)]:border-t-0">
-        <Stat label="Trabajos" value={jobs.length} sub={`${open.length} en curso`} />
-        <Stat label="Total pagado" value={formatMoney(paid)} sub={`desde ${since}`} />
-        <Stat label="Pendiente" value={formatMoney(pending)} tone={pending > 0 ? "text-warning" : undefined} sub={pendingJobs.length ? `de ${pendingJobs.map((j) => j.code).join(", ")}` : "al día"} />
-        <Stat label="Último pedido" value={last ? dayMonth(last.createdAt) : "—"} sub={last ? timeAgo(last.createdAt) : ""} />
+      <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
+        <Stat icon={<Layers />} tile="bg-info/15 text-info" label="Trabajos" value={jobs.length} sub={`${open.length} en curso`} />
+        <Stat icon={<Coins />} tile="bg-line text-fg-2" label="Total pagado" value={formatMoney(paid)} sub={`desde ${since}`} />
+        <Stat icon={<Clock3 />} tile="bg-warning/15 text-warning" label="Pendiente" value={formatMoney(pending)} tone={pending > 0 ? "text-warning" : undefined} sub={pendingJobs.length ? `de ${pendingJobs.map((j) => j.code).join(", ")}` : "al día"} />
+        <Stat icon={<CalendarDays />} tile="bg-line text-fg-2" label="Último pedido" value={last ? dayMonth(last.createdAt) : "—"} sub={last ? timeAgo(last.createdAt) : ""} />
       </div>
 
       <div className="grid items-start gap-3.5 lg:grid-cols-2">
-        <section className="flex h-[157px] flex-col gap-2.5 rounded-lg border bg-surface px-4 py-3.5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-medium">Preferencias</h3>
+        <section className="flex h-[200px] flex-col overflow-hidden rounded-xl border bg-surface">
+          <div className="flex items-center justify-between border-b border-line px-5 py-3">
+            <h3 className="flex items-center gap-3 text-[17px] font-semibold">
+              <UserRound className="size-5 text-fg-2" strokeWidth={1.7} /> Preferencias
+            </h3>
             <SmallBtn onClick={() => setDialog("prefs")}>
-              <Pencil className="size-3" /> Editar
+              <Pencil className="size-3.5" /> Editar
             </SmallBtn>
           </div>
-          <div className="scroll-thin flex min-h-0 flex-col gap-2.5 overflow-y-auto">
+          <div className="scroll-thin flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-3.5">
             <Pref k="Software" v={c.software} />
             <Pref k="Formato" v={c.usualFormat} />
             {c.requestedFiles && <Pref k="Archivos" v={c.requestedFiles} />}
             {c.otherPrefs && <Pref k="Otras" v={c.otherPrefs} />}
             {isAdmin && <Pref k="Responsable habitual" v={usualPerson} />}
-            <p className="text-xs text-faint">Se llenan solas en cada trabajo nuevo de {c.name.split(" ")[0]}.</p>
+            <p className="text-[12.5px] text-faint">Se llenan solas en cada trabajo nuevo de {c.name.split(" ")[0]}.</p>
           </div>
         </section>
-        <section className="flex h-[157px] flex-col gap-2.5 rounded-lg border bg-surface px-4 py-3.5">
-          <div className="flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-medium">
-              Observaciones <span className="font-mono text-xs font-normal text-muted">{c.observations.length}</span>
+        <section className="flex h-[200px] flex-col overflow-hidden rounded-xl border bg-surface">
+          <div className="flex items-center justify-between border-b border-line px-5 py-3">
+            <h3 className="flex items-center gap-3 text-[17px] font-semibold">
+              <MessageSquare className="size-5 text-fg-2" strokeWidth={1.7} /> Observaciones
+              <span className="rounded-md bg-line px-2 py-0.5 text-[13px] font-medium text-fg-2 tabular-nums">{c.observations.length}</span>
             </h3>
             <SmallBtn onClick={() => setDialog("obs")}>
-              <Plus className="size-3" /> Agregar
+              <Plus className="size-3.5" /> Agregar
             </SmallBtn>
           </div>
           {/* RF-45: caja de alto fijo con scroll. */}
-          <div className="relative min-h-0 flex-1">
-            <ul className="scroll-thin flex h-full flex-col gap-1.5 overflow-y-auto pr-1.5 pb-4">
+          <div className="relative min-h-0 flex-1 px-4 pt-3">
+            <ul className="scroll-thin flex h-full flex-col gap-2 overflow-y-auto pr-1.5 pb-4">
               {c.observations.length === 0 && <li className="py-3 text-center text-[13px] text-faint">Sin observaciones.</li>}
               {c.observations.map((o) => (
-                <li key={o.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 rounded-md border border-line bg-bg px-2.5 py-2">
-                  <span className="text-[13px] leading-snug">
+                <li key={o.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border border-line bg-bg/50 px-3.5 py-2.5">
+                  <NotebookText className="size-[18px] text-muted" strokeWidth={1.7} />
+                  <span className="text-[14px] leading-snug">
                     {o.body}
-                    {o.alert && <span className="ml-1.5 text-[11px] text-warning">· avisa</span>}
+                    {o.alert && <span className="ml-2 rounded-md bg-warning/15 px-1.5 py-0.5 text-[12px] text-warning">avisa</span>}
                   </span>
-                  <span className="text-right font-mono text-[11px] whitespace-nowrap text-faint">
+                  <span className="text-right font-mono text-[11.5px] whitespace-nowrap text-faint">
                     {isAdmin && o.author && (
                       <>
                         {o.author}
@@ -138,6 +160,22 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
                       </>
                     )}
                     {dayMonth(o.createdAt)}
+                    {o.mine && (
+                      <span className="mt-1 flex justify-end gap-1">
+                        <button type="button" aria-label="Editar observación" title="Editar" onClick={() => (setObsEdit({ id: o.id, body: o.body, kind: o.kind, alert: o.alert }), setDialog("obs"))} className="press grid size-7 place-items-center rounded-md text-muted hover-fine:hover:bg-line hover-fine:hover:text-fg">
+                          <Pencil className="size-3.5" />
+                        </button>
+                        {obsDel === o.id ? (
+                          <button type="button" data-confirm onClick={() => removeObs(o.id)} className="press h-7 rounded-md bg-danger/15 px-2 font-sans text-[12px] font-medium text-danger">
+                            ¿Borrar?
+                          </button>
+                        ) : (
+                          <button type="button" aria-label="Borrar observación" title="Borrar" onClick={() => setObsDel(o.id)} className="press grid size-7 place-items-center rounded-md text-muted hover-fine:hover:bg-danger/10 hover-fine:hover:text-danger">
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        )}
+                      </span>
+                    )}
                   </span>
                 </li>
               ))}
@@ -147,23 +185,25 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
         </section>
       </div>
 
-      <section>
-        <div className="mb-2.5 flex items-baseline justify-between">
-          <h3 className="text-[15px] font-medium">Trabajos y pagos</h3>
-          <span className="text-xs text-muted">
+      <section className="overflow-hidden rounded-xl border bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
+          <h3 className="flex items-center gap-3 text-[17px] font-semibold">
+            <Layers className="size-5 text-fg-2" strokeWidth={1.7} /> Trabajos y pagos
+          </h3>
+          <span className="text-[13.5px] text-muted">
             {jobs.length} trabajos · {pendingJobs.length} con pendiente
           </span>
         </div>
-        <div className="overflow-x-auto rounded-lg border bg-surface">
+        <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] border-collapse text-sm">
             <thead>
-              <tr className="text-left font-mono text-[11px] text-muted">
-                <th className="px-4 py-2.5 font-normal">Código</th>
-                <th className="px-4 py-2.5 font-normal">Trabajo</th>
-                <th className="px-4 py-2.5 font-normal">Entrega</th>
-                <th className="px-4 py-2.5 font-normal">Estado</th>
-                <th className="px-4 py-2.5 text-right font-normal">Precio</th>
-                <th className="px-4 py-2.5 text-right font-normal">Pendiente</th>
+              <tr className="text-left font-mono text-[12px] text-muted">
+                <th className="px-5 py-3 font-normal">Código</th>
+                <th className="px-4 py-3 font-normal">Trabajo</th>
+                <th className="px-4 py-3 font-normal">Entrega</th>
+                <th className="px-4 py-3 font-normal">Estado</th>
+                <th className="px-4 py-3 text-right font-normal">Precio</th>
+                <th className="px-5 py-3 text-right font-normal">Pendiente</th>
               </tr>
             </thead>
             <tbody>
@@ -180,19 +220,19 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
                   const tone = statusTone(j.status, j.late, !j.responsibleId && !j.externoId);
                   return (
                     <tr key={j.id} className="row cursor-pointer border-t border-line" onClick={() => router.push(`/trabajos/${j.code}`)}>
-                      <td className="px-4 py-2.5 font-mono text-xs whitespace-nowrap text-muted">
+                      <td className="px-5 py-3 font-mono text-[13px] whitespace-nowrap text-muted">
                         <Link href={`/trabajos/${j.code}`}>{j.code}</Link>
                       </td>
-                      <td className="max-w-64 truncate px-4 py-2.5 text-sm">{j.title}</td>
-                      <td className={cn("px-4 py-2.5 font-mono text-xs", dueLabel(j.dueAt) === "Hoy" && !["finalizado", "cancelado"].includes(j.status) ? "text-warning" : "text-muted")}>{dueLabel(j.dueAt)}</td>
-                      <td className="px-4 py-2.5">
-                        <span className="inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2 text-xs whitespace-nowrap">
-                          <Dot tone={tone} className="size-1.5" />
+                      <td className="max-w-72 truncate px-4 py-3 text-[14.5px] font-medium">{j.title}</td>
+                      <td className={cn("px-4 py-3 font-mono text-[13px]", dueLabel(j.dueAt) === "Hoy" && !["finalizado", "cancelado"].includes(j.status) ? "text-warning" : "text-muted")}>{dueLabel(j.dueAt)}</td>
+                      <td className="px-4 py-3">
+                        <span className="inline-flex h-7 items-center gap-2 rounded-full border bg-bg/40 px-2.5 text-[13px] whitespace-nowrap">
+                          <Dot tone={tone} className="size-2" />
                           {STATUS_LABEL[j.status]}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono text-[13px]">{formatMoney(j.total)}</td>
-                      <td className={cn("px-4 py-2.5 text-right font-mono text-[13px]", j.status === "cancelado" || j.status === "cotizacion" ? "text-faint" : j.pending > 0 ? "text-warning" : "text-success")}>
+                      <td className="px-4 py-3 text-right font-mono text-[14px]">{formatMoney(j.total)}</td>
+                      <td className={cn("px-5 py-3 text-right font-mono text-[14px]", j.status === "cancelado" || j.status === "cotizacion" ? "text-faint" : j.pending > 0 ? "text-warning" : "text-success")}>
                         {j.status === "cancelado" || j.status === "cotizacion" ? "—" : j.pending > 0 ? formatMoney(j.pending) : "Pagado"}
                       </td>
                     </tr>
@@ -210,7 +250,16 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
         isAdmin={isAdmin}
         prefs={{ id: c.id, name: c.name, subtitle: `${c.name}${subtitle ? ` · ${subtitle}` : ""}`, software: c.software, usualFormat: c.usualFormat, requestedFiles: c.requestedFiles, otherPrefs: c.otherPrefs, usualPerson }}
       />
-      <ObservationDialog open={dialog === "obs"} onOpenChange={(v) => setDialog(v ? "obs" : null)} clientId={c.id} title={`${c.name} · ${c.observations.length} observaciones`} />
+      <ObservationDialog
+        open={dialog === "obs"}
+        onOpenChange={(v) => {
+          setDialog(v ? "obs" : null);
+          if (!v) setObsEdit(null);
+        }}
+        clientId={c.id}
+        editing={obsEdit}
+        title={`${c.name} · ${c.observations.length} observaciones`}
+      />
       <DialogRoot open={dialog === "delete"} onOpenChange={(v) => setDialog(v ? "delete" : null)}>
         {dialog === "delete" && (
           <DialogContent
@@ -249,19 +298,22 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
   );
 }
 
-function Stat({ label, value, sub, tone }: { label: string; value: React.ReactNode; sub?: string; tone?: string }) {
+function Stat({ icon, tile, label, value, sub, tone }: { icon: React.ReactNode; tile: string; label: string; value: React.ReactNode; sub?: string; tone?: string }) {
   return (
-    <div className="min-w-0 px-4 py-3.5">
-      <p className="font-mono text-[11px] text-muted">{label}</p>
-      <p className={cn("mt-1.5 mb-0.5 font-mono text-xl", tone)}>{value}</p>
-      {sub && <p className="truncate text-xs text-muted">{sub}</p>}
+    <div className="flex min-w-0 items-center gap-4 rounded-xl border bg-surface px-5 py-4">
+      <span className={cn("grid size-12 shrink-0 place-items-center rounded-full [&>svg]:size-6", tile)}>{icon}</span>
+      <span className="min-w-0">
+        <span className={cn("block truncate text-[24px] font-semibold tabular-nums", tone)}>{value}</span>
+        <span className="block text-[14.5px] text-fg-2">{label}</span>
+        {sub && <span className="block truncate font-mono text-[12.5px] text-muted">{sub}</span>}
+      </span>
     </div>
   );
 }
 
 function SmallBtn({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="press inline-flex h-[26px] items-center gap-1.5 rounded-[5px] border px-2 text-xs text-muted hover-fine:hover:text-fg">
+    <button type="button" onClick={onClick} className="press inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] text-fg-2 hover-fine:hover:text-fg">
       {children}
     </button>
   );
@@ -269,7 +321,7 @@ function SmallBtn({ onClick, children }: { onClick: () => void; children: React.
 
 function Pref({ k, v }: { k: string; v: string | null }) {
   return (
-    <div className="flex justify-between gap-3 text-[13px]">
+    <div className="flex justify-between gap-3 text-[14.5px]">
       <span className="text-muted">{k}</span>
       <span className={cn("text-right", !v && "text-faint")}>{v || "Sin indicar"}</span>
     </div>

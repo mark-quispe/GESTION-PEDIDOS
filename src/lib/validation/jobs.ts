@@ -137,6 +137,8 @@ export const refundSchema = z.object({
   reasonKind: z.enum(["cancelo", "quito_item", "pago_de_mas", "otro"], { error: "Elige el motivo" }),
   reasonNote: optText(500),
   cancelJob: z.boolean().default(false),
+  /** «Quitó un ítem»: los ítems que salen del pedido; el precio baja con ellos (Mark, 27/11). */
+  removeItemIds: z.array(z.string().uuid()).max(50).optional(),
 });
 export type RefundInput = z.input<typeof refundSchema>;
 
@@ -168,4 +170,4 @@ export const CANCEL_REASON: Record<z.infer<typeof cancelSchema>["reasonKind"], s
   otro: "Otro",
 };
 
-export const noteSchema = z.object({ jobId: z.string().uuid(), body: z.string().trim().min(2, "Escribe el apunte").max(2000) });
+export const noteSchema = z.object({ jobId: z.string().uuid(), body: z.string().trim().min(2, "Escribe la nota").max(2000), kind: z.enum(["apunte", "aviso", "entrega"]).default("apunte") });

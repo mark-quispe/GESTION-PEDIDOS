@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { Search, UserPlus } from "lucide-react";
 import { findClientByPhone, searchClients, type ClientHit } from "@/actions/jobs";
 import { formatPhone, initials } from "@/lib/domain";
 import { cn, formatMoney } from "@/lib/utils";
 import { Field, Input } from "@/components/ui/field";
+import { MoreFields } from "@/components/ui/more-fields";
 import { Button } from "@/components/ui/button";
-import { Stepper } from "@/components/ui/stepper";
 
 export type NewClient = { name: string; whatsapp: string; university: string; career: string; cycle: number | null };
 
@@ -44,11 +44,16 @@ export function ClientPicker({
   newClient,
   setNewClient,
   error,
+  optional,
+  optionalSummary,
 }: {
   onPick: (c: ClientHit) => void;
   newClient: NewClient | null;
   setNewClient: (c: NewClient | null) => void;
   error?: string;
+  /** Campos opcionales del pedido que van en el mismo desplegable «Opcionales» (Mark, 28/11). */
+  optional?: ReactNode;
+  optionalSummary?: string;
 }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<ClientHit[]>([]);
@@ -116,16 +121,18 @@ export function ClientPicker({
             </Button>
           </div>
         )}
-        <div className={cn("grid gap-3 transition-opacity duration-150 sm:grid-cols-3", dupe && "pointer-events-none opacity-40")}>
-          <Field label="Universidad" optional>
-            <Input value={newClient.university} onChange={(e) => setNewClient({ ...newClient, university: e.target.value })} placeholder="UNI" />
-          </Field>
-          <Field label="Carrera" optional>
-            <Input value={newClient.career} onChange={(e) => setNewClient({ ...newClient, career: e.target.value })} placeholder="Arquitectura" />
-          </Field>
-          <Field label="Ciclo" optional>
-            <Stepper label="Ciclo" value={newClient.cycle ?? 0} min={0} max={10} onChange={(v) => setNewClient({ ...newClient, cycle: v || null })} />
-          </Field>
+        <div className={cn("transition-opacity duration-150", dupe && "pointer-events-none opacity-40")}>
+          <MoreFields label="Opcionales" hint="universidad, carrera, curso, profesor y sección" summary={[newClient.university, newClient.career, optionalSummary].filter(Boolean).join(" · ")}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Universidad">
+                <Input value={newClient.university} onChange={(e) => setNewClient({ ...newClient, university: e.target.value })} placeholder="UNI" />
+              </Field>
+              <Field label="Carrera">
+                <Input value={newClient.career} onChange={(e) => setNewClient({ ...newClient, career: e.target.value })} placeholder="Arquitectura" />
+              </Field>
+            </div>
+            {optional && <div className="mt-3">{optional}</div>}
+          </MoreFields>
         </div>
         <button type="button" onClick={() => setNewClient(null)} className="self-start text-xs text-muted underline-offset-4 hover-fine:hover:underline">
           Buscar un cliente registrado

@@ -53,6 +53,7 @@ export async function getProduction() {
         doneAt: jobItems.doneAt,
         doneById: jobItems.doneById,
         doneByExternoId: jobItems.doneByExternoId,
+        doneByAdmin: jobItems.doneByAdmin,
       })
       .from(jobItems)
       .innerJoin(jobs, eq(jobs.id, jobItems.jobId))
@@ -96,11 +97,18 @@ export async function getProduction() {
     category: i.category ?? i.code.slice(0, 2),
     hours: i.hours,
     doneAt: i.doneAt!.toISOString(),
-    who: i.doneByExternoId ? `e:${i.doneByExternoId}` : `u:${i.doneById}`,
+    // Lo que un admin cerró en trabajos ajenos va a «Cerrado por administración» (Mark, 28/11).
+    who: i.doneByAdmin ? "admin" : i.doneByExternoId ? `e:${i.doneByExternoId}` : `u:${i.doneById}`,
   }));
 
   return {
-    people: [...team, ...outside],
+    people: [
+      ...team,
+      ...outside,
+      ...(done.some((i) => i.doneByAdmin)
+        ? [{ key: "admin", id: "admin", kind: "usuario" as const, name: "Cerrado por administración", phone: null, isAdmin: true, active: true, note: "Ítems que un admin marcó en trabajos de otros.", skills: [] as string[], inProgress: 0 }]
+        : []),
+    ],
     items,
     itemNames: Object.fromEntries(catalog.map((c) => [c.code, c.name])) as Record<string, string>,
     from: { semana: periodFrom("semana", today), mes: periodFrom("mes", today), "3m": periodFrom("3m", today), ano: periodFrom("ano", today) } as Record<ProdPeriod, string>,

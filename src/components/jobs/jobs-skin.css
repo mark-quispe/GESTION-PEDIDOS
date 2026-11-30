@@ -1,0 +1,135 @@
+/* Inicio en modo claro (Mark, 29/11): fondo gris muy claro, tarjetas blancas con sombra suave
+   y bordes finos, como su referencia. Solo aplica en claro; el oscuro queda igual. */
+:root[data-theme="light"] body:has(.jobs-skin) {
+  --bg: #f4f5f7;
+  --grid: #eceef1;
+}
+:root[data-theme="light"] .jobs-skin {
+  --surface: #ffffff;
+  --surface-a: rgba(255, 255, 255, 0.8);
+  --hover: #f3f4f6;
+  --line: #eceef1;
+  --border: #e4e6ea;
+  --border-strong: #cfd3da;
+  --fg: #111418;
+  --fg-2: #3b4048;
+  --muted: #6b7280;
+  --faint: #9aa0a8;
+  --bar: #d6d9de;
+}
+:root[data-theme="light"] .jobs-skin :is(section, .jobs-kpis > button) {
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 2px 8px rgba(16, 24, 40, 0.05);
+}
+:root[data-theme="light"] .jobs-skin section {
+  border-radius: 16px;
+}
+
+/* Inicio en modo oscuro (Mark, 29/11): casillas en relieve como su referencia —
+   un poco más claras que el fondo, borde finito claro, esquinas más redondas y sombra profunda. */
+:root[data-theme="dark"] .jobs-skin {
+  --surface: #171718;
+  --line: rgba(255, 255, 255, 0.07);
+}
+:root[data-theme="dark"] .jobs-skin :is(section, .jobs-kpis > button) {
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 1px 2px rgba(0, 0, 0, 0.6),
+    0 8px 20px rgba(0, 0, 0, 0.55),
+    0 22px 48px rgba(0, 0, 0, 0.45);
+}
+:root[data-theme="dark"] .jobs-skin section {
+  border-radius: 16px;
+}
+
+
+.jobs-skin .jobs-group { border-radius: 16px; }
+
+/* El espacio extra forma parte del flujo: los vecinos se apartan al crecer. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .jobs-skin :is(button, a):not(.jobs-item):not(.row):not(.jobs-group-toggle) {
+    transition: margin 260ms cubic-bezier(0.32, 0.72, 0, 1),
+      scale 260ms cubic-bezier(0.32, 0.72, 0, 1),
+      background-color 150ms ease-out, border-color 150ms ease-out,
+      flex-grow 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .jobs-skin :is(button, a):not(.jobs-item):not(.row):not(.jobs-group-toggle):not(:disabled):hover {
+    margin-inline: 5px;
+    margin-block: 3px;
+    scale: 1.06;
+  }
+  .jobs-skin .jobs-actions > label {
+    transition: flex-grow 320ms cubic-bezier(0.32, 0.72, 0, 1),
+      margin 260ms ease-out, scale 260ms ease-out;
+  }
+  .jobs-skin .jobs-actions > label:is(:hover, :focus-within) {
+    flex-grow: 2.5;
+    margin-block: 4px;
+    scale: 1.025;
+  }
+  .jobs-skin section {
+    transition: margin-block 280ms cubic-bezier(0.32, 0.72, 0, 1),
+      scale 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .jobs-skin section:hover { margin-block: 5px; }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .jobs-skin .jobs-item {
+    position: relative;
+    transition: scale 220ms cubic-bezier(0.32, 0.72, 0, 1),
+      margin-block 220ms ease-out,
+      opacity 220ms ease-out, border-radius 220ms ease-out,
+      background-color 150ms var(--ease-out);
+  }
+  .jobs-skin .jobs-item:hover {
+    z-index: 2;
+    scale: 1.12;
+    margin-block: 4px;
+    border-radius: 12px;
+    background-color: var(--hover);
+    box-shadow: 0 10px 28px rgb(0 0 0 / 18%);
+  }
+  .jobs-skin .jobs-rows:has(.jobs-item:hover) > .jobs-item:not(:hover) {
+    opacity: 0.55;
+  }
+  .jobs-skin .jobs-group:has(.jobs-item:hover) {
+    position: relative;
+    z-index: 3;
+    overflow: visible;
+  }
+  .jobs-skin aside > :is(section, a) {
+    position: relative;
+    transition: scale 240ms cubic-bezier(0.32, 0.72, 0, 1), margin-block 280ms ease-out;
+  }
+  .jobs-skin aside > :is(section, a):hover {
+    z-index: 4;
+    scale: 1.025;
+  }
+  .jobs-skin aside .row {
+    position: relative;
+    transition: scale 220ms ease-out, margin-block 220ms ease-out, opacity 220ms ease-out, background-color 150ms ease-out;
+  }
+  .jobs-skin aside .row:hover {
+    scale: 1.12;
+    margin-block: 4px;
+    z-index: 2;
+    border-radius: 12px;
+    background-color: var(--hover);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  }
+  .jobs-skin aside section:has(.row:hover) .row:not(:hover) { opacity: 0.55; }
+}
+
+@media (min-width: 1280px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .jobs-skin .jobs-kpis { display: flex; }
+  .jobs-skin .jobs-kpis > button {
+    flex: 1 1 0;
+    min-width: 0;
+    transition: flex-grow 320ms cubic-bezier(0.32, 0.72, 0, 1), border-color 150ms ease-out;
+  }
+  .jobs-skin .jobs-kpis > button:hover { flex-grow: 1.7; }
+  .jobs-skin .jobs-kpis > button > svg { flex-shrink: 0; }
+}

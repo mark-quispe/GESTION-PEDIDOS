@@ -16,6 +16,7 @@ import {
   Maximize2,
   Plus,
   Search,
+  UserRound,
   X,
 } from "lucide-react";
 import type { JobRow } from "@/lib/queries/jobs";
@@ -27,6 +28,7 @@ import { useJobDialogs } from "@/components/jobs/job-dialogs";
 
 type Tab = "curso" | "finalizados" | "todos";
 type Extra = "tomar" | "atrasados" | "mios" | "urgentes";
+type Quick = "total" | "proceso" | "tomar" | "finalizados" | "mios";
 
 const closed = (r: JobRow) =>
   r.status === "finalizado" || r.status === "cancelado";
@@ -70,6 +72,7 @@ export function JobsPanel({
 }) {
   const { openNewJob } = useJobDialogs();
   const [tab, setTab] = useState<Tab>("curso");
+  const [quick, setQuick] = useState<Quick | null>(null);
   const [q, setQ] = useState("");
   const [extras, setExtras] = useState<Extra[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -88,6 +91,9 @@ export function JobsPanel({
   );
   const term = normalizeText(q);
   const visible = inTab.filter((r) => {
+    if (quick === "proceso" && r.status !== "en_proceso") return false;
+    if (quick === "tomar" && !pool(r)) return false;
+    if (quick === "mios" && r.responsibleId !== meId) return false;
     if (
       term &&
       !normalizeText(
@@ -144,30 +150,41 @@ export function JobsPanel({
     },
   ].filter((g) => g.rows.length > 0);
 
-  const stats = [
+  const stats: { key: Quick; label: string; value: number; icon: ReactNode; tone: string }[] = [
     {
+      key: "total",
       label: "Total",
-      value: inTab.length,
+      value: rows.length,
       icon: <Layers className="size-5" />,
       tone: "",
     },
     {
+      key: "proceso",
       label: "En curso",
-      value: inTab.filter((r) => r.status === "en_proceso").length,
+      value: rows.filter((r) => r.status === "en_proceso").length,
       icon: <Loader className="size-5 text-info" />,
       tone: "bg-info-soft",
     },
     {
+      key: "tomar",
       label: "Por tomar",
-      value: inTab.filter(pool).length,
+      value: rows.filter(pool).length,
       icon: <Clock3 className="size-5 text-warning" />,
       tone: "bg-warning-soft",
     },
     {
+      key: "finalizados",
       label: "Finalizados",
       value: rows.filter((r) => r.status === "finalizado").length,
       icon: <CircleCheck className="size-5 text-success" />,
       tone: "bg-success-soft",
+    },
+    {
+      key: "mios",
+      label: "Mis trabajos",
+      value: rows.filter((r) => r.responsibleId === meId).length,
+      icon: <UserRound className="size-5 text-info" />,
+      tone: "bg-info-soft",
     },
   ];
   const pending = visible
@@ -257,7 +274,11 @@ export function JobsPanel({
                 key={k}
                 role="tab"
                 aria-selected={tab === k}
-                onClick={() => setTab(k)}
+                onClick={() => {
+                  setTab(k);
+                  setQuick(null);
+                  setExtras([]);
+                }}
                 className={cn(
                   "press inline-flex h-9 items-center gap-2 rounded-md border px-2.5 text-[14px] font-medium whitespace-nowrap transition-colors sm:px-3.5 sm:text-[15px]",
                   tab === k
@@ -331,11 +352,24 @@ export function JobsPanel({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
           {stats.map((s) => (
-            <div
+            <button
+              type="button"
               key={s.label}
-              className="flex items-center gap-2.5 rounded-lg border bg-surface px-2.5 py-3"
+              aria-pressed={quick === s.key}
+              onClick={() => {
+                const next = quick === s.key ? "total" : s.key;
+                setQuick(next);
+                setExtras([]);
+                if (next === "finalizados") setTab("finalizados");
+                else if (next === "total" || next === "mios") setTab("todos");
+                else setTab("curso");
+              }}
+              className={cn(
+                "press flex items-center gap-2.5 rounded-lg border bg-surface px-2.5 py-3 text-left transition-colors hover-fine:hover:border-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-muted",
+                quick === s.key && "border-muted bg-line ring-1 ring-muted/30",
+              )}
             >
               <span
                 className={cn(
@@ -353,7 +387,7 @@ export function JobsPanel({
                   {s.label}
                 </span>
               </span>
-            </div>
+            </button>
           ))}
         </div>
       </div>

@@ -185,6 +185,30 @@ export async function getJobByCode(code: string) {
 export type JobDetail = NonNullable<Awaited<ReturnType<typeof getJobByCode>>>;
 
 /** Historial del trabajo (RF-21) para la pestaña Historial de la ficha. */
+export type PriceChange = { price: number; paid: number; pending: number; summary: string; at: string };
+
+/**
+ * Cómo estaban las cuentas justo antes del último cambio de precio (Editar o devolución por ítem),
+ * para mostrar «antes → ahora» en el Resumen económico (Mark, 27/11).
+ */
+export async function lastPriceChange(jobId: string): Promise<PriceChange | null> {
+  const [row] = await db
+    .select({ before: auditLog.before, summary: auditLog.summary, at: auditLog.createdAt })
+    .from(auditLog)
+    .where(and(eq(auditLog.jobId, jobId), eq(auditLog.action, "precio")))
+    .orderBy(desc(auditLog.createdAt))
+    .limit(1);
+  const price = (row?.before as { price?: number } | null)?.price;
+  if (!row || typeof price !== "number") return null;
+  const [pays, extras] = await Promise.all([
+    db.select().from(payments).where(and(eq(payments.jobId, jobId), isNull(payments.deletedAt), sql`${payments.createdAt} < ${row.at}`)),
+    db.select({ amount: jobExtras.amount }).from(jobExtras).where(and(eq(jobExtras.jobId, jobId), isNull(jobExtras.deletedAt), sql`${jobExtras.createdAt} < ${row.at}`)),
+  ]);
+  const total = round2(price + extras.reduce((a, e) => a + e.amount, 0));
+  const paid = paidNet(pays);
+  return { price: total, paid, pending: round2(Math.max(0, total - paid)), summary: row.summary ?? "", at: row.at.toISOString() };
+}
+
 export async function jobHistory(jobId: string) {
   return db
     .select({
@@ -200,6 +224,25 @@ export async function jobHistory(jobId: string) {
     .where(eq(auditLog.jobId, jobId))
     .orderBy(desc(auditLog.createdAt))
     .limit(200);
+}
+
+/** Pedidos vinculados (anterior y siguientes) con su historial y archivos, para verlos por bloques en la ficha (Mark, 28/11). */
+export async function linkedBlocks(job: { continues: { id: string; code: string; title: string } | null; continuedBy: { id: string; code: string; title: string }[] }) {
+  const list = [...(job.continues ? [{ ...job.continues, relation: "anterior" as const }] : []), ...job.continuedBy.map((c) => ({ ...c, relation: "siguiente" as const }))];
+  return Promise.all(
+    list.map(async (l) => {
+      const [history, files] = await Promise.all([
+        jobHistory(l.id),
+        db
+          .select({ id: jobFiles.id, name: jobFiles.name, folder: jobFiles.folder, webViewLink: jobFiles.webViewLink, createdAt: jobFiles.createdAt, uploadedBy: users.name })
+          .from(jobFiles)
+          .leftJoin(users, eq(users.id, jobFiles.uploadedById))
+          .where(and(eq(jobFiles.jobId, l.id), isNull(jobFiles.deletedAt)))
+          .orderBy(asc(jobFiles.createdAt)),
+      ]);
+      return { ...l, history, files };
+    }),
+  );
 }
 
 /** Marca la ficha como vista (notas sin leer, seguir donde te quedaste). Devuelve la visita anterior. */

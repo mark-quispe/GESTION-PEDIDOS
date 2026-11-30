@@ -1,5 +1,5 @@
 import "server-only";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { externos, serviceCategories, serviceItems } from "@/db/schema";
 
@@ -35,7 +35,8 @@ export async function getTarifario(): Promise<TarifaItem[]> {
     })
     .from(serviceItems)
     .innerJoin(serviceCategories, eq(serviceCategories.id, serviceItems.categoryId))
-    .where(eq(serviceItems.active, true))
+    // Los detenidos no se ofrecen al registrar pedidos (Mark, 28/11).
+    .where(and(eq(serviceItems.active, true), isNull(serviceItems.pausedAt)))
     .orderBy(asc(serviceCategories.isCustom), asc(serviceCategories.sortOrder), asc(serviceItems.sortOrder));
   return rows;
 }

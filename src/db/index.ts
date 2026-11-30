@@ -14,14 +14,23 @@ import * as schema from "./schema";
  */
 export type DB = NeonHttpDatabase<typeof schema>;
 
-type Local = { db: DB; exec: (sql: string) => Promise<unknown>; ready: Promise<void> };
+type Local = { db: DB; exec: (sql: string) => Promise<unknown>; ready: Promise<void>; client?: unknown; schema?: unknown };
 
 const g = globalThis as unknown as { __pglite?: Local; __neonDb?: DB };
 
 export const isLocalDb = !process.env.DATABASE_URL;
 
 function localDb(): Local {
-  if (g.__pglite) return g.__pglite;
+  if (g.__pglite) {
+    // Si el esquema cambió (recarga en caliente), se rehace Drizzle sobre la misma conexión, sin reiniciar PGlite.
+    if (g.__pglite.client && g.__pglite.schema !== schema) {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { drizzle } = require("drizzle-orm/pglite") as typeof import("drizzle-orm/pglite");
+      g.__pglite.db = drizzle(g.__pglite.client as never, { schema, casing: "snake_case" }) as unknown as DB;
+      g.__pglite.schema = schema;
+    }
+    return g.__pglite;
+  }
   // require en vez de import: PGlite solo se carga en desarrollo.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { PGlite } = require("@electric-sql/pglite") as typeof import("@electric-sql/pglite");
@@ -37,7 +46,16 @@ function localDb(): Local {
     const { seedIfEmpty } = require("./seed") as typeof import("./seed");
     await seedIfEmpty(db);
   })();
-  g.__pglite = { db, exec: (s) => client.exec(s), ready };
+  g.__pglite = { db, exec: (s) => client.exec(s), ready, client, schema };
+  // Cerrar PGlite bien al apagar el servidor (Ctrl+C): si se corta de golpe, .pglite queda dañada (28/11).
+  const close = () => {
+    client
+      .close()
+      .catch(() => {})
+      .finally(() => process.exit(0));
+  };
+  process.once("SIGINT", close);
+  process.once("SIGTERM", close);
   return g.__pglite;
 }
 
@@ -78,4 +96,21 @@ export async function batch<T extends [BatchItem<"pg">, ...BatchItem<"pg">[]]>(q
   const p = chain.then(run, run);
   chain = p.catch(() => undefined);
   return p as Promise<BatchResponse<T>>;
+}
+
+/** Solo en desarrollo: aplica migraciones nuevas sobre la base local ya abierta, sin reiniciar (reiniciar daña .pglite). */
+export async function migrateLocalNow() {
+  if (!isLocalDb) return false;
+  const local = localDb();
+  await local.ready;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { migrate } = require("drizzle-orm/pglite/migrator") as typeof import("drizzle-orm/pglite/migrator");
+  await migrate(local.db as never, { migrationsFolder: "drizzle" });
+  return true;
+}
+
+/** Solo desarrollo: cierra la base local antes de apagar el servidor. */
+export async function closeLocalDb() {
+  const c = g.__pglite?.client as { close?: () => Promise<void> } | undefined;
+  if (c?.close) await c.close().catch(() => {});
 }

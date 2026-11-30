@@ -1,9 +1,11 @@
 "use client";
 
+import "./home-skin.css";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { ArrowRight, CalendarDays, CircleCheck, ClipboardList, Clock, Coins, FileText, Search } from "lucide-react";
+import { Hourglass, ArrowRight, CalendarDays, CircleCheck, ClipboardList, Clock, Coins, FileText, Search } from "lucide-react";
 import type { Dashboard } from "@/lib/queries/dashboard";
 import { addDays, dayKey, dayLabel, dueLabel, todayLima } from "@/lib/dates";
 import { cn, formatMoney } from "@/lib/utils";
@@ -34,14 +36,41 @@ function Panel({ icon, title, count, countTone, aside, children, className, foot
   );
 }
 
-function Kpi({ href, icon, tone, label, value, delay, alert }: { href: string; icon: ReactNode; tone?: "danger" | "warning"; label: string; value: number; delay: number; alert?: number }) {
+/** Minigráfico de la tarjeta: línea con área suave (Mark, 29/11). */
+function Spark({ data, color }: { data: number[]; color: string }) {
+  const max = Math.max(1, ...data);
+  const min = Math.min(...data);
+  const w = 72;
+  const h = 28;
+  const pts = data.map((v, i) => [(i / (data.length - 1)) * w, h - 3 - ((v - min) / Math.max(1, max - min)) * (h - 6)] as const);
+  const line = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const id = `sp-${color.replace(/[^a-z]/gi, "")}`;
+  return (
+    <svg aria-hidden viewBox={`0 0 ${w} ${h}`} className="h-7 w-[72px] shrink-0 overflow-visible">
+      <defs>
+        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity="0.22" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`${line} L${w},${h} L0,${h} Z`} fill={`url(#${id})`} />
+      <path d={line} fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function Kpi({ href, icon, tone, label, sub, value, delay, alert, trend, color }: { href: string; icon: ReactNode; tone?: "danger" | "warning"; label: string; sub?: string; value: number; delay: number; alert?: number; trend?: number[]; color?: string }) {
   return (
     <Link href={href} style={{ "--i": delay } as React.CSSProperties} className="enter press group flex min-w-0 items-center gap-2.5 rounded-xl border bg-surface px-3 py-3.5 2xl:gap-4 2xl:px-4 transition-colors hover-fine:hover:border-border-strong">
-      <span className={cn("grid size-10 shrink-0 place-items-center rounded-full 2xl:size-[52px] [&>svg]:size-5 2xl:[&>svg]:size-6", tone === "danger" ? "bg-danger-soft text-danger" : tone === "warning" ? "bg-warning-soft text-warning" : "bg-line text-fg")}>{icon}</span>
+      <span className={cn("hidden size-10 shrink-0 place-items-center rounded-full min-[1800px]:grid 2xl:size-[52px] [&>svg]:size-5 2xl:[&>svg]:size-6", tone === "danger" ? "bg-danger-soft text-danger" : tone === "warning" ? "bg-warning-soft text-warning" : "bg-line text-fg")}>{icon}</span>
       <span className="min-w-0">
-        <span className="block truncate text-[13px] whitespace-nowrap text-muted 2xl:text-sm">{label}</span>
+        <span className="block truncate text-[13px] whitespace-nowrap text-muted 2xl:text-sm">
+          {label}
+          {sub && <span className="block text-[11.5px] leading-tight text-faint">{sub}</span>}
+        </span>
         <span className="mt-0.5 flex items-center gap-2">
           <span className={cn("number-pop text-[26px] font-semibold tabular-nums", tone === "danger" && "text-danger", tone === "warning" && "text-warning")}>{value}</span>
+          {trend && trend.length > 1 && <Spark data={trend} color={color ?? "var(--muted)"} />}
           {!!alert && (
             <span title={`${alert} ya pasaron el plazo del aviso`} className="pop-in grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[11px] font-semibold text-on-primary">
               {alert}
@@ -67,7 +96,8 @@ export function HomeBoard({ d, canTake, admin }: { d: Dashboard; canTake: boolea
   const pool = [...d.pool].sort((a, b) => a.dueAt.localeCompare(b.dueAt));
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5">
+    // «home-skin»: estética clara solo del Inicio (Mark, 29/11); el modo oscuro no cambia.
+    <div className="home-skin flex min-h-0 flex-1 flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted">
@@ -76,7 +106,7 @@ export function HomeBoard({ d, canTake, admin }: { d: Dashboard; canTake: boolea
           <h1 className="mt-1.5 text-[32px] font-semibold tracking-[-0.025em]">INICIO</h1>
           <p className="mt-1 text-[15px] text-muted">Aquí un resumen de tu estudio.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="top-actions flex flex-wrap items-center gap-3">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -92,17 +122,18 @@ export function HomeBoard({ d, canTake, admin }: { d: Dashboard; canTake: boolea
       </header>
 
       <div className="grid min-h-0 flex-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_412px]">
-        <div className="flex min-h-0 min-w-0 flex-col gap-5">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 2xl:gap-5">
-            <Kpi delay={0} href="/trabajos" icon={<ClipboardList className="size-6" />} label="Trabajos activos" value={d.active} />
-            <Kpi delay={1} href="/trabajos" icon={<Clock className="size-6" />} tone="danger" label="Atrasados" value={d.late.length} />
-            <Kpi delay={2} href="/trabajos" icon={<FileText className="size-6" />} label="Cotizaciones" value={d.quotes.length} />
-            <Kpi delay={3} href="/trabajos" icon={<Coins className="size-6" />} tone="warning" label="Por cobrar" value={d.pending.rows.length} alert={d.alerts.pending} />
+        <div className="left-col flex min-h-0 min-w-0 flex-col gap-5">
+          <div className="kpi-row grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5 2xl:gap-5">
+            <Kpi delay={0} href="/trabajos?f=curso" icon={<ClipboardList className="size-6" />} label="Trabajos activos" value={d.active} trend={d.trends.active} color="var(--info)" />
+            <Kpi delay={1} href="/trabajos?f=atrasados" icon={<Clock className="size-6" />} tone="danger" label="Atrasados" value={d.late.length} trend={d.trends.late} color="var(--danger)" />
+            <Kpi delay={2} href="/trabajos?f=cotizados" icon={<FileText className="size-6" />} label="Cotizaciones" value={d.quotes.length} trend={d.trends.quotes} color="var(--muted)" />
+            <Kpi delay={3} href="/trabajos?f=cobrar" icon={<Coins className="size-6" />} tone="warning" label="Por cobrar" value={d.pending.rows.length} alert={d.alerts.pending} trend={d.trends.cobrar} color="var(--warning)" />
+            <Kpi delay={4} href="/trabajos?f=aprobar" icon={<Hourglass className="size-6" />} label="Por aprobar" sub="por el cliente" value={d.review} trend={d.trends.review} color="var(--faint)" />
           </div>
 
           <WeekAgenda week={d.week} />
 
-          <div className="grid min-h-0 flex-1 gap-5 md:grid-cols-2">
+          <div className="kpi-row grid min-h-0 flex-1 gap-5 md:grid-cols-2">
             <DonePanel d={d} admin={admin} />
             <Panel icon={<Clock className="size-6 text-danger" />} title="Atrasados" count={d.late.length} countTone="danger" className="min-h-[200px]">
               {d.late.length === 0 && <Empty>Nada atrasado. Bien ahí.</Empty>}
@@ -124,7 +155,7 @@ export function HomeBoard({ d, canTake, admin }: { d: Dashboard; canTake: boolea
           </div>
         </div>
 
-        <div className="flex min-h-0 min-w-0 flex-col gap-5">
+        <div className="grow-col flex min-h-0 min-w-0 flex-col gap-5">
           <Panel
             icon={<CalendarDays className="size-6 text-muted" />}
             title="Trabajos"
@@ -152,8 +183,8 @@ export function HomeBoard({ d, canTake, admin }: { d: Dashboard; canTake: boolea
                   </span>
                   <span className="relative flex items-center">
                     {canTake && (
-                      <span className="act mr-2 flex md:absolute md:top-1/2 md:right-[calc(100%+10px)] md:mr-0 md:-mt-3.5">
-                        <TakeButton jobId={r.id} />
+                      <span className="act home-take-slot mr-2 flex">
+                        <TakeButton jobId={r.id} redirectTo={`/trabajos/${r.code}`} />
                       </span>
                     )}
                     {hot ? (
@@ -192,59 +223,77 @@ function Line({ href, code, title, sub, right }: { href: string; code: string; t
 /* ---------- Agenda de la semana ---------- */
 
 function WeekAgenda({ week }: { week: Dashboard["week"] }) {
-  const [view, setView] = useState<"semana" | "hoy">("semana");
   const today = todayLima();
-  const days = view === "hoy" ? week.filter((d) => d.day === today) : week;
+  const [sel, setSel] = useState(today);
+  const max = Math.max(3, ...week.map((d) => d.jobs.length));
+  const rank = { urgente: 3, alta: 2, normal: 1 } as const;
+  // Color de la barra = la prioridad más alta del día (Mark, 27/11).
+  const tone = (d: Dashboard["week"][number]) => {
+    const top = d.jobs.reduce((m, j) => Math.max(m, rank[j.urgency]), 0);
+    return top === 3 ? "bg-danger" : top === 2 ? "bg-warning" : top === 1 ? "bg-muted" : "bg-line";
+  };
+  const lineColor = { urgente: "bg-danger", alta: "bg-warning", normal: "bg-muted" } as const;
+  const day = week.find((d) => d.day === sel) ?? week[0];
+  const isToday = day.day === today;
+  const title = `${isToday ? "Hoy · " : day.day === addDays(today, 1) ? "Mañana · " : ""}${dayLabel(day.day)}`;
   return (
     <section className="enter flex min-w-0 flex-col rounded-xl border bg-surface" style={{ "--i": 4 } as React.CSSProperties}>
-      <header className="flex flex-wrap items-center justify-between gap-3 px-5 pt-3.5 pb-3">
-        <h2 className="flex items-center gap-3 whitespace-nowrap text-[17px] font-semibold tracking-[-0.01em]">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+        <h2 className="flex items-center gap-3 text-[17px] font-semibold tracking-[-0.01em] whitespace-nowrap">
           <CalendarDays className="size-6 text-muted" strokeWidth={1.6} />
           Agenda de la semana
         </h2>
-        <div role="radiogroup" aria-label="Vista de la agenda" className="inline-flex gap-0.5">
-          {(["semana", "hoy"] as const).map((v) => (
-            <button
-              key={v}
-              role="radio"
-              aria-checked={view === v}
-              onClick={() => setView(v)}
-              className={cn("press h-8 rounded-md px-4 text-sm font-medium capitalize transition-colors", view === v ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}
-            >
-              {v}
-            </button>
-          ))}
-          <Link href="/agenda" className="press inline-flex h-8 items-center rounded-md px-4 text-sm font-medium text-muted hover-fine:hover:text-fg">
-            Mes
-          </Link>
-        </div>
+        <Link href="/agenda?v=mes" className="text-[13px] text-muted hover-fine:hover:text-fg">
+          Ver mes →
+        </Link>
       </header>
-      <div className={cn("grid gap-2 px-2.5 pb-2.5", view === "hoy" ? "grid-cols-1" : "-mx-0 auto-cols-[150px] grid-flow-col overflow-x-auto md:auto-cols-auto md:grid-flow-row md:grid-cols-7")}>
-        {days.map((d) => {
-          const isToday = d.day === today;
-          return (
-            <div key={d.day} className={cn("flex h-[270px] min-w-0 flex-col gap-2 rounded-lg border bg-bg/50 p-2", isToday && "border-border-strong")}>
-              <div className="flex items-center justify-between px-0.5">
-                <span className="truncate text-[14px] font-semibold whitespace-nowrap 2xl:text-[15px]">{dayLabel(d.day)}</span>
-                {isToday ? <span className="rounded-md bg-line px-2 py-0.5 text-xs font-medium">Hoy</span> : d.jobs.length ? <span className="text-xs text-muted">{d.jobs.length}</span> : null}
-              </div>
-              {d.jobs.length === 0 ? (
-                <span className="m-auto text-sm text-muted">Libre</span>
-              ) : (
-                <div className={cn("scroll-thin flex min-h-0 flex-col gap-2 overflow-y-auto", view === "hoy" && "grid grid-cols-2 md:grid-cols-4")}>
-                  {d.jobs.map((j) => (
-                    <Link key={j.id} href={`/trabajos/${j.code}`} className={cn("row rounded-md border border-line border-l-[3px] bg-surface px-2 py-1.5", bar[j.urgency])}>
-                      <p className="truncate font-mono text-[10.5px] whitespace-nowrap text-muted">
-                        {j.time}<span className="hidden 2xl:inline"> · {j.code}</span>
-                      </p>
-                      <p className="mt-0.5 truncate text-[13.5px]">{j.client}</p>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
+      <div className="grid gap-4 p-4 md:grid-cols-[minmax(0,272px)_minmax(0,1fr)] md:gap-0">
+        <div role="tablist" aria-label="Días de la semana" className="flex flex-col gap-1.5 md:border-r md:border-border md:pr-5">
+          {week.map((d) => {
+            const on = d.day === day.day;
+            const n = d.jobs.length;
+            return (
+              <button
+                key={d.day}
+                role="tab"
+                aria-selected={on}
+                onClick={() => setSel(d.day)}
+                className={cn(
+                  "press grid h-10 grid-cols-[minmax(0,1fr)_72px_18px] items-center gap-3 rounded-lg border px-3.5 text-left transition-colors",
+                  on ? (tone(d) === "bg-danger" ? "border-danger bg-danger/5" : "border-muted bg-line/50") : "bg-bg/40 hover-fine:hover:border-border-strong",
+                )}
+              >
+                <span className="flex items-center gap-2 text-[15px] font-medium whitespace-nowrap">
+                  {dayLabel(d.day)}
+                  {d.day === today && <span className="rounded-md bg-line px-1.5 py-0.5 text-[11px] font-normal text-fg-2">Hoy</span>}
+                </span>
+                <span className="h-1.5 overflow-hidden rounded-full bg-line">
+                  <span className={cn("grow-x block h-full rounded-full", tone(d))} style={{ width: `${Math.round((n / max) * 100)}%` }} />
+                </span>
+                <span className={cn("text-right text-[14px] tabular-nums", n ? "text-fg-2" : "text-faint")}>{n}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div key={day.day} className="enter flex min-w-0 flex-col md:pl-8">
+          <h3 className="text-[26px] font-semibold tracking-[-0.02em]">{title}</h3>
+          <p className="mt-1 text-[15px] text-muted">
+            {day.jobs.length === 0 ? "Sin entregas: día libre." : `${day.jobs.length} ${day.jobs.length === 1 ? "entrega programada" : "entregas programadas"}`}
+          </p>
+          <div className="scroll-thin mt-4 flex max-h-[260px] flex-col gap-2.5 overflow-y-auto pr-1">
+            {day.jobs.map((j) => (
+              <Link key={j.id} href={`/trabajos/${j.code}`} className="row grid grid-cols-[auto_4px_minmax(0,1fr)_auto] items-center gap-3.5 rounded-xl border bg-bg/40 py-2 pr-4 pl-2">
+                <span className="rounded-lg bg-line px-3 py-1.5 text-[15px] tabular-nums">{j.time}</span>
+                <span className={cn("h-7 w-1 rounded-full", lineColor[j.urgency])} />
+                <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="shrink-0 text-[16px] font-medium">{j.client}</span>
+                  {j.stage && <span className="truncate text-[14.5px] text-muted">– {j.stage}</span>}
+                </span>
+                <span className="font-mono text-[14px] text-muted">{j.code}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
       </div>
     </section>
   );

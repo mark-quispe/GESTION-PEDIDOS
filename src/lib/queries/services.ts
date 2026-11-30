@@ -6,7 +6,7 @@ import { normalizeText } from "@/lib/domain";
 import { getSettings } from "@/lib/settings";
 import { yearLima } from "@/lib/dates";
 
-export type ServiceRow = { id: string; code: string; name: string; includes: string | null; unit: string; hours: number | null; pricingMode: "fijo" | "ciclo"; basePrice: number };
+export type ServiceRow = { id: string; code: string; name: string; includes: string | null; unit: string; hours: number | null; pricingMode: "fijo" | "ciclo"; basePrice: number; paused: { reason: string | null; until: string | null } | null };
 export type ServiceCategory = { id: string; code: string; prefix: string; name: string; isCustom: boolean; items: ServiceRow[] };
 export type CustomRequest = { key: string; text: string; price: number; jobCode: string; clientName: string; times: number };
 
@@ -36,7 +36,7 @@ export async function getServices() {
     isCustom: c.isCustom,
     items: items
       .filter((i) => i.categoryId === c.id)
-      .map((i) => ({ id: i.id, code: i.code, name: i.name, includes: i.includes, unit: i.unit, hours: i.hours, pricingMode: i.pricingMode, basePrice: i.basePrice })),
+      .map((i) => ({ id: i.id, code: i.code, name: i.name, includes: i.includes, unit: i.unit, hours: i.hours, pricingMode: i.pricingMode, basePrice: i.basePrice, paused: i.pausedAt ? { reason: i.pauseReason, until: i.pausedUntil } : null })),
   }));
 
   // Lo parecido se agrupa por el texto normalizado; se muestra el pedido más reciente de cada grupo.

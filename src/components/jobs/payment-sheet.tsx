@@ -2,23 +2,21 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
-import { Banknote, CalendarDays, Check, ChevronDown, CircleDollarSign, Coins, FileText, Hash, Info, Landmark, MessageSquare, Paperclip, QrCode, Search, Smartphone, UserRound, X } from "lucide-react";
+import { CalendarDays, CircleCheck, Undo2, Check, ChevronDown, CircleDollarSign, Coins, FileText, Hash, Info, MessageSquare, Paperclip, Search, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
+import { flashField } from "@/lib/flash-field";
 import * as D from "@radix-ui/react-dialog";
 import { searchOpenJobs, type JobPick } from "@/actions/catalog";
 import { getJobMoney, registerPayment, registerRefund, type JobMoney } from "@/actions/payments";
 import { METHOD_LABEL, METHODS, PAY_STATE_LABEL, payState, round2 } from "@/lib/domain";
 import { dayMonthNum, dueLabel, todayLima } from "@/lib/dates";
+import { MethodIcon } from "@/components/ui/method-icon";
 import { cn, formatMoney } from "@/lib/utils";
 import { REFUND_REASON, type RefundInput } from "@/lib/validation/jobs";
 import type { PaymentMethod } from "@/db/schema";
-import { DialogContent, DialogRoot } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Field, Input, Textarea } from "@/components/ui/field";
-import { Choice } from "@/components/ui/choice";
+import { DialogRoot } from "@/components/ui/dialog";
 import { Stepper } from "@/components/ui/stepper";
 import { DropZone } from "@/components/ui/drop-zone";
-
 
 /** Registrar pago (RF-14): ventana flotante (rediseño de Mark, 27/11). Desde la ficha, el trabajo ya viene elegido. */
 export function PaymentSheet({ open, onOpenChange, jobId, driveReady }: { open: boolean; onOpenChange: (v: boolean) => void; jobId: string | null; driveReady: boolean }) {
@@ -28,13 +26,6 @@ export function PaymentSheet({ open, onOpenChange, jobId, driveReady }: { open: 
     </D.Root>
   );
 }
-
-const METHOD_ICON: Record<PaymentMethod, ReactNode> = {
-  yape: <Smartphone className="size-[18px]" strokeWidth={1.7} />,
-  plin: <QrCode className="size-[18px]" strokeWidth={1.7} />,
-  transferencia: <Landmark className="size-[18px]" strokeWidth={1.7} />,
-  efectivo: <Banknote className="size-[18px]" strokeWidth={1.7} />,
-};
 
 function Block({ icon, title, opt, children, className }: { icon: ReactNode; title: string; opt?: boolean; children: ReactNode; className?: string }) {
   return (
@@ -85,7 +76,7 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
       if (!jobId) return void toast.error("Elige el trabajo");
       const r = await registerPayment({ jobId, amount, method, paidDate: day, operationNumber: op || undefined, note: note || undefined });
       if (!r.ok) return void toast.error(r.error);
-      toast.success(`Pago de ${formatMoney(amount)} registrado.`);
+      toast.success(r.data?.confirmed ? `Pago de ${formatMoney(amount)} registrado. Llegó al 50 %: el pedido pasó a Confirmado.` : `Pago de ${formatMoney(amount)} registrado.`);
       close();
       router.refresh();
     });
@@ -118,7 +109,7 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
         <div className="scroll-thin grid min-h-0 flex-1 gap-5 overflow-y-auto px-5 pb-5 md:grid-cols-[minmax(0,1fr)_310px]">
           <div className="flex min-w-0 flex-col gap-4">
             <Block icon={<FileText strokeWidth={1.6} />} title="Trabajo">
-              <div className="relative">
+              <div data-field="payJob" className="relative rounded-lg">
                 <label className="flex h-11 items-center gap-3 rounded-lg border bg-bg/60 px-3.5 focus-within:border-muted">
                   <Search className="size-[18px] text-muted" />
                   <input
@@ -168,7 +159,9 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
               <div className="grid gap-4 lg:grid-cols-[180px_minmax(0,1fr)]">
                 <div>
                   <p className="mb-2 text-[14px] text-muted">Monto a registrar</p>
-                  <Stepper label="Monto a registrar" value={amount} step={10} prefix="S/" decimals={2} onChange={setAmount} className="h-11 bg-bg/60" />
+                  <div data-field="payAmount" className="rounded-lg">
+                    <Stepper label="Monto a registrar" value={amount} step={1} prefix="S/" decimals={2} onChange={setAmount} className="h-11 bg-bg/60" />
+                  </div>
                   {money && money.pending > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <button type="button" onClick={() => setAmount(money.pending)} className="press rounded-md border px-2 py-1 text-xs text-muted hover-fine:hover:text-fg">
@@ -195,7 +188,7 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
                           method === m ? "border-fg bg-line text-fg" : "bg-bg/60 text-fg-2 hover-fine:hover:border-border-strong",
                         )}
                       >
-                        {METHOD_ICON[m]}
+                        <MethodIcon method={m} />
                         {METHOD_LABEL[m]}
                       </button>
                     ))}
@@ -207,13 +200,24 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
                   <span className="mb-2 flex items-center gap-2.5 text-[15px] font-medium">
                     <CalendarDays className="size-5 text-muted" strokeWidth={1.6} /> Fecha de pago
                   </span>
-                  <input type="date" value={day} max={todayLima()} onChange={(e) => setDay(e.target.value)} className="h-11 w-full rounded-lg border bg-bg/60 px-3.5 text-[15px] outline-none focus:border-muted dark:[color-scheme:dark]" />
+                  <input
+                    type="date"
+                    value={day}
+                    max={todayLima()}
+                    onChange={(e) => setDay(e.target.value)}
+                    className="h-11 w-full rounded-lg border bg-bg/60 px-3.5 text-[15px] outline-none focus:border-muted dark:[color-scheme:dark]"
+                  />
                 </label>
                 <label className="block">
                   <span className="mb-2 flex items-center gap-2.5 text-[15px] font-medium">
                     <Hash className="size-5 text-muted" strokeWidth={1.6} /> N.º de operación <span className="font-normal text-muted">(opcional)</span>
                   </span>
-                  <input value={op} onChange={(e) => setOp(e.target.value)} placeholder="Ej. 123456" className="h-11 w-full rounded-lg border bg-bg/60 px-3.5 font-mono text-[15px] outline-none placeholder:text-faint focus:border-muted" />
+                  <input
+                    value={op}
+                    onChange={(e) => setOp(e.target.value)}
+                    placeholder="Ej. 123456"
+                    className="h-11 w-full rounded-lg border bg-bg/60 px-3.5 font-mono text-[15px] outline-none placeholder:text-faint focus:border-muted"
+                  />
                 </label>
               </div>
               <div className="mt-4 border-t border-line pt-4">
@@ -233,7 +237,14 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
                 <span className="mb-2 flex items-center gap-2.5 text-[15px] font-medium">
                   <MessageSquare className="size-5 text-muted" strokeWidth={1.6} /> Observaciones <span className="font-normal text-muted">(opcional)</span>
                 </span>
-                <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={300} placeholder="Ej. Pago del adelanto." className="w-full resize-y rounded-lg border bg-bg/60 px-3.5 py-2.5 text-[15px] outline-none placeholder:text-faint focus:border-muted" />
+                <textarea
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  rows={3}
+                  maxLength={300}
+                  placeholder="Ej. Pago del adelanto."
+                  className="w-full resize-y rounded-lg border bg-bg/60 px-3.5 py-2.5 text-[15px] outline-none placeholder:text-faint focus:border-muted"
+                />
               </label>
             </Block>
           </div>
@@ -309,7 +320,12 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
             <button type="button" onClick={close} className="press h-11 rounded-lg border bg-surface px-5 text-[15px] font-medium">
               Cancelar
             </button>
-            <button type="button" onClick={save} disabled={pending || !jobId || amount <= 0} className="press inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-5 text-[15px] font-medium text-on-primary disabled:opacity-45">
+            <button
+              type="button"
+              onClick={() => (!jobId ? flashField("payJob", "Elige el trabajo") : amount <= 0 ? flashField("payAmount", "Escribe el monto") : save())}
+              disabled={pending}
+              className="press inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-5 text-[15px] font-medium text-on-primary disabled:opacity-45"
+            >
               <Check className="size-5" strokeWidth={2.2} />
               {pending ? "Guardando…" : "Registrar pago"}
             </button>
@@ -325,7 +341,11 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
 export type RefundPreset = { jobId: string; amount?: number; reason?: RefundInput["reasonKind"]; cancel?: boolean };
 
 export function RefundDialog({ preset, onClose, driveReady }: { preset: RefundPreset | null; onClose: () => void; driveReady: boolean }) {
-  return <DialogRoot open={!!preset} onOpenChange={(v) => !v && onClose()}>{preset && <RefundForm preset={preset} close={onClose} driveReady={driveReady} />}</DialogRoot>;
+  return (
+    <DialogRoot open={!!preset} onOpenChange={(v) => !v && onClose()}>
+      {preset && <RefundForm preset={preset} close={onClose} driveReady={driveReady} />}
+    </DialogRoot>
+  );
 }
 
 function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close: () => void; driveReady: boolean }) {
@@ -342,13 +362,27 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
   const [cancel, setCancel] = useState(preset.cancel ?? false);
 
   useEffect(() => {
-    getJobMoney(preset.jobId).then(setM);
-  }, [preset.jobId]);
+    getJobMoney(preset.jobId).then((x) => {
+      setM(x);
+      // «Pagó de más»: el monto sale del resumen (lo pagado menos el precio).
+      if (x && preset.reason === "pago_de_mas" && !preset.amount) setAmount(round2(Math.max(0, x.paid - x.total)));
+    });
+  }, [preset.jobId, preset.reason, preset.amount]);
 
   const save = () =>
     start(async () => {
       if (!reason) return void toast.error("Elige el motivo");
-      const r = await registerRefund({ jobId: preset.jobId, amount, method, paidDate: day, operationNumber: op || undefined, reasonKind: reason, reasonNote: note || undefined, cancelJob: cancel });
+      const r = await registerRefund({
+        jobId: preset.jobId,
+        amount,
+        method,
+        paidDate: day,
+        operationNumber: op || undefined,
+        reasonKind: reason,
+        reasonNote: note || undefined,
+        cancelJob: cancel,
+        removeItemIds: reason === "quito_item" && picked.length ? picked : undefined,
+      });
       if (!r.ok) return void toast.error(r.error);
       toast.success(`Devolución de ${formatMoney(amount)} registrada.`);
       close();
@@ -356,120 +390,304 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
     });
 
   const after = m ? round2(m.paid - amount) : 0;
+  const [custom, setCustom] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const over = m ? round2(Math.max(0, m.paid - m.total)) : 0;
+  const togglePick = (id: string) => {
+    const next = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id];
+    setPicked(next);
+    if (!m) return;
+    const sum = round2(m.items.filter((i) => next.includes(i.id)).reduce((a, i) => a + i.amount, 0));
+    setCustom(true);
+    setAmount(Math.min(sum, m.paid));
+    const names = m.items.filter((i) => next.includes(i.id)).map((i) => `${i.code} ${i.name}`);
+    setNote(names.length ? `Quitó: ${names.join(", ")}` : "");
+  };
+  const quick = (label: string, value: number) => {
+    const on = !custom && Math.abs(amount - value) < 0.005;
+    return (
+      <button
+        type="button"
+        onClick={() => (setCustom(false), setAmount(value))}
+        className={cn(
+          "press flex h-14 flex-col items-center justify-center rounded-lg border text-[13px] transition-colors",
+          on ? "border-warning bg-warning/10 text-fg" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
+        )}
+      >
+        {label}
+        <span className={cn("mt-0.5 text-[15px] font-semibold tabular-nums", on && "text-warning")}>{formatMoney(value)}</span>
+      </button>
+    );
+  };
+
   return (
-    <DialogContent
-      wide
-      eyebrow={`02 · Trabajos${m ? ` · ${m.code}` : ""}`}
-      title="Registrar devolución"
-      description="Se resta de lo pagado y queda en Pagos y en el Historial."
-      footer={
-        <div className="flex w-full items-center justify-between gap-3">
-          <p className="text-xs leading-snug text-faint">
-            Después de guardar
-            <br />
-            <span className="text-fg-2">
-              Pagado {formatMoney(Math.max(0, after))}
-              {cancel && <span className="text-danger"> · Cancelado</span>}
+    <D.Portal>
+      <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
+      <D.Content
+        aria-describedby={undefined}
+        className="modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[1080px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+      >
+        <header className="flex items-start justify-between gap-4 px-6 pt-5 pb-4">
+          <div>
+            <p className="text-[15px] text-muted">02 · Trabajos{m ? ` · ${m.code}` : ""}</p>
+            <div className="mt-2 flex items-center gap-4">
+              <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-warning/15 text-warning">
+                <Undo2 className="size-6" strokeWidth={1.7} />
+              </span>
+              <div>
+                <D.Title className="text-[28px] font-semibold tracking-[-0.02em]">Registrar devolución</D.Title>
+                <p className="mt-0.5 text-[15px] text-muted">Se resta de lo pagado y queda en Pagos y en el Historial.</p>
+              </div>
+            </div>
+          </div>
+          <D.Close aria-label="Cerrar" className="press grid size-10 place-items-center rounded-lg text-muted hover-fine:hover:text-fg">
+            <X className="size-6" />
+          </D.Close>
+        </header>
+
+        {m ? (
+          <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 [&>*]:shrink-0 pb-5">
+            <div className="grid items-center gap-4 rounded-xl border bg-surface px-5 py-4 md:grid-cols-[52px_minmax(0,1fr)_auto]">
+              <span className="hidden size-[52px] place-items-center rounded-xl bg-line md:grid">
+                <FileText className="size-6 text-fg-2" strokeWidth={1.6} />
+              </span>
+              <div className="min-w-0 md:border-l md:border-line md:pl-5">
+                <p className="font-mono text-[14px] text-muted">{m.code}</p>
+                <p className="mt-0.5 truncate text-[20px] font-semibold">{m.title}</p>
+                <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-fg-2">
+                  <span className="inline-flex items-center gap-1.5">
+                    <UserRound className="size-4 text-muted" /> {m.clientName}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <CircleCheck className="size-4 text-muted" /> {m.itemsDone} de {m.itemsTotal} ítems hechos
+                  </span>
+                </p>
+              </div>
+              <dl className="grid grid-cols-3 gap-6 text-center md:border-l md:border-line md:pl-6">
+                <div>
+                  <dt className="text-[14px] text-muted">Precio</dt>
+                  <dd className="mt-1 text-[20px] font-semibold tabular-nums">{formatMoney(m.total)}</dd>
+                </div>
+                <div>
+                  <dt className="text-[14px] text-muted">Pagado</dt>
+                  <dd className="mt-1 text-[20px] font-semibold tabular-nums">{formatMoney(m.paid)}</dd>
+                </div>
+                <div>
+                  <dt className="text-[14px] text-muted">{over > 0 ? "Pagado de más" : "Pendiente"}</dt>
+                  <dd className={cn("mt-1 text-[20px] font-semibold tabular-nums", (over > 0 || m.pending > 0) && "text-warning")}>{formatMoney(over > 0 ? over : m.pending)}</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div>
+              <p className="mb-2.5 text-[17px] font-medium">
+                Motivo <span className="text-danger">*</span>
+              </p>
+              <div data-field="refundReason" role="radiogroup" aria-label="Motivo" className="grid gap-2.5 rounded-xl sm:grid-cols-4">
+                {(Object.keys(REFUND_REASON) as RefundInput["reasonKind"][]).map((k) => {
+                  const on = reason === k;
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => {
+                        setReason(k);
+                        setCancel(k === "cancelo");
+                        if (k === "pago_de_mas" && over > 0) {
+                          setCustom(false);
+                          setAmount(over);
+                        }
+                      }}
+                      className={cn("press flex h-12 items-center gap-3 rounded-lg border px-4 text-[15px] transition-colors", on ? "border-warning bg-warning/10" : "bg-surface hover-fine:hover:border-border-strong")}
+                    >
+                      <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border-2", on ? "border-warning bg-warning text-bg" : "border-muted")}>
+                        {on && <Check className="size-3" strokeWidth={3.5} />}
+                      </span>
+                      {REFUND_REASON[k]}
+                    </button>
+                  );
+                })}
+              </div>
+              {reason === "quito_item" && m.items.length > 0 && (
+                <div className="enter mt-3 rounded-xl border bg-surface p-4">
+                  <p className="mb-2.5 text-[15px] font-medium">
+                    ¿Qué ítem quitó? <span className="font-normal text-muted">Toca uno o varios: el monto se llena solo y, al guardar, el ítem sale del pedido y el precio baja.</span>
+                  </p>
+                  <div className="flex flex-col gap-2">
+                    {m.items.map((it) => {
+                      const on = picked.includes(it.id);
+                      return (
+                        <button
+                          key={it.id}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={on}
+                          onClick={() => togglePick(it.id)}
+                          className={cn(
+                            "press grid grid-cols-[22px_64px_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors",
+                            on ? "border-warning bg-warning/10" : "bg-bg/40 hover-fine:hover:border-border-strong",
+                          )}
+                        >
+                          <span className={cn("grid size-5 place-items-center rounded-md border-2", on ? "border-warning bg-warning text-bg" : "border-muted")}>
+                            {on && <Check className="size-3.5" strokeWidth={3} />}
+                          </span>
+                          <span className="rounded-md border bg-bg px-2 py-1 text-center font-mono text-[12.5px] text-muted">{it.code}</span>
+                          <span className="min-w-0">
+                            <span className="block truncate text-[15px]">{it.name}</span>
+                            <span className="block text-[12.5px] text-muted">
+                              {it.quantity > 1 ? `${it.quantity} unidades` : "1 unidad"}
+                              {it.done && " · ya hecho"}
+                            </span>
+                          </span>
+                          <span className={cn("text-[16px] font-semibold tabular-nums", on && "text-warning")}>{formatMoney(it.amount)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              <textarea
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                rows={2}
+                placeholder="Nota: qué pasó y cuánto se queda el estudio por lo avanzado."
+                className="mt-3 w-full resize-y rounded-lg border bg-bg/60 px-4 py-3 text-[15px] outline-none placeholder:text-faint focus:border-muted"
+              />
+            </div>
+
+            <div className="flex flex-col gap-4 rounded-xl border border-warning-line bg-warning/5 p-5">
+              <p className="flex items-center gap-2.5 text-[16px] font-medium">
+                <Coins className="size-5 text-warning" strokeWidth={1.6} /> Detalles de la devolución
+              </p>
+              <div className="grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_1fr_1fr_1fr] lg:items-end">
+                <div>
+                  <p className="mb-2 text-[14px] text-muted">Monto a devolver</p>
+                  <div data-field="refundAmount" className="rounded-lg">
+                    <Stepper label="Monto a devolver" value={amount} prefix="S/" step={1} decimals={2} max={m.paid} onChange={(v) => (setCustom(true), setAmount(v))} className="h-12 bg-bg/60" />
+                  </div>
+                </div>
+                {over > 0 ? quick("Pagado de más", over) : quick("Todo lo pagado", m.paid)}
+                {over > 0 ? quick("Todo lo pagado", m.paid) : m.advance && Math.abs(m.advance - m.paid) > 0.005 ? quick("Solo el adelanto", m.advance) : <span />}
+                <button
+                  type="button"
+                  onClick={() => setCustom(true)}
+                  className={cn(
+                    "press flex h-14 items-center justify-center rounded-lg border text-[14px] transition-colors",
+                    custom ? "border-warning bg-warning/10" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
+                  )}
+                >
+                  Otro monto
+                </button>
+              </div>
+              <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_220px_180px]">
+                <div>
+                  <p className="mb-2 text-[14px] text-muted">Método de devolución</p>
+                  <div role="radiogroup" aria-label="Método de devolución" className="flex flex-wrap gap-2">
+                    {METHODS.map((x) => (
+                      <button
+                        key={x}
+                        type="button"
+                        role="radio"
+                        aria-checked={method === x}
+                        onClick={() => setMethod(x)}
+                        className={cn(
+                          "press inline-flex h-11 items-center gap-2 rounded-lg border px-3.5 text-[14px] transition-colors",
+                          method === x ? "border-warning bg-warning/10 text-fg" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
+                        )}
+                      >
+                        <MethodIcon method={x} /> {METHOD_LABEL[x]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="block">
+                  <span className="mb-2 block text-[14px] text-muted">Fecha de devolución</span>
+                  <input
+                    type="date"
+                    value={day}
+                    max={todayLima()}
+                    onChange={(e) => setDay(e.target.value)}
+                    className="h-11 w-full rounded-lg border bg-bg/60 px-3.5 text-[15px] outline-none focus:border-muted dark:[color-scheme:dark]"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-2 block text-[14px] text-muted">N.º de operación</span>
+                  <input
+                    value={op}
+                    onChange={(e) => setOp(e.target.value)}
+                    placeholder="opcional"
+                    className="h-11 w-full rounded-lg border bg-bg/60 px-3.5 font-mono text-[15px] outline-none placeholder:text-faint focus:border-muted"
+                  />
+                </label>
+              </div>
+              <DropZone
+                file={file}
+                onFile={setFile}
+                title="Adjuntar comprobante (opcional) · captura del Yape, Plin o transferencia"
+                where={`Drive › ${m.code} › Pagos`}
+                disabledHint={driveReady ? null : "Drive sin conectar: la captura se podrá subir cuando el admin lo conecte."}
+              />
+            </div>
+
+            {m.status !== "cancelado" && (
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={cancel}
+                onClick={() => setCancel((v) => !v)}
+                className={cn("press flex items-center gap-4 rounded-xl border px-5 py-4 text-left transition-colors", cancel ? "border-danger bg-danger/10" : "bg-surface hover-fine:hover:border-border-strong")}
+              >
+                <span className={cn("grid size-6 shrink-0 place-items-center rounded-md border-2", cancel ? "border-danger bg-danger text-bg" : "border-muted")}>
+                  {cancel && <Check className="size-4" strokeWidth={3} />}
+                </span>
+                <span>
+                  <span className="block text-[16px] font-medium">
+                    Pasar el trabajo a <span className="text-danger">Cancelado</span> al guardar
+                  </span>
+                  <span className="mt-0.5 block text-[14px] text-muted">
+                    Sale de Por tomar, de la Agenda y del Inicio. Lo hecho ({m.itemsDone} {m.itemsDone === 1 ? "ítem" : "ítems"}) queda a nombre de quien lo hizo.
+                  </span>
+                </span>
+              </button>
+            )}
+
+            <div className="flex gap-4 rounded-xl border bg-surface px-5 py-4 text-[14px] text-fg-2">
+              <Info className="mt-0.5 size-5 shrink-0 text-muted" />
+              <div>
+                <p className="mb-1.5 text-[16px] font-medium text-fg">Qué pasa al devolver</p>
+                <p>• Se registra como un movimiento en negativo: no se borra ningún pago.</p>
+                <p>• Lo pagado baja y queda en Pagos y en el Historial con el motivo.</p>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="px-6 py-10 text-center text-sm text-faint">Cargando…</p>
+        )}
+
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-6 py-4">
+          <p className="text-[15px]">
+            <span className="block text-muted">Después de guardar</span>
+            <span className={cancel ? "text-danger" : "text-warning"}>
+              {cancel ? "Cancelado · " : ""}devuelve {formatMoney(amount)} · pagado queda en {formatMoney(Math.max(0, after))}
             </span>
           </p>
-          <div className="flex gap-2">
-            <Button size="md" onClick={close}>
-              Cancelar
-            </Button>
-            <Button size="md" variant="danger" onClick={save} disabled={pending || amount <= 0}>
-              {pending ? "Guardando…" : "Registrar devolución"}
-            </Button>
+          <div className="flex gap-3">
+            <button type="button" onClick={close} className="press h-12 rounded-lg border bg-surface px-6 text-[15px] font-medium">
+              Volver
+            </button>
+            <button
+              type="button"
+              onClick={() => (!reason ? flashField("refundReason", "Elige el motivo") : amount <= 0 ? flashField("refundAmount", "Escribe cuánto se devuelve") : save())}
+              disabled={pending}
+              className="press inline-flex h-12 items-center gap-2 rounded-lg border border-danger-line bg-danger-soft px-5 text-[15px] font-medium text-danger disabled:opacity-45"
+            >
+              <Undo2 className="size-5" /> {pending ? "Guardando…" : "Registrar devolución"}
+            </button>
           </div>
-        </div>
-      }
-    >
-      {m && (
-        <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-lg border bg-bg px-3.5 py-3">
-            <div className="min-w-0">
-              <p className="font-mono text-[11px] text-muted">{m.code}</p>
-              <p className="truncate text-sm font-medium">{m.title}</p>
-              <p className="text-xs text-muted">
-                {m.clientName} · {m.itemsDone} de {m.itemsTotal} ítems hechos
-              </p>
-            </div>
-            <dl className="flex gap-5 text-right text-[13px]">
-              <div>
-                <dt className="font-mono text-[10.5px] text-muted">Precio</dt>
-                <dd className="font-mono">{formatMoney(m.total)}</dd>
-              </div>
-              <div>
-                <dt className="font-mono text-[10.5px] text-muted">Pagado</dt>
-                <dd className="font-mono">{formatMoney(m.paid)}</dd>
-              </div>
-              <div>
-                <dt className="font-mono text-[10.5px] text-muted">Pendiente</dt>
-                <dd className="font-mono text-warning">{formatMoney(m.pending)}</dd>
-              </div>
-            </dl>
-          </div>
-          <Field label="Monto a devolver" aside={<span className="font-mono text-[11px] text-faint">se escribe libre</span>}>
-            <div className="flex flex-wrap gap-1.5">
-              <Stepper label="Monto a devolver" value={amount} prefix="− S/" step={10} decimals={2} max={m.paid} onChange={setAmount} className="w-44 text-danger" />
-              <Button size="md" onClick={() => setAmount(m.paid)}>
-                Todo lo pagado · {formatMoney(m.paid)}
-              </Button>
-              {m.advance && (
-                <Button size="md" onClick={() => setAmount(m.advance!)}>
-                  Lo del adelanto · {formatMoney(m.advance)}
-                </Button>
-              )}
-            </div>
-          </Field>
-          <Field
-            label={
-              <>
-                Motivo <span className="text-danger">*</span>
-              </>
-            }
-            aside={<span className="font-mono text-[11px] text-faint">obligatorio</span>}
-          >
-            <Choice
-              label="Motivo"
-              value={reason}
-              onChange={(v) => {
-                setReason(v);
-                setCancel(v === "cancelo");
-              }}
-              options={(Object.keys(REFUND_REASON) as RefundInput["reasonKind"][]).map((k) => ({ value: k, label: REFUND_REASON[k] }))}
-              size="sm"
-            />
-            <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Nota: qué pasó y cuánto se queda el estudio por lo avanzado" className="mt-1.5 min-h-14" />
-          </Field>
-          <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr_1fr]">
-            <Field label="Medio">
-              <Choice label="Medio" value={method} onChange={setMethod} options={METHODS.map((x) => ({ value: x, label: METHOD_LABEL[x] }))} size="sm" />
-            </Field>
-            <Field label="Fecha">
-              <Input type="date" value={day} max={todayLima()} onChange={(e) => setDay(e.target.value)} className="h-8" />
-            </Field>
-            <Field label="N.º de operación" optional>
-              <Input value={op} onChange={(e) => setOp(e.target.value)} className="h-8 font-mono" />
-            </Field>
-          </div>
-          <DropZone
-            file={file}
-            onFile={setFile}
-            title="Captura de la devolución · opcional"
-            where={`Drive › ${m.code} › Pagos`}
-            disabledHint={driveReady ? null : "Drive sin conectar: la captura se podrá subir cuando el admin lo conecte."}
-          />
-          {m.status !== "cancelado" && (
-            <label className={cn("flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-3 transition-colors duration-150", cancel ? "border-danger-line bg-danger-soft" : "")}>
-              <input type="checkbox" checked={cancel} onChange={(e) => setCancel(e.target.checked)} className="mt-0.5 size-4 accent-[var(--danger)]" />
-              <span className="text-[13px]">
-                Pasar el trabajo a <span className="text-danger">Cancelado</span> al guardar
-                <span className="block text-xs text-muted">Sale de Por tomar y de la Agenda. Lo hecho ({m.itemsDone} ítems) queda a nombre de quien lo hizo.</span>
-              </span>
-            </label>
-          )}
-        </div>
-      )}
-    </DialogContent>
+        </footer>
+      </D.Content>
+    </D.Portal>
   );
 }

@@ -172,14 +172,9 @@
   }
 }
 
-/* Fondo de lámina: cuadrícula de 24 px en ambos modos (RF-54). */
+/* Fondo liso en ambos modos: Mark quitó la cuadrícula el 29/11 (antes RF-54). */
 .sheet-grid {
   background-color: var(--bg);
-  background-image:
-    linear-gradient(var(--grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 24px 24px;
-  background-position: -1px -1px;
 }
 
 /* Pulsar: confirma que la interfaz escuchó (Emil). */
@@ -583,3 +578,61 @@
   }
 }
 
+
+/* Casilla que falta llenar: se ilumina en ámbar al intentar guardar (Mark, 28/11). */
+@keyframes field-flash {
+  0%,
+  45% {
+    box-shadow:
+      0 0 0 2px var(--warning),
+      0 0 0 6px color-mix(in srgb, var(--warning) 22%, transparent);
+  }
+  100% {
+    box-shadow:
+      0 0 0 2px transparent,
+      0 0 0 6px transparent;
+  }
+}
+.field-flash {
+  animation: field-flash 2s cubic-bezier(0.23, 1, 0.32, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .field-flash {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--warning);
+  }
+}
+
+/* «Enviado al cliente» palpita en Terminado: hay un trabajo listo por enviar (Mark, 28/11). */
+@keyframes send-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, var(--warning) 85%, transparent),
+      0 0 0 0 color-mix(in srgb, var(--warning) 40%, transparent);
+  }
+  45% {
+    transform: scale(1.07);
+    box-shadow:
+      0 0 0 6px color-mix(in srgb, var(--warning) 45%, transparent),
+      0 0 26px 8px color-mix(in srgb, var(--warning) 35%, transparent);
+  }
+  80% {
+    transform: scale(1);
+    box-shadow:
+      0 0 0 16px transparent,
+      0 0 30px 12px transparent;
+  }
+}
+.send-pulse {
+  outline: 2px solid var(--warning);
+  outline-offset: 2px;
+  animation: send-pulse 1.4s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .send-pulse {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--warning);
+  }
+}

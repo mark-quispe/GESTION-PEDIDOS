@@ -1,11 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
  * Casilla con flechas: se escribe o se sube y baja de `step` en `step`
- * (cantidades de 1 en 1, precios de S/ 5 en S/ 5, montos de S/ 1). Teclado: ↑ ↓.
+ * (todo de 1 en 1, pedido de Mark 27/11). Teclado: ↑ ↓.
  */
 export function Stepper({
   value,
@@ -33,18 +34,32 @@ export function Stepper({
   size?: "sm" | "md";
 }) {
   const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n * 100) / 100));
+  // Mientras se escribe se respeta el texto tal cual (borrar, escribir 35.5…); el formato se aplica al salir.
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? (Number.isFinite(value) ? (decimals ? value.toFixed(decimals) : String(value)) : "");
   return (
     <div className={cn("flex items-center rounded-md border bg-surface focus-within:border-muted", size === "sm" ? "h-8" : "h-10", className)}>
       {prefix && <span className="pl-2.5 font-mono text-xs whitespace-nowrap text-faint">{prefix}</span>}
       <input
         aria-label={label}
         inputMode="decimal"
-        value={Number.isFinite(value) ? (decimals ? value.toFixed(decimals) : String(value)) : ""}
+        value={shown}
+        onFocus={(e) => e.target.select()}
         onChange={(e) => {
-          const n = Number(e.target.value.replace(",", ".").replace(/[^\d.]/g, ""));
-          onChange(Number.isFinite(n) ? clamp(n) : min);
+          const raw = e.target.value.replace(",", ".").replace(/[^\d.]/g, "");
+          setDraft(raw);
+          const n = Number(raw);
+          if (raw !== "" && Number.isFinite(n)) onChange(Math.min(max, Math.round(n * 100) / 100));
+        }}
+        onBlur={() => {
+          if (draft === null) return;
+          const n = Number(draft);
+          onChange(draft === "" || !Number.isFinite(n) ? min : clamp(n));
+          setDraft(null);
         }}
         onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          if (e.key === "ArrowUp" || e.key === "ArrowDown") setDraft(null);
           if (e.key === "ArrowUp") {
             e.preventDefault();
             onChange(clamp(value + step));

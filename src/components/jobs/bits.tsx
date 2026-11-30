@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTransition, type MouseEvent } from "react";
-import { ArrowRight } from "lucide-react";
+import { useState, useTransition, type MouseEvent } from "react";
+import { ArrowRight, Check } from "lucide-react";
 import { toast } from "sonner";
 import { takeJob } from "@/actions/jobs";
 import { initials } from "@/lib/domain";
@@ -27,8 +27,9 @@ export function Avatar({ name, className, ext }: { name: string | null | undefin
  * Tomar (RF-47, RF-49): rectángulo de esquinas suaves con contorno y una flecha
  * en un cuadrito blanco. Si otra persona lo tomó antes, avisa quién.
  */
-export function TakeButton({ jobId, className, size = "md", onDone, primary }: { jobId: string; className?: string; size?: "sm" | "md" | "lg"; onDone?: () => void; primary?: boolean }) {
+export function TakeButton({ jobId, className, size = "md", onDone, primary, redirectTo }: { jobId: string; className?: string; size?: "sm" | "md" | "lg"; onDone?: () => void; primary?: boolean; redirectTo?: string }) {
   const router = useRouter();
+  const [taken, setTaken] = useState(false);
   const [pending, start] = useTransition();
   const click = (e: MouseEvent) => {
     e.preventDefault();
@@ -36,6 +37,13 @@ export function TakeButton({ jobId, className, size = "md", onDone, primary }: {
     start(async () => {
       const r = await takeJob(jobId);
       if (r.ok) {
+        if (redirectTo) {
+          setTaken(true);
+          router.prefetch(redirectTo);
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          router.push(redirectTo);
+          return;
+        }
         toast.success("Es tuyo. Ya está en En proceso.");
         onDone?.();
       } else toast.error(r.error);
@@ -53,16 +61,18 @@ export function TakeButton({ jobId, className, size = "md", onDone, primary }: {
     <button
       type="button"
       onClick={click}
-      disabled={pending}
+      disabled={pending || taken}
+      data-taken={taken || undefined}
+      aria-live="polite"
       className={cn(
         "take inline-flex shrink-0 items-center gap-2 rounded-md border border-border-strong bg-surface pr-[3px] pl-[11px] font-medium whitespace-nowrap text-fg disabled:opacity-60",
         size === "sm" ? "h-[26px] text-xs" : size === "lg" ? "h-10 pl-3.5 text-sm" : "h-7 text-[12.5px]",
         className,
       )}
     >
-      {pending ? "Tomando…" : "Tomar"}
+      {taken ? <span className="take-taken-label">Tomado</span> : pending ? "Tomando…" : "Tomar"}
       <span className={cn("grid place-items-center rounded bg-primary", size === "lg" ? "size-7" : "size-5")}>
-        <ArrowRight className="arrow size-[11px] text-on-primary" strokeWidth={2.4} />
+        {taken ? <Check className="size-[11px] text-on-primary" strokeWidth={2.4} /> : <ArrowRight className="arrow size-[11px] text-on-primary" strokeWidth={2.4} />}
       </span>
     </button>
   );

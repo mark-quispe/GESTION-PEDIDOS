@@ -12,7 +12,7 @@ export const TIME_ZONE = "America/Lima";
 
 const money = new Intl.NumberFormat(LOCALE, { style: "currency", currency: CURRENCY });
 export const formatMoney = (value: string | number | null | undefined) =>
-  value === null || value === undefined || value === "" ? "—" : money.format(Number(value));
+  value === null || value === undefined || value === "" ? "—" : money.format(Math.abs(Number(value)) < 0.005 ? 0 : Number(value));
 
 export const formatDateTime = (value: Date | string | null | undefined) =>
   value

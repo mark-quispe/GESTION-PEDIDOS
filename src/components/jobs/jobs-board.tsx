@@ -1,8 +1,10 @@
 "use client";
 
+import "./jobs-skin.css";
+
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { AlertCircle, Ban, CalendarDays, Check, ChevronDown, ChevronRight, ChevronsUp, CircleCheck, CircleDashed, Clock3, Coins, Diamond, FileText, Flag, LayoutGrid, Layers, ListFilter, Search, UserRound, X, Zap } from "lucide-react";
+import { Hourglass, AlertCircle, Ban, CalendarDays, Check, ChevronDown, ChevronRight, ChevronsUp, CircleCheck, CircleDashed, Clock3, Coins, Diamond, FileText, Flag, LayoutGrid, Layers, ListFilter, Search, UserRound, X, Zap } from "lucide-react";
 import type { JobRow } from "@/lib/queries/jobs";
 import { METHOD_LABEL, METHODS, normalizeText, STATUS_LABEL, STATUS_SHORT, URGENCY_LABEL } from "@/lib/domain";
 import type { JobStatus, PaymentMethod, Urgency } from "@/db/schema";
@@ -13,18 +15,25 @@ import { JobActionButtons } from "@/components/jobs/job-buttons";
 import { useSearchKey } from "@/components/jobs/job-list";
 import { Kbd } from "@/components/jobs/bits";
 
-type Filter = "todos" | "curso" | "tomar" | "atrasados" | "terminados" | "finalizados";
+type Filter = "todos" | "curso" | "cotizados" | "cobrar" | "tomar" | "atrasados" | "terminados" | "finalizados" | "aprobar" | "mios";
 
 const isClosed = (r: JobRow) => r.status === "finalizado" || r.status === "cancelado";
 const isPool = (r: JobRow) => !r.responsibleId && !r.externoId && ["confirmado", "en_proceso", "correcciones"].includes(r.status);
 
-const FILTERS: { k: Filter; label: string; icon: ReactNode; test: (r: JobRow) => boolean }[] = [
+const FILTERS: { k: Filter; label: string; icon: ReactNode; test: (r: JobRow, meId?: string) => boolean; hidden?: boolean; sub?: string }[] = [
   { k: "todos", label: "Todos", icon: <LayoutGrid className="size-[18px]" />, test: () => true },
+  { k: "mios", label: "Mis trabajos", icon: <UserRound className="size-[18px] text-info" />, test: (r, meId) => r.responsibleId === meId },
   { k: "curso", label: "En curso", icon: <Layers className="size-[18px]" />, test: (r) => !isClosed(r) },
+  // Solo cotizaciones, las que esperan el adelanto (Mark, 28/11).
+  { k: "cotizados", label: "Cotizados", icon: <FileText className="size-[18px] text-fg-2" />, test: (r) => r.status === "cotizacion" },
+  // «Por cobrar» llega desde el Inicio; no tiene botón propio en la lista.
+  { k: "cobrar", label: "Por cobrar", icon: <Coins className="size-[18px] text-warning" />, test: (r) => r.status !== "cancelado" && r.status !== "cotizacion" && r.pending > 0.004, hidden: true },
   { k: "tomar", label: "Por tomar", icon: <Clock3 className="size-[18px] text-warning" />, test: isPool },
   { k: "atrasados", label: "Atrasados", icon: <AlertCircle className="size-[18px] text-danger" />, test: (r) => r.late },
   { k: "terminados", label: "Terminados", icon: <CircleCheck className="size-[18px] text-success" />, test: (r) => r.status === "terminado" },
   { k: "finalizados", label: "Finalizados", icon: <Flag className="size-[18px] text-muted" />, test: (r) => isClosed(r) },
+  // Esperando el visto bueno del cliente (En revisión); nombre corto pedido por Mark (28/11).
+  { k: "aprobar", label: "Por aprobar", sub: "por el cliente", icon: <Hourglass className="size-[18px] text-info" />, test: (r) => r.status === "en_revision" },
 ];
 
 type Group = { key: string; label: string; danger?: boolean; rows: JobRow[] };
@@ -197,30 +206,51 @@ const GRID = "md:grid-cols-[10px_minmax(0,1.7fr)_40px_minmax(0,1fr)_36px_118px_9
 
 export type LastViewed = { code: string; title: string } | null;
 
+function UpcomingRange({ rows, thisWeek = false }: { rows: JobRow[]; thisWeek?: boolean }) {
+  const start = addDays(weekStart(todayLima()), thisWeek ? 0 : 7);
+  const end = thisWeek ? addDays(start, 6) : rows.reduce((latest, row) => {
+    const day = dayKey(row.dueAt);
+    return day > latest ? day : latest;
+  }, start);
+  const date = (day: string) => day.split("-").reverse().join("/");
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-line bg-bg/40 px-2.5 py-1.5 text-[12px] font-normal text-muted sm:text-[13px]">
+      <CalendarDays aria-hidden className="size-3.5 shrink-0" />
+      <span>Desde <time dateTime={start} className="font-medium text-fg-2 tabular-nums">{date(start)}</time></span>
+      <span>hasta <time dateTime={end} className="font-medium text-fg-2 tabular-nums">{date(end)}</time></span>
+    </span>
+  );
+}
+
 /** Trabajos (RF-12), con la distribución que pidió Mark el 27/11. */
-export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmin }: { rows: JobRow[]; canTake: boolean; last: LastViewed; initialQ?: string; respName?: string | null; isAdmin: boolean }) {
-  const [filter, setFilter] = useState<Filter>("todos");
+export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmin, initialFilter, meId }: { rows: JobRow[]; canTake: boolean; last: LastViewed; initialQ?: string; respName?: string | null; isAdmin: boolean; initialFilter?: string; meId: string }) {
+  // Los resúmenes del Inicio llegan con ?f=… y la lista abre ya filtrada (Mark, 28/11).
+  const [filter, setFilter] = useState<Filter>(() => (FILTERS.some((f) => f.k === initialFilter) ? (initialFilter as Filter) : "todos"));
   const [q, setQ] = useState(initialQ);
-  const [allClosed, setAllClosed] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
   const search = useSearchKey();
-  const count = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.k, rows.filter(f.test).length])) as Record<Filter, number>, [rows]);
+  const count = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.k, rows.filter((r) => f.test(r, meId)).length])) as Record<Filter, number>, [rows, meId]);
   const [prio, setPrio] = useState<Urgency[]>([]);
   const [estados, setEstados] = useState<JobStatus[]>([]);
   const [medios, setMedios] = useState<PaymentMethod[]>([]);
   const [resp, setResp] = useState<string[]>([]);
   const [cursos, setCursos] = useState<string[]>([]);
   const [entregas, setEntregas] = useState<Entrega[]>([]);
-  const [showDrops, setShowDrops] = useState(true);
+  const [showDrops, setShowDrops] = useState(false);
   const term = normalizeText(q);
-  const test = FILTERS.find((f) => f.k === filter)!.test;
+  const test = (r: JobRow) => FILTERS.find((f) => f.k === filter)!.test(r, meId);
   const today0 = todayLima();
   const endOfWeek = addDays(weekStart(today0), 6);
-  const entregaOf = (r: JobRow): Entrega => {
+  // Mismo criterio que los grupos de la lista (Mark, 28/11): «Esta semana» incluye hoy y mañana,
+  // y lo ya entregado de días pasados no cae en ningún rango hacia adelante.
+  const entregaIs = (e: Entrega, r: JobRow) => {
     const k = dayKey(r.dueAt);
-    if (r.late) return "atrasado";
-    if (k === today0) return "hoy";
-    if (k === addDays(today0, 1)) return "manana";
-    return k <= endOfWeek ? "semana" : "despues";
+    if (e === "atrasado") return r.late;
+    if (r.late) return false;
+    if (e === "hoy") return k === today0;
+    if (e === "manana") return k === addDays(today0, 1);
+    if (e === "semana") return k >= today0 && k <= endOfWeek;
+    return k > endOfWeek;
   };
   const visible = rows.filter(
     (r) =>
@@ -231,7 +261,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
       (!medios.length || r.methods.some((m) => medios.includes(m))) &&
       (!resp.length || resp.includes(r.externoId ?? r.responsibleId ?? "pozo")) &&
       (!cursos.length || cursos.includes(r.course ?? "")) &&
-      (!entregas.length || entregas.includes(entregaOf(r))),
+      (!entregas.length || entregas.some((e) => entregaIs(e, r))),
   );
   const activeCount = [prio, estados, medios, resp, cursos, entregas].filter((x) => x.length).length;
   const clearAll = () => {
@@ -271,11 +301,11 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
   ];
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_310px] 2xl:grid-cols-[minmax(0,1fr)_350px] [&_*]:leading-[normal]">
+    <div className="jobs-skin grid gap-5 xl:grid-cols-[minmax(0,1fr)_310px] 2xl:grid-cols-[minmax(0,1fr)_350px] [&_*]:leading-[normal]">
       <div className="flex min-w-0 flex-col gap-4">
         <header>
           <p className="font-mono text-[11px] text-muted">02 · Trabajos</p>
-          <h1 className="mt-2 text-[30px] font-semibold tracking-[-0.025em]">Trabajos</h1>
+          <h1 className="mt-2 text-[30px] font-semibold tracking-[-0.025em]">TRABAJOS</h1>
           <p className="mt-1.5 text-[15px] text-muted">Todos los trabajos del estudio, organizados por estado y entrega.</p>
         </header>
 
@@ -291,7 +321,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
           </Link>
         )}
 
-        <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        <div className="jobs-kpis grid grid-cols-2 gap-3.5 lg:grid-cols-4">
           {kpis.map((k, i) => (
             <button
               key={k.k}
@@ -307,7 +337,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="jobs-actions flex flex-wrap items-center gap-3">
           <JobActionButtons />
           <label className="flex h-[38px] min-w-[220px] flex-1 items-center gap-2.5 rounded-md border bg-surface px-3 text-muted focus-within:border-muted">
             <Search className="size-4 shrink-0" strokeWidth={1.8} />
@@ -364,7 +394,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
         </div>
 
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] xl:hidden">
-          {FILTERS.map((f) => (
+          {FILTERS.filter((f) => !f.hidden || f.k === filter).map((f) => (
             <button
               key={f.k}
               onClick={() => setFilter(f.k)}
@@ -373,6 +403,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
             >
               {f.icon}
               {f.label}
+              {f.sub && <span className="text-[11.5px] font-normal text-muted">{f.sub}</span>}
               <span className="text-muted tabular-nums">{count[f.k]}</span>
             </button>
           ))}
@@ -386,11 +417,26 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
 
         {gs.length === 0 && <p className="rounded-lg border border-dashed px-5 py-12 text-center text-sm text-faint">{q ? `Nada coincide con «${q}».` : "No hay trabajos aquí."}</p>}
         {gs.map((g, gi) => (
-          <section key={g.key} className="enter overflow-hidden rounded-xl border bg-surface/85" style={{ "--i": gi + 4 } as React.CSSProperties}>
+          <section key={g.key} className="jobs-group enter overflow-hidden rounded-xl border bg-surface/85" style={{ "--i": gi + 4 } as React.CSSProperties}>
             <h2 className={cn("flex items-center gap-3 px-5 pt-3.5 pb-2 text-[18px] font-semibold", g.danger ? "text-danger" : "text-fg")}>
-              {g.label}
-              <span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[13px] font-medium", g.danger ? "bg-danger-soft text-danger" : "bg-line text-fg-2")}>{g.rows.length}</span>
+              {g.key === "closed" || g.key === "next" || g.key === "late" ? (
+                <button
+                  type="button"
+                  onClick={() => setExpandedGroups((v) => v.includes(g.key) ? v.filter((key) => key !== g.key) : [...v, g.key])}
+                  aria-expanded={expandedGroups.includes(g.key)}
+                  aria-controls={`jobs-group-${g.key}`}
+                  className="jobs-group-toggle flex w-full items-center gap-3 pb-1.5 text-left"
+                >
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+                    {g.label}
+                    {g.key === "next" && <UpcomingRange rows={g.rows} />}
+                  </span>
+                  <span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[13px] font-medium", g.danger ? "bg-danger-soft text-danger" : "bg-line text-fg-2")}>{g.rows.length}</span>
+                  <ChevronDown className={cn("ml-auto size-5 text-muted transition-transform", expandedGroups.includes(g.key) && "rotate-180")} />
+                </button>
+              ) : <><span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">{g.label}{g.key === "week" && <UpcomingRange rows={g.rows} thisWeek />}</span><span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[13px] font-medium", g.danger ? "bg-danger-soft text-danger" : "bg-line text-fg-2")}>{g.rows.length}</span></>}
             </h2>
+            <div id={`jobs-group-${g.key}`} hidden={(g.key === "closed" || g.key === "next" || g.key === "late") && !expandedGroups.includes(g.key)}>
             <div className={cn("hidden gap-x-4 border-b border-line px-5 pb-2 text-[13px] text-muted md:grid 2xl:gap-x-5", GRID)}>
               <span />
               <span>Trabajo</span>
@@ -401,12 +447,12 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
               <span>Entrega</span>
               <span />
             </div>
-            <div>
-            {(g.key === "closed" && !allClosed && filter !== "finalizados" ? g.rows.slice(0, 5) : g.rows).map((r) => (
+            <div className="jobs-rows">
+            {g.rows.map((r) => (
               <Link
                 key={r.id}
                 href={`/trabajos/${r.code}`}
-                className={cn("row grid grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-2.5 last:border-b-0 md:gap-x-4 md:gap-y-0 md:px-5 2xl:gap-x-5", GRID)}
+                className={cn("jobs-item row grid grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-2.5 last:border-b-0 md:gap-x-4 md:gap-y-0 md:px-5 2xl:gap-x-5", GRID)}
               >
                 <span className={cn("size-2.5 rounded-full", dotClass(r))} />
                 <span className="min-w-0">
@@ -439,11 +485,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
                 <ChevronRight className="hidden size-4 text-muted md:block" />
               </Link>
             ))}
-            {g.key === "closed" && !allClosed && filter !== "finalizados" && g.rows.length > 5 && (
-              <button onClick={() => setAllClosed(true)} className="row w-full px-5 py-2.5 text-left text-sm text-muted hover-fine:hover:text-fg">
-                Ver los {g.rows.length} finalizados y cancelados
-              </button>
-            )}
+            </div>
             </div>
           </section>
         ))}
@@ -464,7 +506,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
 
         <section className="enter hidden rounded-lg border bg-surface p-2.5 xl:block" style={{ "--i": 1 } as React.CSSProperties}>
           <h3 className="px-1.5 pt-1 pb-2.5 text-[16px] font-medium">Filtros rápidos</h3>
-          {FILTERS.map((f) => (
+          {FILTERS.filter((f) => !f.hidden || f.k === filter).map((f) => (
             <button
               key={f.k}
               onClick={() => setFilter(f.k)}
@@ -472,7 +514,10 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
               className={cn("row flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left text-[15px]", filter === f.k ? "bg-line text-fg" : "text-fg-2")}
             >
               {f.icon}
-              <span className="flex-1">{f.label}</span>
+              <span className="flex-1">
+                {f.label}
+                {f.sub && <span className="ml-1.5 text-[12px] text-muted">{f.sub}</span>}
+              </span>
               <span className={cn("text-sm tabular-nums", filter === f.k ? "font-medium text-fg" : "text-muted")}>{count[f.k]}</span>
             </button>
           ))}

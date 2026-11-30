@@ -13,18 +13,24 @@ export function HoldButton({
   children,
   className,
   disabled,
+  blocked,
+  onBlocked,
   ms = 2000,
 }: {
   onConfirm: () => void;
   children: ReactNode;
   className?: string;
   disabled?: boolean;
+  /** Falta algo: no arranca y avisa con onBlocked (Mark, 28/11). */
+  blocked?: boolean;
+  onBlocked?: () => void;
   ms?: number;
 }) {
   const [holding, setHolding] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const start = () => {
     if (disabled) return;
+    if (blocked) return void onBlocked?.();
     setHolding(true);
     timer.current = setTimeout(() => {
       setHolding(false);
@@ -52,10 +58,7 @@ export function HoldButton({
       }}
       onKeyUp={stop}
       onBlur={stop}
-      className={cn(
-        "hold press inline-flex h-10 items-center justify-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 text-sm font-medium text-danger select-none disabled:opacity-45",
-        className,
-      )}
+      className={cn("hold press inline-flex h-10 items-center justify-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 text-sm font-medium text-danger select-none disabled:opacity-45", className)}
     >
       <span className="hold-fill" aria-hidden style={{ transitionDuration: holding ? `${ms}ms` : undefined }} />
       {children}
