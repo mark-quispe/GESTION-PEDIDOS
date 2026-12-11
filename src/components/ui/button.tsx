@@ -9,6 +9,7 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
+        fog: "border border-[#a6b4c6] bg-[#b4c1d1] text-[#111418] hover-fine:hover:bg-[#c3cedc]",
         primary: "bg-primary text-on-primary hover-fine:hover:opacity-90",
         secondary: "border border-border bg-surface text-fg hover-fine:hover:border-border-strong hover-fine:hover:bg-hover",
         ghost: "text-muted hover-fine:hover:bg-hover hover-fine:hover:text-fg",

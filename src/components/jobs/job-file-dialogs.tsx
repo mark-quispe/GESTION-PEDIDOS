@@ -1,4 +1,5 @@
 "use client";
+import { JobDialogSurface } from "./job-dialog-surface";
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
@@ -93,9 +94,9 @@ export function ReleaseDialog({ job, open, onOpenChange, me }: { job: JobJSON; o
       {open && (
         <D.Portal>
           <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-          <D.Content
+          <JobDialogSurface
             aria-describedby={undefined}
-            className="modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[780px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+            className="release-dialog modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[680px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
           >
             <header className="px-6 pt-5 pb-4">
               <div className="flex items-start justify-between gap-4">
@@ -111,8 +112,8 @@ export function ReleaseDialog({ job, open, onOpenChange, me }: { job: JobJSON; o
                   {other ? <UserMinus className="size-6" strokeWidth={1.7} /> : <Redo2 className="size-6" strokeWidth={1.7} />}
                 </span>
                 <div>
-                  <D.Title className="text-[26px] font-semibold tracking-[-0.02em]">{other ? `Sacar a ${name} del trabajo` : left.length ? "Soltar trabajo con pendiente" : "Soltar el trabajo"}</D.Title>
-                  <p className="mt-1.5 text-[15.5px] text-fg-2">
+                  <D.Title className="text-[24px] font-semibold tracking-[-0.02em]">{other ? `Sacar a ${name} del trabajo` : left.length ? "Soltar trabajo con pendiente" : "Soltar el trabajo"}</D.Title>
+                  <p className="mt-1.5 text-[15px] text-fg-2">
                     {other
                       ? `El trabajo vuelve a Por tomar. Lo que ${name.split(" ")[0]} ya hizo queda a su nombre y queda en el Historial.`
                       : `El trabajo volverá a quedar sin tomar.${doneItems.length ? " Lo avanzado queda registrado a tu nombre" : ""}${left.length ? `${doneItems.length ? " y" : ""} lo pendiente volverá a la cola.` : "."}`}
@@ -121,12 +122,12 @@ export function ReleaseDialog({ job, open, onOpenChange, me }: { job: JobJSON; o
               </div>
             </header>
 
-            <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-5 [&>*]:shrink-0">
+            <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5 [&>*]:shrink-0">
               {doneItems.length > 0 && <ReleaseGroup icon={<Layers />} title={other ? `Queda a nombre de ${name.split(" ")[0]}` : "Queda a tu nombre"} hours={h(doneItems)} n={count(doneItems.length)} items={doneItems} />}
               {othersDone.length > 0 && <ReleaseGroup icon={<UserRound />} title="Ya lo hizo otra persona · sigue a su nombre" hours={h(othersDone)} n={count(othersDone.length)} items={othersDone} showWho />}
-              {left.length > 0 && <ReleaseGroup icon={<Clock />} title="Volverá a Por tomar" hours={h(left)} n={count(left.length)} items={left} warn />}
+              {left.length > 0 && <ReleaseGroup icon={<Clock />} title="Volverá a Por tomar" hours={h(left)} n={count(left.length)} items={left} />}
               <label className="block">
-                <span className="mb-2 flex items-center gap-2 text-[15.5px] font-medium">
+                <span className="mb-2 flex items-center gap-2 text-[15px] font-medium">
                   {other ? "Motivo y nota para quien lo tome" : "Nota para quien lo tome"} <span className="text-[13px] font-normal text-muted">Opcional</span>
                 </span>
                 <textarea
@@ -139,45 +140,41 @@ export function ReleaseDialog({ job, open, onOpenChange, me }: { job: JobJSON; o
               </label>
             </div>
 
-            <footer className="flex items-center justify-end gap-3 border-t border-line px-6 py-4">
-              <D.Close className="press h-12 rounded-lg px-4 text-[16px] text-fg-2 hover-fine:hover:text-fg">Cancelar</D.Close>
-              {!other && (
-                <button type="button" onClick={() => onOpenChange(false)} className="press h-12 rounded-lg border bg-surface px-5 text-[16px] font-medium">
-                  Seguir con él
-                </button>
-              )}
+            <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-line px-6 py-4">
+              <D.Close className="press h-11 rounded-lg border bg-surface px-4 text-sm text-fg-2 hover-fine:hover:text-fg">Cancelar</D.Close>
+
               <button
                 type="button"
                 onClick={save}
                 disabled={pending}
-                className={cn("press inline-flex h-12 items-center gap-2.5 rounded-lg border px-5 text-[16px] font-semibold disabled:opacity-50", other ? "border-danger-line bg-danger/15 text-danger" : "border-warning bg-warning/15 text-fg")}
+                className="fog-button press inline-flex h-11 items-center gap-2 rounded-lg border px-5 text-sm font-medium disabled:opacity-50"
               >
                 <Undo2 className="size-5" /> {other ? `Sacar a ${name.split(" ")[0]}` : "Soltar trabajo"}
               </button>
             </footer>
-          </D.Content>
+          </JobDialogSurface>
         </D.Portal>
       )}
     </DialogRoot>
   );
 }
 
-function ReleaseGroup({ icon, title, hours, n, items, warn, showWho }: { icon: ReactNode; title: string; hours: number; n: string; items: JobJSON["items"]; warn?: boolean; showWho?: boolean }) {
+function ReleaseGroup({ icon, title, hours, n, items, showWho }: { icon: ReactNode; title: string; hours: number; n: string; items: JobJSON["items"]; showWho?: boolean }) {
   return (
-    <div className={cn("overflow-hidden rounded-xl border", warn ? "border-warning-line bg-warning/[0.07]" : "bg-surface")}>
-      <p className={cn("flex items-center gap-3 border-b px-4 py-3 text-[17px] font-semibold", warn ? "border-warning-line text-warning" : "border-line")}>
+    <div className="payment-block overflow-hidden rounded-xl border border-line bg-surface">
+      <p className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 text-[13px] font-semibold uppercase">
         <span className="[&>svg]:size-5">{icon}</span>
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        <span className="rounded-full bg-line px-2.5 py-0.5 text-[13.5px] font-medium text-fg-2 tabular-nums">{hours} h aprox.</span>
-        <span className="rounded-full bg-line px-2.5 py-0.5 text-[13.5px] font-medium text-fg-2">{n}</span>
+        <span className="min-w-0 flex-1 break-words">{title}</span>
+        <span className="text-xs font-normal normal-case text-muted">{hours} h aprox. · {n}</span>
+        
       </p>
       {items.map((i) => (
-        <p key={i.id} className={cn("flex items-center gap-3 border-t px-4 py-2.5 text-[15px] first-of-type:border-t-0", warn ? "border-warning-line/50" : "border-line")}>
-          <span className="rounded-md border bg-bg/50 px-2 py-0.5 font-mono text-[13px] font-semibold">{i.code}</span>
+        <p key={i.id} className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3 text-sm first-of-type:border-t-0">
+          <span className="font-mono text-xs text-muted">{i.code}</span>
           <span className="h-4 w-px bg-border" />
-          <span className="min-w-0 flex-1 truncate">{i.name}</span>
+          <span className="min-w-0 flex-1 break-words">{i.name}</span>
           {showWho && <span className="text-[13px] text-muted">{(i.doneByExterno?.name ?? i.doneBy?.name ?? "").split(" ")[0]}</span>}
-          <span className="rounded-full bg-line px-2.5 py-0.5 text-[13px] text-fg-2 tabular-nums">{i.hours} h aprox.</span>
+          <span className="text-xs text-muted tabular-nums">{i.hours} h aprox.</span>
         </p>
       ))}
     </div>
@@ -258,7 +255,7 @@ function CorrectionForm({ job, close, me, externos, driveReady }: { job: JobJSON
 
   const dayName = (d: string) => `${weekdayShort(new Date(`${d}T12:00:00-05:00`))} ${dayMonthNum(new Date(`${d}T12:00:00-05:00`))}`;
 
-  const pick = (on: boolean) => (on ? "border-warning bg-warning/10 text-fg" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong");
+  const pick = (on: boolean) => (on ? "border-border-strong bg-hover text-fg" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong");
   const lbl = (icon: ReactNode, text: ReactNode, cls = "") => (
     <p className={cn("mb-3 flex items-center gap-3 text-[17px] font-medium", cls)}>
       <span className="text-muted [&>svg]:size-6">{icon}</span>
@@ -278,7 +275,7 @@ function CorrectionForm({ job, close, me, externos, driveReady }: { job: JobJSON
   return (
     <D.Portal>
       <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-      <D.Content
+      <JobDialogSurface
         aria-describedby={undefined}
         className="modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[1080px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
       >
@@ -315,7 +312,7 @@ function CorrectionForm({ job, close, me, externos, driveReady }: { job: JobJSON
           </label>
 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-            <div className="rounded-xl border bg-surface p-5">
+            <div className="payment-block rounded-xl border bg-surface p-5">
               {lbl(<CalendarDays strokeWidth={1.6} className="text-warning" />, "Nueva fecha de entrega")}
               <div className="mb-3 flex items-center gap-4">
                 <button
@@ -357,7 +354,7 @@ function CorrectionForm({ job, close, me, externos, driveReady }: { job: JobJSON
               {shift === "otra" && <DatePicker value={otherDay} onChange={setOtherDay} min={today} today={today} label="Otra fecha de entrega" className="mt-3" open={calOpen} onOpenChange={setCalOpen} />}
             </div>
 
-            <div className="rounded-xl border bg-surface p-5">
+            <div className="payment-block rounded-xl border bg-surface p-5">
               {lbl(<Layers strokeWidth={1.6} className="text-warning" />, outside ? "¿Por qué otra corrección?" : "¿Se cobra?")}
               <div role="radiogroup" aria-label="¿Se cobra?" className="grid grid-cols-2 gap-3">
                 {chargeOpts.map(([v, t, d, icon]) => {
@@ -399,7 +396,7 @@ function CorrectionForm({ job, close, me, externos, driveReady }: { job: JobJSON
           )}
 
           {charged && (
-            <div className="enter flex flex-col gap-4 rounded-xl border border-warning-line bg-warning/5 p-5">
+            <div className="payment-block enter flex flex-col gap-4 rounded-xl border border-warning-line bg-warning/5 p-5">
               <div className="flex flex-wrap items-center gap-4">
                 <Stepper label="Monto" value={amount} prefix="S/" decimals={2} onChange={setAmount} className="h-11 w-44 bg-bg/60" />
                 <p className="min-w-0 flex-1 text-[14px] text-muted">
@@ -541,7 +538,7 @@ function CorrectionForm({ job, close, me, externos, driveReady }: { job: JobJSON
             <Send className="size-5" /> {who === "yo" && !mineNow ? "Tomar y empezar corrección" : "Enviar a corrección"}
           </button>
         </footer>
-      </D.Content>
+      </JobDialogSurface>
     </D.Portal>
   );
 }
@@ -670,9 +667,9 @@ function EditForm({ job, close, cfg, data, itemsFirst }: { job: JobJSON; close: 
     return (
       <D.Portal>
         <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-        <D.Content
+        <JobDialogSurface
           aria-describedby={undefined}
-          className="modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[520px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border bg-side p-6 shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+          className="notice-shake modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[520px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border bg-side p-6 shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
         >
           <div className="flex items-start gap-4">
             <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-warning/15 text-warning">
@@ -705,7 +702,7 @@ function EditForm({ job, close, cfg, data, itemsFirst }: { job: JobJSON; close: 
             </button>
           </div>
           <p className="mt-4 text-[13px] text-muted">Si lo dejas para después, la ficha lo seguirá avisando con el botón «Devolver».</p>
-        </D.Content>
+        </JobDialogSurface>
       </D.Portal>
     );
 
@@ -725,7 +722,7 @@ function EditForm({ job, close, cfg, data, itemsFirst }: { job: JobJSON; close: 
   return (
     <D.Portal>
       <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-      <D.Content
+      <JobDialogSurface
         aria-describedby={undefined}
         className="modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[1020px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
       >
@@ -789,7 +786,7 @@ function EditForm({ job, close, cfg, data, itemsFirst }: { job: JobJSON; close: 
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex items-start gap-3.5 rounded-xl border bg-surface px-4 py-3.5">
+            <div className="payment-block flex items-start gap-3.5 rounded-xl border bg-surface px-4 py-3.5">
               <CalendarDays className="mt-0.5 size-5 text-muted" strokeWidth={1.6} />
               <div>
                 <p className="text-[14px] text-muted">{addedNew ? "Entrega · plazo nuevo desde hoy" : "Entrega · se ajusta al plazo"}</p>
@@ -825,7 +822,7 @@ function EditForm({ job, close, cfg, data, itemsFirst }: { job: JobJSON; close: 
           </div>
 
           {showItems && (
-            <div className="enter rounded-xl border bg-surface px-4 py-3.5">
+            <div className="payment-block enter rounded-xl border bg-surface px-4 py-3.5">
               {label(<Layers strokeWidth={1.6} />, "Ítems del trabajo")}
               {data ? (
                 <LinesEditor lines={lines} setLines={setLines} tarifario={data.tarifario} factor={job.cycle ? (data.cycleFactors[String(job.cycle)] ?? 1) : 1} cycle={job.cycle} />
@@ -864,7 +861,7 @@ function EditForm({ job, close, cfg, data, itemsFirst }: { job: JobJSON; close: 
             </p>
           )}
 
-          <div className="overflow-hidden rounded-xl border bg-surface">
+          <div className="payment-block overflow-hidden rounded-xl border bg-surface">
             <div className="flex items-center gap-3 border-b border-line px-4 py-3 text-[16px] font-medium">
               <BarChart3 className="size-5 text-muted" strokeWidth={1.6} /> Así queda el precio
             </div>
@@ -963,7 +960,7 @@ function EditForm({ job, close, cfg, data, itemsFirst }: { job: JobJSON; close: 
             <Check className="size-5" strokeWidth={2.2} /> Guardar cambios
           </button>
         </footer>
-      </D.Content>
+      </JobDialogSurface>
     </D.Portal>
   );
 }
@@ -1023,7 +1020,7 @@ function CancelForm({ job, close, driveReady }: { job: JobJSON; close: () => voi
         onClick={() => (setCustom(false), setAmount(value))}
         className={cn(
           "press flex h-14 flex-col items-center justify-center rounded-lg border text-[13px] transition-colors",
-          on ? "border-warning bg-warning/10 text-fg" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
+          on ? "border-border-strong bg-hover text-fg" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
         )}
       >
         {label}
@@ -1035,7 +1032,7 @@ function CancelForm({ job, close, driveReady }: { job: JobJSON; close: () => voi
   return (
     <D.Portal>
       <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-      <D.Content
+      <JobDialogSurface
         aria-describedby={undefined}
         className="modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[1080px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
       >
@@ -1058,7 +1055,7 @@ function CancelForm({ job, close, driveReady }: { job: JobJSON; close: () => voi
         </header>
 
         <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 [&>*]:shrink-0 pb-5">
-          <div className="grid items-center gap-4 rounded-xl border bg-surface px-5 py-4 md:grid-cols-[52px_minmax(0,1fr)_auto]">
+          <div className="payment-block grid items-center gap-4 rounded-xl border bg-surface px-5 py-4 md:grid-cols-[52px_minmax(0,1fr)_auto]">
             <span className="hidden size-[52px] place-items-center rounded-xl bg-line md:grid">
               <FileText className="size-6 text-fg-2" strokeWidth={1.6} />
             </span>
@@ -1169,7 +1166,7 @@ function CancelForm({ job, close, driveReady }: { job: JobJSON; close: () => voi
           )}
 
           {refund && (
-            <div className="enter flex flex-col gap-4 rounded-xl border border-warning-line bg-warning/5 p-5">
+            <div className="payment-block enter flex flex-col gap-4 rounded-xl border border-warning-line bg-warning/5 p-5">
               <p className="flex items-center gap-2.5 text-[16px] font-medium">
                 <Coins className="size-5 text-warning" strokeWidth={1.6} /> Detalles de la devolución
               </p>
@@ -1212,16 +1209,7 @@ function CancelForm({ job, close, driveReady }: { job: JobJSON; close: () => voi
                     ))}
                   </div>
                 </div>
-                <label className="block">
-                  <span className="mb-2 block text-[14px] text-muted">Fecha de devolución</span>
-                  <input
-                    type="date"
-                    value={day}
-                    max={todayLima()}
-                    onChange={(e) => setDay(e.target.value)}
-                    className="h-11 w-full rounded-lg border bg-bg/60 px-3.5 text-[15px] outline-none focus:border-muted dark:[color-scheme:dark]"
-                  />
-                </label>
+                <div className="block"><span className="mb-2 block text-[14px] text-muted">Fecha de devolución</span><DatePicker value={day} onChange={setDay} max={todayLima()} today={todayLima()} label="Fecha de devolución" /></div>
                 <label className="block">
                   <span className="mb-2 block text-[14px] text-muted">N.º de operación</span>
                   <input
@@ -1242,7 +1230,7 @@ function CancelForm({ job, close, driveReady }: { job: JobJSON; close: () => voi
             </div>
           )}
 
-          <div className="flex gap-4 rounded-xl border bg-surface px-5 py-4 text-[14px] text-fg-2">
+          <div className="payment-block flex gap-4 rounded-xl border bg-surface px-5 py-4 text-[14px] text-fg-2">
             <Info className="mt-0.5 size-5 shrink-0 text-muted" />
             <div>
               <p className="mb-1.5 text-[16px] font-medium text-fg">Qué pasa al anular</p>
@@ -1275,7 +1263,7 @@ function CancelForm({ job, close, driveReady }: { job: JobJSON; close: () => voi
             </HoldButton>
           </div>
         </footer>
-      </D.Content>
+      </JobDialogSurface>
     </D.Portal>
   );
 }
@@ -1290,6 +1278,7 @@ export function VoidPaymentDialog({ payment, onClose }: { payment: { id: string;
     <DialogRoot open={!!payment} onOpenChange={(v) => !v && onClose()}>
       {payment && (
         <DialogContent
+          className="payment-skin job-dialog-skin"
           title={`Anular ${payment.label.toLowerCase()} de ${formatMoney(payment.amount)}`}
           description="No se borra: queda tachado con quién, cuándo y por qué. Ese monto vuelve a quedar pendiente."
           footer={

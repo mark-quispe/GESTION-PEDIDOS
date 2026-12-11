@@ -1,4 +1,11 @@
 "use client";
+import "./data-skin.css";
+import { DesignCard } from "./design-page";
+import { DataConnections } from "./data-connections";
+import { useEntryStagger } from "@/lib/use-entry-stagger";
+import { useHoverPriority } from "@/lib/use-hover-priority";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Segmented } from "@/components/ui/segmented";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -25,8 +32,8 @@ function Btn({ primary, className, ...p }: React.ButtonHTMLAttributes<HTMLButton
     <button
       {...p}
       className={cn(
-        "press inline-flex h-10 items-center gap-2 rounded-md border px-3.5 text-sm font-medium whitespace-nowrap disabled:opacity-45",
-        primary ? "border-primary bg-primary px-4 text-on-primary" : "bg-surface",
+        "data-button press inline-flex h-11 items-center gap-2 rounded-lg border px-4 text-[14px] font-medium disabled:opacity-45",
+        primary ? "data-primary-action" : "bg-surface",
         className,
       )}
     />
@@ -35,7 +42,11 @@ function Btn({ primary, className, ...p }: React.ButtonHTMLAttributes<HTMLButton
 
 /** Datos, igual al Design final. */
 export function DataBoard({ today, counts: initial, drive, backups, contingencyId, lastBackupOk }: { today: string; counts: Counts; drive: DriveState; backups: Backup[] | null; contingencyId: string | null; lastBackupOk: boolean | null }) {
+  const root = useRef<HTMLDivElement>(null);
+  useEntryStagger(root, ".design-card, .data-flow-node, .data-backup-row", ".design-card, .data-flowchart, .data-backup-list");
+  useHoverPriority(root, ".data-flow-node, .data-backup-row, .data-button");
   const router = useRouter();
+  const [refreshing, refresh] = useTransition();
   const [pending, start] = useTransition();
   const [tables, setTables] = useState({ clientes: true, trabajos: true, pagos: true });
   const [preset, setPreset] = useState<Preset | null>("mes");
@@ -46,7 +57,7 @@ export function DataBoard({ today, counts: initial, drive, backups, contingencyI
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const connected = drive === "conectado";
-  const needDrive = connected ? undefined : "Conecta Drive en Configuración";
+  const needDrive = connected ? undefined : "Abre Almacenamiento para conectar Drive";
 
   const recount = (f: string, t: string) =>
     start(async () => {
@@ -102,31 +113,26 @@ export function DataBoard({ today, counts: initial, drive, backups, contingencyI
   const latest = backups?.[0];
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[18px] [&_*]:leading-[normal]">
-      <header>
-        <p className="font-mono text-[11px] text-muted">09 · Datos</p>
-        <h1 className="mt-2 mb-1 text-[32px] font-medium tracking-[-0.025em]">Datos</h1>
-        <p className="text-sm text-muted">Exportar, importar y respaldos.</p>
-      </header>
-
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-2 lg:grid-rows-[auto_1fr]">
-        <section className="enter flex flex-col gap-4 rounded-lg border bg-surface p-[18px]">
+    <div ref={root} className="data-board flex min-w-0 flex-col gap-5 [&_*]:leading-[normal]">
+      <DataConnections drive={drive} backupCount={backups?.length ?? null} lastBackupDay={latest?.day ?? null} lastBackupOk={lastBackupOk} contingencyId={contingencyId} refreshing={refreshing} onRefresh={() => refresh(() => router.refresh())} />
+      <div className="data-tools-grid">
+        <DesignCard className="data-export">
           <div>
-            <h3 className="text-sm font-medium">Exportar</h3>
+            <h2>Exportar</h2>
             <p className="mt-1 text-[13px] !leading-[1.45] text-muted">Saca clientes, trabajos y pagos para un reporte o para tenerlos fuera del sistema.</p>
           </div>
           <div className="flex flex-wrap gap-[18px]">
             {(["clientes", "trabajos", "pagos"] as const).map((k) => (
               <label key={k} className="flex cursor-pointer items-center gap-2.5 text-sm capitalize">
-                <input type="checkbox" className="sr-only" checked={tables[k]} onChange={() => setTables((t) => ({ ...t, [k]: !t[k] }))} />
-                <span className={cn("grid size-4 place-items-center rounded-[4px] border transition-colors", tables[k] ? "border-fg bg-fg text-bg" : "border-[#4a4a4a]")}>{tables[k] && <Check className="size-3" strokeWidth={3.5} />}</span>
+                <input type="checkbox" className="peer sr-only" checked={tables[k]} onChange={() => setTables((t) => ({ ...t, [k]: !t[k] }))} />
+                <span className={cn("grid size-5 place-items-center rounded-[5px] border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-fg", tables[k] ? "data-table-check" : "border-border-strong")}>{tables[k] && <Check className="size-3" strokeWidth={3.5} />}</span>
                 {k}
                 <span className="font-mono text-[11px] text-faint">{counts[k]}</span>
               </label>
             ))}
           </div>
-          <div className="flex flex-wrap items-end gap-2.5">
-            {(
+          <div className="data-period flex flex-wrap items-end gap-3">
+            {preset !== "todo" && (
               [
                 ["Desde", from, setFrom],
                 ["Hasta", to, setTo],
@@ -134,37 +140,31 @@ export function DataBoard({ today, counts: initial, drive, backups, contingencyI
             ).map(([l, v, set]) => (
               <label key={l} className="flex w-[150px] flex-col gap-1.5">
                 <span className="text-[13px] text-muted">{l}</span>
-                <input
-                  type="date"
-                  value={v}
-                  max={today}
-                  onChange={(e) => {
-                    set(e.target.value);
+                <DatePicker
+                  value={v || today}
+                  max={l === "Desde" ? (to || today) : today}
+                  min={l === "Hasta" ? (from || undefined) : undefined}
+                  today={today}
+                  label={l}
+                  className="data-date-picker"
+                  onChange={(value) => {
+                    set(value);
                     setPreset(null);
-                    recount(l === "Desde" ? e.target.value : from, l === "Hasta" ? e.target.value : to);
+                    recount(l === "Desde" ? value : from, l === "Hasta" ? value : to);
                   }}
-                  className="h-10 rounded-md border bg-bg px-3 font-mono text-sm outline-none focus:border-muted dark:[color-scheme:dark]"
                 />
               </label>
             ))}
-            <div role="radiogroup" aria-label="Periodo" className="inline-flex rounded-[7px] border bg-surface p-[3px]">
-              {(
-                [
-                  ["mes", "Mes"],
-                  ["ano", "Año"],
-                  ["todo", "Todo"],
-                ] as [Preset, string][]
-              ).map(([v, l]) => (
-                <button key={v} role="radio" aria-checked={preset === v} onClick={() => applyPreset(v)} className={cn("press h-7 rounded-[5px] px-3 text-[13px] font-medium transition-colors", preset === v ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}>
-                  {l}
-                </button>
-              ))}
-            </div>
+            <Segmented<Preset> className="data-period-selector" label="Periodo" value={preset} onChange={applyPreset} options={[
+              { value: "mes", label: "Mes" },
+              { value: "ano", label: "Año" },
+              { value: "todo", label: "Todo" },
+            ]} />
           </div>
           <div className="mt-auto flex flex-wrap gap-2">
             <Btn
               primary
-              disabled={pending || !connected}
+              disabled={pending || !connected || !Object.values(tables).some(Boolean)}
               title={needDrive}
               onClick={() =>
                 start(async () => {
@@ -180,17 +180,17 @@ export function DataBoard({ today, counts: initial, drive, backups, contingencyI
               <Download className="size-4" /> Descargar .xlsx
             </a>
           </div>
-        </section>
+        </DesignCard>
 
-        <section className="enter flex flex-col gap-4 rounded-lg border bg-surface p-[18px]" style={{ "--i": 1 } as React.CSSProperties}>
+        <DesignCard className="data-import">
           <div>
-            <h3 className="text-sm font-medium">Importar</h3>
+            <h2>Importar</h2>
             <p className="mt-1 text-[13px] !leading-[1.45] text-muted">Carga clientes y trabajos que hoy están fuera del sistema. Usa la plantilla para que las columnas coincidan.</p>
           </div>
           <ol className="flex flex-col gap-2">
             {["Descarga la plantilla y llénala", "Elige la hoja en tu Drive o sube el .xlsx", "Revisa la vista previa y los errores", "Confirma"].map((s, i) => (
               <li key={s} className="flex items-center gap-3 text-sm">
-                <span className="grid size-[22px] shrink-0 place-items-center rounded-full border border-[#4a4a4a] font-mono text-[11px] text-muted">{i + 1}</span>
+                <span className="grid size-[22px] shrink-0 place-items-center rounded-full border border-border-strong font-mono text-[11px] text-muted">{i + 1}</span>
                 {s}
               </li>
             ))}
@@ -217,23 +217,23 @@ export function DataBoard({ today, counts: initial, drive, backups, contingencyI
               }}
             />
           </div>
-        </section>
+        </DesignCard>
 
-        <section className="enter grid min-h-0 overflow-hidden rounded-lg border bg-surface lg:col-span-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" style={{ "--i": 2 } as React.CSSProperties}>
+        <DesignCard className="data-backups">
           <div className="flex min-h-0 flex-col border-line lg:border-r">
             <div className="flex items-end justify-between gap-3 px-[18px] pt-4 pb-3">
               <div>
-                <h3 className="text-sm font-medium">Respaldos diarios</h3>
+                <h2>Respaldos diarios</h2>
                 <p className="mt-1 text-[13px] !leading-[1.45] text-muted">Cada noche a las 03:00 se guarda una copia en Drive › Respaldos. Se guardan 30 días.</p>
               </div>
               {backups && <span className="font-mono text-[11px] whitespace-nowrap text-muted">{backups.length} de 30</span>}
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="data-backup-list min-h-0 flex-1 overflow-y-auto">
               {!connected && (
                 <div className="mx-[18px] mb-4 rounded-md border border-dashed px-4 py-8 text-center text-[13px] text-muted">
                   Los respaldos empiezan cuando conectes Drive.{" "}
-                  <Link href="/configuracion" className="text-fg underline underline-offset-2">
-                    Ir a Configuración
+                  <Link href="/datos?tab=drive" className="text-fg underline underline-offset-2">
+                    Configurar Drive
                   </Link>
                 </div>
               )}
@@ -247,9 +247,9 @@ export function DataBoard({ today, counts: initial, drive, backups, contingencyI
               )}
               {connected && backups === null && <p className="mx-[18px] mb-4 rounded-md border border-danger-line px-4 py-3 text-[13px] text-danger">No se pudo leer la carpeta Respaldos en Drive.</p>}
               {shownBackups.map((b, i) => (
-                <div key={b.id} className="grid grid-cols-[20px_minmax(0,1fr)_auto_auto] items-center gap-3.5 border-t border-line px-[18px] py-[11px] text-sm">
+                <div key={b.id} className="data-backup-row grid grid-cols-[20px_minmax(0,1fr)_auto_auto] items-center gap-3.5 border-t border-line px-[18px] py-[11px] text-sm">
                   <Sheet className="size-4 text-muted" />
-                  <span className="flex items-center gap-2">
+                  <span className="flex min-w-0 flex-wrap items-center gap-2">
                     Respaldo {dmy(b.day!)}
                     {i === 0 && b.day === today && <span className="inline-flex h-[22px] items-center rounded-full border border-success-line px-2 text-xs text-success">Hoy</span>}
                   </span>
@@ -269,7 +269,7 @@ export function DataBoard({ today, counts: initial, drive, backups, contingencyI
           </div>
           <div className="flex flex-col gap-3 border-t border-line p-[18px] lg:border-t-0">
             <div>
-              <h3 className="text-sm font-medium">Si el sistema se cae</h3>
+              <h2>Si el sistema se cae</h2>
               <p className="mt-1 text-[13px] !leading-[1.45] text-muted">La planilla de contingencia está lista en Respaldos. Cuando el sistema vuelva, impórtala aquí.</p>
             </div>
             <div className="flex items-center justify-between rounded-lg border bg-bg/40 px-3.5 py-3">
@@ -289,7 +289,7 @@ export function DataBoard({ today, counts: initial, drive, backups, contingencyI
               </Btn>
             </div>
           </div>
-        </section>
+        </DesignCard>
       </div>
 
       <DialogRoot open={!!preview} onOpenChange={(v) => !v && setPreview(null)}>
@@ -297,7 +297,7 @@ export function DataBoard({ today, counts: initial, drive, backups, contingencyI
           <DialogContent
             title={`Vista previa · ${preview.fileName}`}
             description={preview.alreadyImported ? "Este archivo ya fue importado: no se puede volver a cargar." : `${preview.valid} filas listas${preview.errors ? ` · ${preview.errors} con error (no se importan)` : ""}.`}
-            className="max-w-[720px]"
+            className="design-page data-preview max-w-[720px]"
             footer={
               <>
                 <button onClick={() => setPreview(null)} className="press h-9 rounded-md border bg-surface px-3.5 text-sm font-medium">

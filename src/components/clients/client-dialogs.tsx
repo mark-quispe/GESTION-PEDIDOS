@@ -1,9 +1,12 @@
 "use client";
 
+import "../jobs/payment-skin.css";
+import "./clients-skin.css";
+
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import * as D from "@radix-ui/react-dialog";
-import { Bell, Check, CreditCard, FileText, Handshake, Layers, MessageSquareText, MoreHorizontal, Pencil, Truck, X } from "lucide-react";
+import { Bell, Check, CreditCard, FileText, Handshake, Layers, MessageSquareText, MoreHorizontal, Pencil, Settings2, Truck, X } from "lucide-react";
 import { toast } from "sonner";
 import { flashField } from "@/lib/flash-field";
 import { addObservation, editObservation, saveClient, savePreferences } from "@/actions/clients";
@@ -49,6 +52,7 @@ function ClientForm({ client, close }: { client?: ClientData; close: () => void 
     });
   return (
     <DialogContent
+      className="payment-skin client-modal"
       title={client ? "Editar cliente" : "Nuevo cliente"}
       description="Se empieza por su celular: si ya existe, no se crea otro."
       footer={
@@ -114,8 +118,22 @@ function PrefsForm({ prefs, close, isAdmin }: { prefs: Prefs; close: () => void;
   const [pending, start] = useTransition();
   const [soft, setSoft] = useState<string[]>(prefs.software ? prefs.software.split(" · ").filter(Boolean) : []);
   const [adding, setAdding] = useState("");
-  const [format, setFormat] = useState(prefs.usualFormat ?? "");
   const [files, setFiles] = useState<string[]>(prefs.requestedFiles ? prefs.requestedFiles.split(", ").filter(Boolean) : []);
+  const [fileOptions, setFileOptions] = useState(() => [...new Set([...FILES, ...files])]);
+  const [addingFile, setAddingFile] = useState("");
+  const resolveFiles = () => {
+    const name = addingFile.trim().replace(/,+/g, " ").replace(/\s+/g, " ");
+    if (!name) return files;
+    const existing = fileOptions.find((option) => option.toLocaleLowerCase() === name.toLocaleLowerCase());
+    return [...new Set([...files, existing ?? name])];
+  };
+  const addFile = () => {
+    const next = resolveFiles();
+    if (next.join(", ").length > 120) return void toast.error("Los tipos de archivo admiten hasta 120 caracteres en total.");
+    setFileOptions((options) => [...new Set([...options, ...next])]);
+    setFiles(next);
+    setAddingFile("");
+  };
   const [other, setOther] = useState(prefs.otherPrefs ?? "");
   const addSoft = (s: string) => {
     const t = s.trim();
@@ -124,7 +142,12 @@ function PrefsForm({ prefs, close, isAdmin }: { prefs: Prefs; close: () => void;
   };
   const save = () =>
     start(async () => {
-      const r = await savePreferences({ clientId: prefs.id, software: soft.join(" · ") || undefined, usualFormat: format || undefined, requestedFiles: files.join(", ") || undefined, otherPrefs: other || undefined });
+      const requestedFiles = resolveFiles().join(", ");
+      if (requestedFiles.length > 120) return void toast.error("Los tipos de archivo admiten hasta 120 caracteres en total.");
+      const software = [...soft];
+      const draftSoftware = adding.trim();
+      if (draftSoftware && !software.some((item) => item.toLocaleLowerCase() === draftSoftware.toLocaleLowerCase())) software.push(draftSoftware);
+      const r = await savePreferences({ clientId: prefs.id, software: software.join(" · ") || undefined, usualFormat: prefs.usualFormat || undefined, requestedFiles: requestedFiles || undefined, otherPrefs: other || undefined });
       if (!r.ok) return void toast.error(r.error);
       toast.success("Preferencias guardadas.");
       close();
@@ -132,7 +155,9 @@ function PrefsForm({ prefs, close, isAdmin }: { prefs: Prefs; close: () => void;
     });
   return (
     <DialogContent
-      title="Editar preferencias"
+      className="payment-skin client-modal client-prefs-modal"
+      title={<span className="flex items-center gap-3"><span className="prefs-heading-icon"><Settings2 className="size-5" /></span>Editar preferencias</span>}
+      eyebrow="CLIENTES / PREFERENCIAS"
       description={prefs.subtitle}
       footer={
         <>
@@ -140,22 +165,26 @@ function PrefsForm({ prefs, close, isAdmin }: { prefs: Prefs; close: () => void;
             Cancelar
           </Button>
           <Button size="md" variant="primary" onClick={save} disabled={pending}>
-            Guardar
+            {pending ? "Guardando…" : "Guardar preferencias"}
           </Button>
         </>
       }
     >
-      <div className="flex flex-col gap-4">
+      <div className="prefs-sections">
+        <section className="prefs-section">
+        <h3 className="prefs-section-title"><span>01</span>Herramientas</h3>
         <Field label="Software que usa">
           <div className="flex flex-wrap gap-1.5">
             {soft.map((s) => (
-              <span key={s} className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-surface pr-1.5 pl-2.5 text-[13px]">
+              <span key={s} className="prefs-software-chip inline-flex min-h-9 items-center gap-1.5 rounded-lg border bg-surface pr-1.5 pl-2.5 text-[13px]">
                 {s}
                 <button type="button" aria-label={`Quitar ${s}`} onClick={() => setSoft(soft.filter((x) => x !== s))} className="text-faint hover-fine:hover:text-fg">
                   <X className="size-3.5" />
                 </button>
               </span>
             ))}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <input
               value={adding}
               onChange={(e) => setAdding(e.target.value)}
@@ -165,27 +194,29 @@ function PrefsForm({ prefs, close, isAdmin }: { prefs: Prefs; close: () => void;
                   addSoft(adding);
                 }
               }}
-              placeholder="+ Agregar (Enter)"
+              placeholder="Otro software: Blender, Rhino…"
               aria-label="Agregar software"
-              className="h-8 w-40 rounded-md border border-dashed bg-transparent px-2.5 text-[13px] outline-none focus:border-muted"
+              maxLength={60}
+              className="h-9 min-w-0 flex-1 rounded-lg border border-dashed bg-surface px-3 text-[13px] outline-none"
             />
+            <Button type="button" onClick={() => addSoft(adding)} disabled={!adding.trim() || pending}>+ Agregar</Button>
           </div>
-          <p className="text-xs text-faint">
-            Sugerencias:{" "}
-            {SOFTWARE_HINTS.filter((h) => !soft.some((s) => s.startsWith(h))).map((h, i) => (
-              <button key={h} type="button" onClick={() => addSoft(h)} className="text-muted hover-fine:hover:text-fg">
-                {i > 0 && " · "}
-                {h}
+          <div className="prefs-suggestions">
+            <span className="w-full text-[11px] text-faint">Agregar sugerencia</span>
+            {SOFTWARE_HINTS.filter((h) => !soft.some((s) => s.startsWith(h))).map((h) => (
+              <button key={h} type="button" onClick={() => addSoft(h)} className="prefs-suggestion">
+                + {h}
               </button>
             ))}
-          </p>
+          </div>
         </Field>
-        <Field label="Formato de entrega">
-          <Input value={format} onChange={(e) => setFormat(e.target.value)} placeholder="A1 con rotulado UNI" />
-        </Field>
+        </section>
+        <section className="prefs-section">
+        <h3 className="prefs-section-title"><span>02</span>Entrega</h3>
+        <div className="flex flex-col gap-4">
         <Field label="Archivos que pide · varios">
           <div className="flex flex-wrap gap-1.5">
-            {FILES.map((f) => {
+            {fileOptions.map((f) => {
               const on = files.includes(f);
               return (
                 <button
@@ -195,25 +226,38 @@ function PrefsForm({ prefs, close, isAdmin }: { prefs: Prefs; close: () => void;
                   onClick={() => setFiles(on ? files.filter((x) => x !== f) : [...files, f])}
                   className={cn("press inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-[13px] transition-colors duration-150", on ? "border-fg bg-hover" : "text-muted")}
                 >
-                  {on && <Check className="size-3.5" />}
+                  <Check className={cn("size-3.5", !on && "opacity-0")} />
                   {f}
                 </button>
               );
             })}
           </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <input
+              value={addingFile}
+              onChange={(event) => setAddingFile(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") { event.preventDefault(); addFile(); }
+              }}
+              aria-label="Nuevo tipo de archivo"
+              placeholder="Otro tipo: DXF, STL…"
+              maxLength={60}
+              className="h-9 min-w-0 flex-1 rounded-lg border border-dashed bg-surface px-3 text-[13px] outline-none"
+            />
+            <Button type="button" onClick={addFile} disabled={!addingFile.trim() || pending}>+ Agregar</Button>
+          </div>
+          <p className="text-xs text-muted">Escribe cualquier tipo y pulsa Agregar o Enter. Se guarda solo para este cliente.</p>
         </Field>
+        </div>
+        </section>
+        <section className="prefs-section">
+        <h3 className="prefs-section-title"><span>03</span>Detalles adicionales</h3>
         <Field label="Otras preferencias" optional>
           <Textarea value={other} onChange={(e) => setOther(e.target.value)} placeholder="Le gustan las láminas con fondo blanco y letra Arial." className="min-h-16" />
         </Field>
-        {isAdmin && (
-          <div className="flex items-center justify-between rounded-md border border-dashed px-3 py-2.5 text-[13px]">
-            <span className="text-muted">
-              Responsable habitual <span className="text-faint">· se calcula solo · solo admin</span>
-            </span>
-            <span>{prefs.usualPerson ?? "—"}</span>
-          </div>
-        )}
-        <p className="text-xs text-faint">Se llenan solas en cada trabajo nuevo de {prefs.name.split(" ")[0]}; ahí se pueden cambiar para ese trabajo.</p>
+        {isAdmin && <table className="prefs-context-table"><tbody><tr><th scope="row">Responsable habitual<span>Calculado automáticamente · Solo admin</span></th><td>{prefs.usualPerson ?? "Sin asignar"}</td></tr></tbody></table>}
+        </section>
+        <p className="prefs-footnote">Se aplican a cada trabajo nuevo de {prefs.name.split(" ")[0]}. Puedes ajustarlas para cada pedido.</p>
       </div>
     </DialogContent>
   );
@@ -258,17 +302,16 @@ function ObsForm({ clientId, title, editing, close }: { clientId: string; title:
     <D.Portal>
       <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
       <D.Content
-        aria-describedby={undefined}
-        className="modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[760px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+        className="payment-skin client-modal modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[760px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
       >
         <header className="flex items-center justify-between gap-4 border-b border-line px-6 py-5">
           <div className="flex items-center gap-4">
-            <span className="grid size-[52px] shrink-0 place-items-center rounded-xl border bg-warning/10 text-warning">
+            <span className="grid size-[52px] shrink-0 place-items-center rounded-xl border border-info-line bg-info-soft text-info">
               <MessageSquareText className="size-6" strokeWidth={1.7} />
             </span>
             <div>
               <D.Title className="text-[24px] font-semibold tracking-[-0.02em]">{editing ? "Editar observación" : "Agregar observación"}</D.Title>
-              <p className="mt-1 text-[15px] text-muted">{title}</p>
+              <D.Description className="mt-1 text-[15px] text-muted">{title}</D.Description>
             </div>
           </div>
           <D.Close aria-label="Cerrar" className="press grid size-10 place-items-center rounded-lg text-muted hover-fine:hover:text-fg">
@@ -309,7 +352,7 @@ function ObsForm({ clientId, title, editing, close }: { clientId: string; title:
                     onClick={() => setKind(on ? null : k.value)}
                     className={cn(
                       "press inline-flex h-12 items-center justify-center gap-2 rounded-lg border text-[15px] transition-colors [&>svg]:size-[18px]",
-                      on ? "border-warning bg-warning/10 font-medium text-fg [&>svg]:text-warning" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
+                      on ? "border-info-line bg-info-soft font-medium text-info [&>svg]:text-info" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
                     )}
                   >
                     {k.icon}
@@ -342,7 +385,7 @@ function ObsForm({ clientId, title, editing, close }: { clientId: string; title:
           <button type="button" onClick={close} className="press h-12 rounded-lg border bg-surface px-6 text-[16px] font-medium">
             Cancelar
           </button>
-          <button type="button" onClick={save} disabled={pending} className="press inline-flex h-12 items-center gap-2.5 rounded-lg bg-warning px-6 text-[16px] font-semibold text-bg disabled:opacity-50">
+          <button type="button" onClick={save} disabled={pending} className="press inline-flex h-12 items-center gap-2.5 rounded-lg bg-info px-6 text-[16px] font-semibold text-white disabled:opacity-50">
             <Check className="size-5" strokeWidth={2.4} /> {pending ? "Guardando…" : editing ? "Guardar cambios" : "Agregar"}
           </button>
         </footer>

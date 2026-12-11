@@ -1,0 +1,79 @@
+
+
+:root[data-theme] .users-board.payment-skin {
+  background: transparent;
+  box-shadow: none;
+  container-type: inline-size;
+}
+
+.users-board > div {
+  container: users-main / inline-size;
+}
+
+.users-board .users-columns {
+  grid-template-columns: minmax(0, 1fr) 270px 110px 190px;
+}
+
+.users-role-label {
+  display: none;
+}
+
+@container users-main (min-width: 800px) {
+  .users-access-form {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+}
+
+@container users-main (max-width: 799px) {
+  .users-board .users-columns {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .users-head > :not(:first-child) {
+    display: none;
+  }
+
+  .users-row > :nth-child(-n+2) {
+    grid-column: 1 / -1;
+  }
+
+  .users-role-label {
+    display: block;
+    margin-bottom: 4px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .users-board .payment-block:has(form) {
+    scale: 1;
+  }
+
+  .users-row {
+    transition: background-color 150ms ease-out 60ms;
+  }
+
+  :root .users-row:is(:hover, :focus-within) {
+    background-color: var(--hover);
+    border-radius: 12px;
+  }
+}
+
+.users-admin-info { position: relative; cursor: help; }
+.users-admin-tooltip {
+  display: none;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 10;
+  width: 220px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--fg-2);
+  box-shadow: var(--payment-shadow);
+  text-align: left;
+  font-size: 12px;
+}
+.users-admin-info:is(:hover, :focus) .users-admin-tooltip { display: block; }
+.users-admin-info:focus-visible { outline: 2px solid var(--fg-2); outline-offset: 4px; }

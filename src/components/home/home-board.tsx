@@ -1,10 +1,14 @@
 "use client";
+import { Segmented } from "@/components/ui/segmented";
 
 import "./home-skin.css";
 
+import { useEntryStagger } from "@/lib/use-entry-stagger";
+import { useHoverPriority } from "@/lib/use-hover-priority";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Hourglass, ArrowRight, CalendarDays, CircleCheck, ClipboardList, Clock, Coins, FileText, Search } from "lucide-react";
 import type { Dashboard } from "@/lib/queries/dashboard";
 import { addDays, dayKey, dayLabel, dueLabel, todayLima } from "@/lib/dates";
@@ -61,7 +65,7 @@ function Spark({ data, color }: { data: number[]; color: string }) {
 
 function Kpi({ href, icon, tone, label, sub, value, delay, alert, trend, color }: { href: string; icon: ReactNode; tone?: "danger" | "warning"; label: string; sub?: string; value: number; delay: number; alert?: number; trend?: number[]; color?: string }) {
   return (
-    <Link href={href} style={{ "--i": delay } as React.CSSProperties} className="enter press group flex min-w-0 items-center gap-2.5 rounded-xl border bg-surface px-3 py-3.5 2xl:gap-4 2xl:px-4 transition-colors hover-fine:hover:border-border-strong">
+    <Link href={href} style={{ "--i": delay } as React.CSSProperties} className="summary-color enter press group flex min-w-0 items-center gap-2.5 rounded-xl border bg-surface px-3 py-3.5 2xl:gap-4 2xl:px-4 transition-colors hover-fine:hover:border-border-strong">
       <span className={cn("hidden size-10 shrink-0 place-items-center rounded-full min-[1800px]:grid 2xl:size-[52px] [&>svg]:size-5 2xl:[&>svg]:size-6", tone === "danger" ? "bg-danger-soft text-danger" : tone === "warning" ? "bg-warning-soft text-warning" : "bg-line text-fg")}>{icon}</span>
       <span className="min-w-0">
         <span className="block truncate text-[13px] whitespace-nowrap text-muted 2xl:text-sm">
@@ -88,6 +92,11 @@ const Empty = ({ children }: { children: ReactNode }) => <p className="px-5 py-8
 
 /** Inicio (RF-19, RF-49, RF-50) con la distribución que pidió Mark el 27/11: resumen arriba, agenda de la semana y listas a la derecha. */
 export function HomeBoard({ d, canTake, admin }: { d: Dashboard; canTake: boolean; admin: boolean }) {
+  const entryRef = useRef<HTMLDivElement>(null);
+  useEntryStagger(entryRef, ".kpi-row > a, section, .row", ".kpi-row, section");
+  // Un solo sistema de agrandar en Inicio (prioridad estable de 60 ms): casillas y barra de arriba por un lado, filas por otro.
+  useHoverPriority(entryRef, ".kpi-row > *, .grow-col > *, .left-col > :nth-child(2), .top-actions > form, .top-actions a, .top-actions button");
+  useHoverPriority(entryRef, ".row");
   const router = useRouter();
   const today = todayLima();
   const noon = new Date(`${today}T12:00:00-05:00`);
@@ -97,7 +106,7 @@ export function HomeBoard({ d, canTake, admin }: { d: Dashboard; canTake: boolea
 
   return (
     // «home-skin»: estética clara solo del Inicio (Mark, 29/11); el modo oscuro no cambia.
-    <div className="home-skin flex min-h-0 flex-1 flex-col gap-5">
+    <div ref={entryRef} className="home-skin flex min-h-0 flex-1 flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted">
@@ -117,7 +126,7 @@ export function HomeBoard({ d, canTake, admin }: { d: Dashboard; canTake: boolea
             <Search className="size-[18px] text-muted" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar pedido, cliente o trabajo…" aria-label="Buscar pedido, cliente o trabajo" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted" />
           </form>
-          <JobActionButtons size="lg" long className="gap-4" />
+          <JobActionButtons fog size="lg" long className="fog-actions gap-4" />
         </div>
       </header>
 
@@ -223,6 +232,8 @@ function Line({ href, code, title, sub, right }: { href: string; code: string; t
 /* ---------- Agenda de la semana ---------- */
 
 function WeekAgenda({ week }: { week: Dashboard["week"] }) {
+  const agendaRef = useRef<HTMLElement>(null);
+  useHoverPriority(agendaRef, ".home-day-segments > .sdk-segmented-item");
   const today = todayLima();
   const [sel, setSel] = useState(today);
   const max = Math.max(3, ...week.map((d) => d.jobs.length));
@@ -237,7 +248,7 @@ function WeekAgenda({ week }: { week: Dashboard["week"] }) {
   const isToday = day.day === today;
   const title = `${isToday ? "Hoy · " : day.day === addDays(today, 1) ? "Mañana · " : ""}${dayLabel(day.day)}`;
   return (
-    <section className="enter flex min-w-0 flex-col rounded-xl border bg-surface" style={{ "--i": 4 } as React.CSSProperties}>
+    <section ref={agendaRef} className="home-week-agenda enter flex min-w-0 flex-col rounded-xl border bg-surface" style={{ "--i": 4 } as React.CSSProperties}>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
         <h2 className="flex items-center gap-3 text-[17px] font-semibold tracking-[-0.01em] whitespace-nowrap">
           <CalendarDays className="size-6 text-muted" strokeWidth={1.6} />
@@ -247,40 +258,26 @@ function WeekAgenda({ week }: { week: Dashboard["week"] }) {
           Ver mes →
         </Link>
       </header>
-      <div className="grid gap-4 p-4 md:grid-cols-[minmax(0,272px)_minmax(0,1fr)] md:gap-0">
-        <div role="tablist" aria-label="Días de la semana" className="flex flex-col gap-1.5 md:border-r md:border-border md:pr-5">
-          {week.map((d) => {
-            const on = d.day === day.day;
-            const n = d.jobs.length;
-            return (
-              <button
-                key={d.day}
-                role="tab"
-                aria-selected={on}
-                onClick={() => setSel(d.day)}
-                className={cn(
-                  "press grid h-10 grid-cols-[minmax(0,1fr)_72px_18px] items-center gap-3 rounded-lg border px-3.5 text-left transition-colors",
-                  on ? (tone(d) === "bg-danger" ? "border-danger bg-danger/5" : "border-muted bg-line/50") : "bg-bg/40 hover-fine:hover:border-border-strong",
-                )}
-              >
-                <span className="flex items-center gap-2 text-[15px] font-medium whitespace-nowrap">
-                  {dayLabel(d.day)}
-                  {d.day === today && <span className="rounded-md bg-line px-1.5 py-0.5 text-[11px] font-normal text-fg-2">Hoy</span>}
-                </span>
-                <span className="h-1.5 overflow-hidden rounded-full bg-line">
-                  <span className={cn("grow-x block h-full rounded-full", tone(d))} style={{ width: `${Math.round((n / max) * 100)}%` }} />
-                </span>
-                <span className={cn("text-right text-[14px] tabular-nums", n ? "text-fg-2" : "text-faint")}>{n}</span>
-              </button>
-            );
-          })}
-        </div>
-        <div key={day.day} className="enter flex min-w-0 flex-col md:pl-8">
+      <div className="agenda-layout grid min-h-0 flex-1 gap-4 p-4 md:grid-cols-[minmax(0,272px)_minmax(0,1fr)] md:gap-0">
+        <Segmented label="Días de la semana" value={day.day} onChange={setSel} orientation="vertical" className="home-day-segments w-full" options={week.map((item) => ({
+          value: item.day,
+          label: <>
+            <span className="flex items-center gap-2 text-[15px] font-medium whitespace-nowrap">
+              {dayLabel(item.day)}
+              {item.day === today && <span className="rounded-md bg-line px-1.5 py-0.5 text-[11px] font-normal text-fg-2">Hoy</span>}
+            </span>
+            <span className="h-1.5 overflow-hidden rounded-full bg-line">
+              <span className={cn("grow-x block h-full rounded-full", tone(item))} style={{ width: `${Math.round((item.jobs.length / max) * 100)}%` }} />
+            </span>
+            <span className={cn("text-right text-[14px] tabular-nums", item.jobs.length ? "text-fg-2" : "text-faint")}>{item.jobs.length}</span>
+          </>,
+        }))} />
+        <div key={day.day} className="enter flex min-h-0 min-w-0 flex-col md:pl-8">
           <h3 className="text-[26px] font-semibold tracking-[-0.02em]">{title}</h3>
           <p className="mt-1 text-[15px] text-muted">
             {day.jobs.length === 0 ? "Sin entregas: día libre." : `${day.jobs.length} ${day.jobs.length === 1 ? "entrega programada" : "entregas programadas"}`}
           </p>
-          <div className="scroll-thin mt-4 flex max-h-[260px] flex-col gap-2.5 overflow-y-auto pr-1">
+          <div className="agenda-entries scroll-thin mt-4 flex max-h-[260px] flex-col gap-2.5 overflow-y-auto pr-1">
             {day.jobs.map((j) => (
               <Link key={j.id} href={`/trabajos/${j.code}`} className="row grid grid-cols-[auto_4px_minmax(0,1fr)_auto] items-center gap-3.5 rounded-xl border bg-bg/40 py-2 pr-4 pl-2">
                 <span className="rounded-lg bg-line px-3 py-1.5 text-[15px] tabular-nums">{j.time}</span>
@@ -312,29 +309,15 @@ function QuotesPanel({ d, admin }: { d: Dashboard; admin: boolean }) {
   const show = admin ? tab : "cotizaciones";
   const max = Math.max(1, ...d.load.map((l) => l.open));
   const head = admin ? (
-    <div role="tablist" aria-label="Carga o cotizaciones" className="flex gap-0.5 rounded-lg border bg-bg p-[3px]">
-      {(
-        [
-          ["carga", "Carga"],
-          ["cotizaciones", "Cotizaciones"],
-        ] as const
-      ).map(([k, label]) => (
-        <button
-          key={k}
-          role="tab"
-          aria-selected={tab === k}
-          onClick={() => setTab(k)}
-          className={cn("press inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors", tab === k ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}
-        >
-          {label}
-          {k === "cotizaciones" && d.quotes.length > 0 && <span className="font-mono text-xs text-warning">{d.quotes.length}</span>}
-          {k === "cotizaciones" && !!d.alerts.quotes && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[11px] font-semibold text-on-primary">{d.alerts.quotes}</span>}
-        </button>
-      ))}
-    </div>
+    <Segmented className="home-quote-segments" label="Carga o cotizaciones" value={tab} onChange={setTab} options={[
+      { value: "carga", label: "Carga" },
+      { value: "cotizaciones", label: <>Cotizaciones
+        {d.quotes.length > 0 && <span title={d.alerts.quotes ? `${d.alerts.quotes} requieren atención` : undefined} className={cn("grid h-5 min-w-5 place-items-center rounded-full bg-line px-1 text-[11px] font-semibold", d.alerts.quotes ? "text-warning" : "text-fg-2")}>{d.quotes.length}</span>}
+      </> },
+    ]} />
   ) : null;
   return (
-    <section className="enter flex min-h-[220px] flex-1 flex-col overflow-hidden rounded-xl border bg-surface">
+    <section className="home-quotes-panel enter flex min-h-[220px] flex-1 flex-col overflow-hidden rounded-xl border bg-surface">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-3">
         {head ?? (
           <h2 className="flex items-center gap-3 text-[17px] font-semibold tracking-[-0.01em]">
@@ -399,10 +382,13 @@ function QuotesPanel({ d, admin }: { d: Dashboard; admin: boolean }) {
 type DoneTab = "finalizados" | "cobrar" | "pagos";
 
 function DonePanel({ d, admin }: { d: Dashboard; admin: boolean }) {
-  const [tab, setTab] = useState<DoneTab>("finalizados");
+  const [tab, setTab] = useState<DoneTab>("cobrar");
+  const [direction, setDirection] = useState(1);
+  const panelId = useId();
+  const reduceMotion = useReducedMotion();
   const tabs: { k: DoneTab; label: string; n?: number; alert?: number }[] = [
-    { k: "finalizados", label: "Finalizados", n: d.finishedWeek.length },
     { k: "cobrar", label: "Por cobrar", n: d.pending.rows.length, alert: d.alerts.pending },
+    { k: "finalizados", label: "Finalizados", n: d.finishedWeek.length },
     ...(admin && d.money ? [{ k: "pagos" as const, label: "Pagos hoy", n: d.money.todayCount }] : []),
   ];
   return (
@@ -411,23 +397,37 @@ function DonePanel({ d, admin }: { d: Dashboard; admin: boolean }) {
         <span className="hidden size-6 shrink-0 place-items-center 2xl:grid">
           {tab === "finalizados" ? <CircleCheck className="size-6 text-success" /> : tab === "cobrar" ? <Coins className="size-6 text-warning" /> : <Coins className="size-6 text-muted" />}
         </span>
-        <div role="tablist" aria-label="Qué ver" className="flex min-w-0 gap-0.5 overflow-x-auto rounded-lg border bg-bg p-[3px] [scrollbar-width:none]">
-          {tabs.map((t) => (
-            <button
-              key={t.k}
-              role="tab"
-              aria-selected={tab === t.k}
-              onClick={() => setTab(t.k)}
-              className={cn("press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13.5px] font-medium whitespace-nowrap transition-colors 2xl:px-3 2xl:text-sm", tab === t.k ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}
-            >
-              {t.label}
-              {t.n !== undefined && <span className={cn("font-mono text-xs", t.k === "cobrar" ? "text-warning" : "text-muted")}>{t.n}</span>}
-              {!!t.alert && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[11px] font-semibold text-on-primary">{t.alert}</span>}
-            </button>
-          ))}
-        </div>
+        <Segmented<DoneTab> label="Qué ver" value={tab} onChange={(next) => {
+          if (tab === next) return;
+          setDirection(tabs.findIndex((item) => item.k === next) > tabs.findIndex((item) => item.k === tab) ? 1 : -1);
+          setTab(next);
+        }} options={tabs.map((item) => ({
+          value: item.k,
+          id: `${panelId}-${item.k}`,
+          controls: `${panelId}-content`,
+          label: <>{item.label}
+            {item.n !== undefined && <span className={cn("font-mono text-xs", item.k === "cobrar" ? "text-warning" : "text-muted")}>{item.n}</span>}
+            {!!item.alert && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[11px] font-semibold text-on-primary">{item.alert}</span>}
+          </>,
+        }))} />
       </header>
-      <div key={tab} className="scroll-thin min-h-0 flex-1 overflow-y-auto" style={{ animation: "fade 160ms ease-out" }}>
+      <AnimatePresence mode="wait" initial={false} custom={direction}>
+      <motion.div
+        key={tab}
+        id={`${panelId}-content`}
+        role="region"
+        aria-labelledby={`${panelId}-${tab}`}
+        custom={direction}
+        variants={{
+          enter: (side: number) => ({ opacity: reduceMotion ? 1 : 0, x: reduceMotion ? 0 : side * 8 }),
+          visible: { opacity: 1, x: 0, transition: { duration: reduceMotion ? 0 : 0.36, ease: [0.4, 0, 0.2, 1] } },
+          leave: (side: number) => ({ opacity: reduceMotion ? 1 : 0, x: reduceMotion ? 0 : side * -5, transition: { duration: reduceMotion ? 0 : 0.2, ease: [0.4, 0, 0.2, 1] } }),
+        }}
+        initial="enter"
+        animate="visible"
+        exit="leave"
+        className="scroll-thin min-h-0 flex-1 overflow-y-auto"
+      >
         {tab === "finalizados" &&
           (d.finishedWeek.length === 0 ? (
             <Empty>Aún no se finalizó nada esta semana.</Empty>
@@ -500,7 +500,8 @@ function DonePanel({ d, admin }: { d: Dashboard; admin: boolean }) {
             </Link>
           </>
         )}
-      </div>
+      </motion.div>
+      </AnimatePresence>
     </section>
   );
 }

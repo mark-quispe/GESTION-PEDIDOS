@@ -1,16 +1,22 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { Check, Lock, Mail } from "lucide-react";
+import { useRef, useState, useTransition } from "react";
+import { Check, Lock, Mail, X } from "lucide-react";
 import { toast } from "sonner";
-import { grantAccess, revokeAccess, setRoles } from "@/actions/users";
+import { grantAccess, setRoles } from "@/actions/users";
 import type { Role } from "@/db/schema";
 import { initials } from "@/lib/domain";
 import { dayKey, timeAgo, todayLima } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { Switch } from "@/components/ui/switch";
-import { HoldButton } from "@/components/ui/hold-button";
+import { UserRoleSwitch as Switch } from "./user-role-switch";
+import * as D from "@radix-ui/react-dialog";
+import { JobDialogSurface } from "@/components/jobs/job-dialog-surface";
+import { RevokeAccessButton } from "./revoke-access-button";
+
+import { useEntryStagger } from "@/lib/use-entry-stagger";
+import "../jobs/payment-skin.css";
+import "./users-board.css";
 
 export type UserRow = { id: string; name: string; email: string; roles: Role[]; active: boolean; lastLoginAt: string | null; createdAt: string };
 
@@ -20,16 +26,20 @@ const ROLE_COLS: { role: Role; label: string }[] = [
   { role: "admin", label: "Admin" },
 ];
 
-const COLS = "grid-cols-[minmax(0,1fr)_270px_130px_130px]";
+const COLS = "users-columns";
 
 /** Usuarios (RF-04), igual al Design final «Usuarios · roles con interruptores». */
 export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
   const router = useRouter();
+  const [selfAdminChange, setSelfAdminChange] = useState<UserRow | null>(null);
+  const [roleNotice, setRoleNotice] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useEntryStagger(root, ".payment-block, .users-row", ".payment-block");
   const [pending, start] = useTransition();
   const [email, setEmail] = useState("");
   const [newRoles, setNewRoles] = useState<Role[]>(["empleado"]);
-  const active = rows.filter((r) => r.active);
-  const admins = active.filter((r) => r.roles.includes("admin"));
+  const active = rows;
+  const admins = rows.filter((r) => r.active && r.roles.includes("admin"));
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, ok: string) =>
     start(async () => {
@@ -48,22 +58,26 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
     });
 
   const toggleUser = (u: UserRow, role: Role) => {
+    if (u.id === meId && u.roles.includes("admin")) {
+      setSelfAdminChange(u);
+      return;
+    }
     let next: Role[];
-    if (role === "admin") next = u.roles.includes("admin") ? ["empleado"] : ["admin"];
+    if (role === "admin") next = u.active && u.roles.includes("admin") ? [] : ["admin"];
     else {
-      const base = u.roles.filter((r) => r !== "admin");
+      const base = u.active ? u.roles.filter((r) => r !== "admin") : [];
       next = base.includes(role) ? base.filter((r) => r !== role) : [...base, role];
-      if (!next.length) return toast.error("Debe tener al menos un rol.");
+      
     }
     run(() => setRoles(u.id, next), "Roles actualizados.");
   };
 
   return (
-    <div className="grid items-start gap-[18px] xl:grid-cols-[minmax(0,1fr)_330px] [&_*]:leading-[normal]">
-      <div className="flex min-w-0 flex-col gap-3.5">
-        <section className="enter flex flex-col gap-3 rounded-lg border bg-surface px-[18px] py-4">
+    <div ref={root} className="users-board payment-skin grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_330px] [&_*]:leading-[normal]">
+      <div className="flex min-w-0 flex-col gap-4">
+        <section className="payment-block flex flex-col gap-4 rounded-xl border bg-surface p-5">
           <div>
-            <h3 className="text-sm font-medium">Dar acceso</h3>
+            <h3 className="text-lg font-semibold">Dar acceso</h3>
             <p className="mt-1 text-[13px] text-muted">La persona entra con ese Gmail. Solo los correos de esta lista pueden entrar.</p>
           </div>
           <form
@@ -72,13 +86,13 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
               run(() => grantAccess({ email, roles: newRoles }), `${email} ya puede entrar.`);
               setEmail("");
             }}
-            className="grid items-center gap-2.5 md:grid-cols-[minmax(0,1fr)_auto_auto]"
+            className="grid items-center gap-2.5 users-access-form"
           >
             <label className="flex h-10 items-center gap-2.5 rounded-md border bg-bg px-3 text-sm focus-within:border-muted">
               <Mail className="size-4 text-faint" />
               <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required placeholder="correo@gmail.com" aria-label="Correo" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint" />
             </label>
-            <span className="inline-flex gap-[18px] px-1.5">
+            <span className="inline-flex flex-wrap gap-x-4 gap-y-2">
               {ROLE_COLS.map((c) => {
                 const on = newRoles.includes(c.role) || (c.role !== "admin" && newRoles.includes("admin"));
                 return (
@@ -89,16 +103,16 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
                 );
               })}
             </span>
-            <button type="submit" disabled={pending} className="press h-10 rounded-md bg-primary px-4 text-sm font-medium text-on-primary disabled:opacity-45">
+            <button type="submit" disabled={pending} className="fog-button press h-10 rounded-md border px-4 text-sm font-medium text-on-primary disabled:opacity-45">
               Dar acceso
             </button>
           </form>
         </section>
 
-        <section className="enter overflow-x-auto rounded-lg border bg-surface" style={{ "--i": 1 } as React.CSSProperties}>
-          <div className={cn("grid min-w-[760px] gap-4 px-[18px] py-2.5 font-mono text-[11px] text-muted", COLS)}>
-            <span>Con acceso · {active.length}</span>
-            <span className="grid grid-cols-3 text-center">
+        <section className="payment-block rounded-xl border bg-surface">
+          <div className={cn("users-head grid gap-4 px-[18px] py-3.5 text-[14px] font-semibold text-fg-2", COLS)}>
+            <span>Personas · {rows.length}</span>
+            <span className="grid grid-cols-[1fr_1.25fr_1fr] gap-2 text-center">
               {ROLE_COLS.map((c) => (
                 <span key={c.role}>{c.label}</span>
               ))}
@@ -107,29 +121,31 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
             <span />
           </div>
           {active.map((u) => {
-            const isAdmin = u.roles.includes("admin");
+            const isAdmin = u.active && u.roles.includes("admin");
             const lastAdmin = isAdmin && admins.length === 1;
             return (
-              <div key={u.id} className={cn("row grid min-w-[760px] items-center gap-4 border-t border-line px-[18px] py-3", COLS)}>
+              <div key={u.id} className={cn("users-row grid items-center gap-4 border-t border-line px-[18px] py-3", COLS)}>
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="grid size-[34px] shrink-0 place-items-center rounded-full border bg-line text-[11px] font-semibold">{initials(u.name)}</span>
                   <div className="min-w-0">
-                    <p className="text-sm font-medium">
+                    <p className="wrap-anywhere text-[15px] font-medium">
                       {u.name}
                       {u.id === meId && <span className="ml-1 text-xs font-normal text-muted">tú</span>}
                     </p>
-                    <p className="mt-0.5 truncate font-mono text-xs text-muted">{u.email}</p>
+                    <p className="mt-0.5 wrap-anywhere text-[13px] text-muted">{u.email}</p>
                   </div>
                 </div>
-                <span className="grid grid-cols-3 items-center">
+                <span className="grid grid-cols-[1fr_1.25fr_1fr] items-center gap-2">
                   {ROLE_COLS.map((c) => {
-                    const on = u.roles.includes(c.role) || (c.role !== "admin" && isAdmin);
+                    const on = u.active && (u.roles.includes(c.role) || (c.role !== "admin" && isAdmin));
                     return (
                       <span key={c.role} className="grid place-items-center">
+                        <span className="users-role-label text-xs text-muted">{c.label}</span>
                         <Switch
                           on={on}
                           implied={c.role !== "admin" && isAdmin}
                           disabled={pending || (c.role !== "admin" && isAdmin) || (c.role === "admin" && lastAdmin)}
+                          onBlocked={!pending ? () => setRoleNotice(c.role === "admin" ? "Asigna el rol Admin a otra persona antes de desactivar al único administrador." : "Admin incluye los permisos de Empleado y Producción. Para cambiarlos por separado, primero desactiva el rol Admin.") : undefined}
                           onChange={() => toggleUser(u, c.role)}
                           label={`${c.label} · ${u.name}`}
                         />
@@ -138,9 +154,9 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
                   })}
                 </span>
                 <span className="inline-flex items-center gap-2 text-[13px]">
-                  <span className={cn("size-[7px] shrink-0 rounded-full", u.lastLoginAt ? "bg-success" : "border-[1.5px] border-warning")} />
+                  <span className={cn("size-[7px] shrink-0 rounded-full", !u.active ? "bg-faint" : u.lastLoginAt ? "bg-success" : "border-[1.5px] border-warning")} />
                   <span className="flex flex-col">
-                    <span>{u.lastLoginAt ? "Activo" : "Aún no entra"}</span>
+                    <span>{!u.active ? "Sin acceso" : u.lastLoginAt ? "Activo" : "Aún no entra"}</span>
                     <span className="font-mono text-[11px] text-muted">
                       {u.lastLoginAt ? (u.id === meId ? "ahora" : timeAgo(u.lastLoginAt)) : `autorizad${u.name.trim().endsWith("a") ? "a" : "o"} ${dayKey(u.createdAt) === todayLima() ? "hoy" : timeAgo(u.createdAt)}`}
                     </span>
@@ -148,14 +164,12 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
                 </span>
                 <div className="text-right">
                   {lastAdmin ? (
-                    <span title="No se puede quitar al único administrador" className="inline-flex items-center gap-1.5 text-xs text-faint">
-                      <Lock className="size-3" /> Único admin
+                    <span tabIndex={0} aria-describedby={`admin-info-${u.id}`} className="users-admin-info inline-flex items-center gap-1.5 text-xs text-faint">
+                      <Lock className="size-3" /> Único admin<span id={`admin-info-${u.id}`} role="tooltip" className="users-admin-tooltip">Asigna otro administrador para poder quitar este acceso.</span>
                     </span>
                   ) : (
-                    u.id !== meId && (
-                      <HoldButton onConfirm={() => run(() => revokeAccess(u.id), `${u.name} ya no puede entrar.`)} className="h-8 px-3 text-[13px]">
-                        Quitar acceso
-                      </HoldButton>
+                    u.active && u.id !== meId && (
+                      <RevokeAccessButton userId={u.id} name={u.name} disabled={pending} />
                     )
                   )}
                 </div>
@@ -164,11 +178,50 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
           })}
         </section>
         <p className="text-xs !leading-[1.5] text-faint">
-          Para quitar el acceso, mantén presionado el botón rojo 2 segundos. No borra nada: lo que esa persona registró se queda con su nombre. Admin incluye todo, por eso al activarlo los otros dos quedan marcados en gris. Puede haber más de un admin; el último no se puede quitar.
+          Para quitar el acceso, mantén presionado el botón 1,6 segundos. No borra nada: lo que esa persona registró se queda con su nombre. Admin incluye todo, por eso al activarlo los otros dos quedan marcados en gris. Puede haber más de un admin; el último no se puede quitar.
         </p>
       </div>
 
       <RolesTable />
+      <D.Root open={!!selfAdminChange} onOpenChange={(open) => { if (!open) setSelfAdminChange(null); }}>
+        <D.Portal>
+          <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
+          <JobDialogSurface aria-describedby="self-admin-description" className="notice-shake modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 border p-6 focus:outline-none">
+            <div className="mb-5 flex items-center justify-between gap-4">
+              <span className="grid size-12 place-items-center rounded-xl border bg-surface text-fg-2"><Lock className="size-6" strokeWidth={1.8} /></span>
+              <D.Close aria-label="Cerrar" className="grid size-9 place-items-center rounded-lg text-muted hover:bg-hover"><X className="size-4" /></D.Close>
+            </div>
+            <D.Title className="text-[22px] font-semibold tracking-tight">¿Quieres quitarte el rol Admin?</D.Title>
+            <D.Description id="self-admin-description" className="mt-3 text-[15px] leading-relaxed text-fg-2">
+              Quedarás sin roles ni acceso a la aplicación. Para recuperar el rol Admin, otro administrador tendrá que asignártelo.
+            </D.Description>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <D.Close autoFocus className="rounded-lg border bg-surface px-4 py-2.5 text-sm font-medium">Conservar Admin</D.Close>
+              <button type="button" disabled={pending} className="rounded-lg border border-danger-line bg-danger-soft px-4 py-2.5 text-sm font-medium text-danger disabled:opacity-50" onClick={() => {
+                if (!selfAdminChange) return;
+                const userId = selfAdminChange.id;
+                setSelfAdminChange(null);
+                run(() => setRoles(userId, []), "Se desactivaron tus roles y tu acceso.");
+              }}>Sí, quitarme Admin</button>
+            </div>
+          </JobDialogSurface>
+        </D.Portal>
+      </D.Root>      <D.Root open={!!roleNotice} onOpenChange={(open) => { if (!open) setRoleNotice(null); }}>
+        <D.Portal>
+          <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
+          <JobDialogSurface aria-describedby="role-notice-description" className="notice-shake modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 border p-6 focus:outline-none">
+            <div className="mb-5 flex items-center justify-between gap-4">
+              <span className="grid size-12 place-items-center rounded-xl border bg-surface text-fg-2"><Lock className="size-6" strokeWidth={1.8} /></span>
+              <D.Close aria-label="Cerrar" className="grid size-9 place-items-center rounded-lg text-muted hover:bg-hover"><X className="size-4" /></D.Close>
+            </div>
+            <D.Title className="text-[22px] font-semibold tracking-tight">Este rol está protegido</D.Title>
+            <D.Description id="role-notice-description" className="mt-3 text-[15px] leading-relaxed text-fg-2">{roleNotice}</D.Description>
+            <div className="mt-6 flex justify-end">
+              <D.Close className="fog-button rounded-lg border px-5 py-2.5 text-sm font-medium">Entendido</D.Close>
+            </div>
+          </JobDialogSurface>
+        </D.Portal>
+      </D.Root>
     </div>
   );
 }
@@ -187,8 +240,8 @@ function RolesTable() {
     ["Usuarios, historial, datos y Drive", true, false, false],
   ];
   return (
-    <section className="enter rounded-lg border bg-surface px-[18px] py-4" style={{ "--i": 2 } as React.CSSProperties}>
-      <h3 className="mb-1 text-sm font-medium">Qué puede cada rol</h3>
+    <section className="payment-block rounded-xl border bg-surface px-5 py-4">
+      <h3 className="mb-1 text-base font-semibold">Qué puede cada rol</h3>
       <p className="mb-2.5 text-xs !leading-[1.45] text-muted">Con dos roles se suman los permisos.</p>
       <div className="grid grid-cols-[minmax(0,1fr)_40px_40px_40px] items-center gap-x-1.5 text-[13px]">
         <span />
@@ -212,7 +265,7 @@ function Row({ label, cells }: { label: string; cells: boolean[] }) {
       <span className="border-t border-line py-2 text-fg-2">{label}</span>
       {cells.map((c, i) => (
         <span key={i} className="grid place-items-center border-t border-line py-2">
-          {c ? <Check className="size-3.5 text-fg" strokeWidth={2.2} /> : <span className="text-[#4a4a4a]">—</span>}
+          {c ? <Check className="size-3.5 text-fg" strokeWidth={2.2} /> : <span className="text-faint">—</span>}
         </span>
       ))}
     </>

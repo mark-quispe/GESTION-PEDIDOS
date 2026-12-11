@@ -1,24 +1,28 @@
 "use client";
+import { CategoryGlyph } from "./category-glyph";
+import { Segmented } from "@/components/ui/segmented";
+import { JobProgressTrack } from "./job-progress-track";
+import { motion, useReducedMotion } from "motion/react";
+import { JobDialogSurface } from "./job-dialog-surface";
 
+import "./payment-skin.css";
+import "./job-file-skin.css";
+import { useEntryStagger } from "@/lib/use-entry-stagger";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useOptimistic, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
 import {
   ArrowRight,
   BookOpen,
   Info,
   RefreshCw,
-  Box,
   Mail,
   MessageCircle,
-  Compass,
-  Ruler,
   CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
   ClipboardList,
-  Coins,
   GraduationCap,
   History,
   Layers,
@@ -58,14 +62,14 @@ import { flashField } from "@/lib/flash-field";
 import { takeJob, addNote, setNotePinned, editNote, deleteNote, confirmQuote, correctionDone, finalizeJob, markFinished, markSent, unmarkSent, reopenJob, setJobField, toggleItem } from "@/actions/jobs";
 import type { UrgencyConfig } from "@/db/schema";
 import type { JobRow, PriceChange } from "@/lib/queries/jobs";
-import { formatDeadline, formatPhone, initials, isLate, METHOD_LABEL, paidNet, PAY_STATE_LABEL, payState, round2, STATUS_LABEL, STATUS_STEPS } from "@/lib/domain";
+import { formatDeadline, formatPhone, initials, isLate, METHOD_LABEL, paidNet, payState, round2, STATUS_LABEL, STATUS_STEPS } from "@/lib/domain";
 import { dayKey, dayMonth, dayMonthNum, dueLabel, timeAgo, timeLima, todayLima, weekdayShort } from "@/lib/dates";
 import { cn, formatMoney } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/badge";
 import { Avatar, TakeButton } from "@/components/jobs/bits";
 import { filterRows } from "@/components/jobs/job-list";
-import { JobsPanel } from "@/components/jobs/jobs-panel";
+
 import { useJobDialogs } from "@/components/jobs/job-dialogs";
 import { ClientSummaryDialog, type SummaryData } from "@/components/jobs/client-summary";
 import { CancelDialog, CorrectionDialog, EditDialog, ReleaseDialog, VoidPaymentDialog } from "@/components/jobs/job-file-dialogs";
@@ -102,8 +106,39 @@ export function JobFile({
   studio: Studio;
 }) {
   const router = useRouter();
+  const fileRef = useRef<HTMLDivElement>(null);
+  useEntryStagger(fileRef, ".file-panel, .file-item");
+  useEffect(() => {
+    const root = fileRef.current;
+    if (!root) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let active: Element | null = null;
+    let candidate: Element | null = null;
+    const schedule = (target: EventTarget | null) => {
+      const next = target instanceof Element ? target.closest(".file-item, .file-panel, button, a") : null;
+      const contained = next && root.contains(next) ? next : null;
+      if (contained === candidate) return;
+      candidate = contained;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        active?.removeAttribute("data-hover-priority");
+        contained?.setAttribute("data-hover-priority", "");
+        active = contained;
+      }, 60);
+    };
+    const over = (event: PointerEvent) => { if (event.pointerType === "mouse") schedule(event.target); };
+    const out = (event: PointerEvent) => { if (event.pointerType === "mouse") schedule(event.relatedTarget); };
+    root.addEventListener("pointerover", over);
+    root.addEventListener("pointerout", out);
+    return () => {
+      clearTimeout(timer);
+      active?.removeAttribute("data-hover-priority");
+      root.removeEventListener("pointerover", over);
+      root.removeEventListener("pointerout", out);
+    };
+  }, []);
   const [tab, setTab] = useState<Tab>("resumen");
-  const [listOpen, setListOpen] = useState(false);
+
   const [dialog, setDialog] = useState<null | "release" | "correction" | "edit" | "items" | "cancel">(null);
   // Admin marcando un trabajo que no tomó (Mark, 28/11): primero avisa que cuenta para Administración, no como progreso propio.
   const [warn, setWarn] = useState<null | (() => void)>(null);
@@ -127,17 +162,15 @@ export function JobFile({
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest("input, textarea, select, [contenteditable]") || document.querySelector("[role=dialog]")) {
-        if (e.key === "Escape" && listOpen) setListOpen(false);
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "Escape" && listOpen) setListOpen(false);
-      else if (e.key === "j" && nav.next) router.push(`/trabajos/${nav.next.code}`);
+      if (e.key === "j" && nav.next) router.push(`/trabajos/${nav.next.code}`);
       else if (e.key === "k" && nav.prev) router.push(`/trabajos/${nav.prev.code}`);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [nav, router, listOpen]);
+  }, [nav, router]);
 
   const money = useMemo(() => {
     const extras = round2(job.extras.reduce((a, e) => a + e.amount, 0));
@@ -172,7 +205,7 @@ export function JobFile({
   });
 
   return (
-    <div className="relative flex min-h-dvh flex-1 flex-col" data-job-id={job.id}>
+    <div ref={fileRef} className="payment-skin job-file-skin relative flex min-h-dvh min-w-0 flex-1 flex-col" data-job-id={job.id}>
       <article aria-label="Ficha del trabajo" className="flex min-w-0 flex-1 flex-col gap-5 px-4 pt-3 pb-28 md:px-9 md:pt-7 md:pb-10">
         {/* Barra de arriba: migas, ‹ 2 de 17 › y la lista (rediseño de Mark, 27/11) */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -193,16 +226,7 @@ export function JobFile({
                 <ChevronRight className="size-[18px]" />
               </NavBtn>
             </div>
-            <button
-              type="button"
-              onClick={() => setListOpen(true)}
-              aria-expanded={listOpen}
-              title={nav.next ? `Siguiente: ${nav.next.code} · ${nav.next.title}` : undefined}
-              className="press inline-flex h-11 items-center gap-3 rounded-lg border bg-surface px-4 text-[15px] font-medium hover-fine:hover:border-border-strong"
-            >
-              Trabajos <span className="hidden text-[13px] font-normal text-muted sm:inline">En curso · {nav.openCount}</span>
-              <ChevronDown className="size-4 text-muted" />
-            </button>
+
           </div>
         </div>
 
@@ -213,32 +237,15 @@ export function JobFile({
 
         <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_470px]">
           <div className="flex min-w-0 flex-col gap-5">
-            <div role="tablist" aria-label="Partes de la ficha" className="flex gap-7 overflow-x-auto border-b [scrollbar-width:none]">
-              {(
-                [
-                  ["resumen", "Resumen", null, ClipboardList],
-                  ["archivos", "Archivos", job.files.length || null, Paperclip],
-                  ["notas", "Notas", unreadNotes || null, NotebookPen],
-                  ["historial", "Historial", null, History],
-                ] as const
-              )
-                .filter(([k]) => k !== "historial" || me.isAdmin)
-                .map(([k, label, n, Icon]) => (
-                  <button
-                    key={k}
-                    role="tab"
-                    type="button"
-                    aria-selected={tab === k}
-                    onClick={() => setTab(k)}
-                    className={cn("relative flex h-12 shrink-0 items-center gap-2.5 px-1 text-[16px] font-medium transition-colors duration-150", tab === k ? "text-fg" : "text-muted hover-fine:hover:text-fg")}
-                  >
-                    <Icon className="size-5" strokeWidth={1.7} />
-                    {label}
-                    {n !== null && <span className={cn("inline-grid h-5 min-w-5 place-items-center rounded-full px-1 font-mono text-[11px]", k === "notas" ? "bg-warning text-bg" : "bg-line text-muted")}>{n}</span>}
-                    {tab === k && <span className="tab-underline absolute inset-x-0 -bottom-px h-0.5 bg-fg" />}
-                  </button>
-                ))}
-            </div>
+            <Segmented className="file-tabs" label="Partes de la ficha" value={tab} onChange={setTab} options={([
+              ["resumen", "Resumen", null, ClipboardList],
+              ["historial", "Historial", null, History],
+            ] as const).filter(([key]) => key !== "historial" || me.isAdmin).map(([key, label, count, Icon]) => ({
+              value: key,
+              label: <><Icon className="size-5" strokeWidth={1.7} />{label}
+                {count !== null && <span className={cn("inline-grid h-5 min-w-5 place-items-center rounded-full px-1 font-mono text-[11px]", "bg-line text-muted")}>{count}</span>}
+              </>,
+            }))} />
 
             {/* Cotización sin el 50 %: lo de abajo se va apagando hacia abajo hasta que paguen el adelanto (Mark, 28/11). */}
             <div
@@ -253,52 +260,41 @@ export function JobFile({
                   <ItemsSection job={job} me={me} closed={closed} guard={guard} onSummary={() => setSummary(summaryData())} onEdit={() => setDialog("items")} />
                   {job.extras.length > 0 && <ExtrasSection job={job} />}
                   <RelatedSection job={job} />
-                  {job.notes[0] && (
-                    <section className="rounded-xl border bg-surface px-5 py-4">
-                      <div className="flex items-baseline justify-between">
-                        <p className="text-[13px] text-muted">
-                          Última nota · {job.notes[0].author?.name ?? "—"} · {timeAgo(job.notes[0].createdAt)}
-                        </p>
-                        <button type="button" onClick={() => setTab("notas")} className="text-[13px] text-info">
-                          Ver bitácora
-                        </button>
-                      </div>
-                      <p className="mt-1.5 text-[15px]">{job.notes[0].body}</p>
-                    </section>
-                  )}
+                  <details className="file-panel rounded-xl border bg-surface">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-base font-semibold">
+                      <span className="flex items-center gap-2"><Paperclip className="size-5" />ARCHIVOS <span className="text-sm font-normal text-muted">{job.files.length}</span></span><ChevronDown className="size-4 shrink-0" />
+                    </summary>
+                    <div className="min-w-0 border-t border-line p-4"><FilesTab job={job} me={me} driveReady={driveReady} linked={linked} /></div>
+                  </details>
+                  <details className="file-panel rounded-xl border bg-surface">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-base font-semibold">
+                      <span className="flex items-center gap-2"><NotebookPen className="size-5" />NOTAS <span className="text-sm font-normal text-muted">{job.notes.length}{unreadNotes ? ` · ${unreadNotes} sin leer` : ""}</span></span><ChevronDown className="size-4 shrink-0" />
+                    </summary>
+                    <div className="min-w-0 border-t border-line p-4"><NotesTab job={job} lastSeen={lastSeen} meId={me.id} isAdmin={me.isAdmin} /></div>
+                  </details>
                 </div>
               )}
-              {tab === "archivos" && <FilesTab job={job} me={me} driveReady={driveReady} linked={linked} />}
-              {tab === "notas" && <NotesTab job={job} lastSeen={lastSeen} meId={me.id} isAdmin={me.isAdmin} />}
+
+
               {tab === "historial" && me.isAdmin && <HistoryTab history={history} job={job} linked={linked} />}
             </div>
           </div>
 
           <aside className="flex min-w-0 flex-col gap-5">
             <ClientCard job={job} />
-            <PaymentsSection job={job} me={me} money={money} />
-            <MoneyCard job={job} money={money} change={priceChange ?? null} />
+            <PaymentsSection job={job} me={me} money={money} change={priceChange ?? null} />
+
           </aside>
         </div>
       </article>
-
-      {/* La lista sale de derecha a izquierda encima de la ficha (RF-12). */}
-      {listOpen && (
-        <div className="fixed inset-0 z-40" onClick={() => setListOpen(false)}>
-          <div className="overlay absolute inset-0 bg-scrim backdrop-blur-[2px]" data-state="open" />
-          <section aria-label="Lista de trabajos" onClick={(e) => e.stopPropagation()} className="sheet absolute inset-y-0 right-0 flex w-full max-w-[580px] flex-col border-l bg-side pt-5" data-state="open">
-            <JobsPanel rows={rows} activeCode={job.code} canTake={me.canTake} meId={me.id} isAdmin={me.isAdmin} onClose={() => setListOpen(false)} />
-          </section>
-        </div>
-      )}
 
       <D.Root open={!!warn} onOpenChange={(v) => !v && setWarn(null)}>
         {warn && (
           <D.Portal>
             <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-            <D.Content
+            <JobDialogSurface
               aria-describedby={undefined}
-              className="modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[560px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border bg-side p-6 shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+              className="notice-shake modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[560px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border bg-side p-6 shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
             >
               <div className="flex items-start gap-4">
                 <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-warning/15 text-warning">
@@ -350,7 +346,7 @@ export function JobFile({
                   Seguir como admin
                 </button>
               </div>
-            </D.Content>
+            </JobDialogSurface>
           </D.Portal>
         )}
       </D.Root>
@@ -408,6 +404,7 @@ function Header({ job, me, money, setDialog, guard }: { job: JobJSON; me: Me; mo
   // El admin puede sacar a quien lo tomó o al externo (pedido de Mark, 27/11).
   const removable = me.isAdmin && !mine && !unassigned;
   // Al apretar Finalizar o Confirmar sin el pago necesario sale una ventana que lo explica (Mark, 28/11).
+  const [sendReminder, setSendReminder] = useState(false);
   const [blocked, setBlocked] = useState<null | "finalizar" | "confirmar">(null);
   const { openPayment } = useJobDialogs();
 
@@ -482,7 +479,7 @@ function Header({ job, me, money, setDialog, guard }: { job: JobJSON; me: Me; mo
         </Button>
         <Button
           variant="primary"
-          onClick={(e) => sendAsLetter(e.currentTarget, () => run(() => markSent(job.id), "Marcado como enviado. El mensaje se lo mandas tú por WhatsApp."))}
+          onClick={() => setSendReminder(true)}
           disabled={pending}
           title="Solo marca que ya se lo enviaste. La app no le manda nada al cliente."
           className="send-pulse"
@@ -555,6 +552,7 @@ function Header({ job, me, money, setDialog, guard }: { job: JobJSON; me: Me; mo
             <UserMinus /> Sacar a {(job.externo?.name ?? job.responsible?.name ?? "").split(" ")[0]}
           </Button>
         )}
+        {unassigned && me.isAdmin && me.canTake && <TakeButton jobId={job.id} primary />}
         {unassigned && !me.isAdmin ? (
           <>
             <Button disabled title="Primero alguien tiene que tomarlo">
@@ -631,13 +629,31 @@ function Header({ job, me, money, setDialog, guard }: { job: JobJSON; me: Me; mo
       </div>
       <div className="flex flex-wrap items-center gap-2.5 [&_button]:h-11 [&_button]:px-4 [&_button]:text-[15px]">{actions}</div>
       {money.state === "de_mas" && <span className="sr-only">Pagado de más</span>}
+      <D.Root open={sendReminder} onOpenChange={setSendReminder}>
+        <D.Portal>
+          <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
+          <JobDialogSurface aria-describedby="send-reminder-description" className="modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 rounded-2xl border bg-side p-6 focus:outline-none">
+            <D.Title className="text-[22px] font-semibold tracking-tight">Envía el trabajo por WhatsApp</D.Title>
+            <D.Description id="send-reminder-description" className="mt-3 text-[15px] text-fg-2">
+              Por favor, envía los archivos o el enlace del trabajo a {job.client.name} por WhatsApp. Cuando lo hayas enviado, confirma aquí para dejarlo en revisión.
+            </D.Description>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <D.Close asChild><Button>Volver</Button></D.Close>
+              <Button variant="primary" disabled={pending} onClick={(event) => {
+                setSendReminder(false);
+                sendAsLetter(event.currentTarget, () => run(() => markSent(job.id), "Marcado como enviado al cliente."));
+              }}>Ya lo envié</Button>
+            </div>
+          </JobDialogSurface>
+        </D.Portal>
+      </D.Root>
       <D.Root open={!!blocked} onOpenChange={(v) => !v && setBlocked(null)}>
         {blocked && (
           <D.Portal>
             <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-            <D.Content
+            <JobDialogSurface
               aria-describedby={undefined}
-              className="modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[520px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border bg-side p-6 shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+              className="notice-shake modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[520px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border bg-side p-6 shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
             >
               <div className="flex items-start gap-4">
                 <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-warning/15 text-warning">
@@ -682,7 +698,7 @@ function Header({ job, me, money, setDialog, guard }: { job: JobJSON; me: Me; mo
                   <Plus className="size-5" /> Registrar pago
                 </button>
               </div>
-            </D.Content>
+            </JobDialogSurface>
           </D.Portal>
         )}
       </D.Root>
@@ -718,16 +734,6 @@ function unitLabel(unit: string | null | undefined, n: number) {
   if (/[aeiouáéó]$/.test(u)) return u + "s";
   if (/z$/.test(u)) return u.replace(/z$/, "ces");
   return u + "es";
-}
-
-/** Ícono del tipo de trabajo según la categoría del ítem principal. */
-function CategoryGlyph({ code }: { code?: string }) {
-  const c = code ?? "";
-  if (["PL", "PC", "DE"].includes(c)) return <Compass className="size-7" strokeWidth={1.6} />;
-  if (["LA", "LG", "PA"].includes(c)) return <Presentation className="size-7" strokeWidth={1.6} />;
-  if (["MD", "BIM", "MQ"].includes(c)) return <Box className="size-7" strokeWidth={1.6} />;
-  if (["DOC", "GEN"].includes(c)) return <FileText className="size-7" strokeWidth={1.6} />;
-  return <Ruler className="size-7" strokeWidth={1.6} />;
 }
 
 /* ---------- Franjas por estado ---------- */
@@ -853,8 +859,14 @@ function StateBanner({ job, money, me }: { job: JobJSON; money: Money; me: Me })
 /* ---------- Pasos del estado: nodos con check (RF-61) ---------- */
 
 function StatusSteps({ job, history }: { job: JobJSON; history: HistoryEntry[] }) {
+  const reduced = useReducedMotion();
   const s = job.status === "cancelado" ? (job.cancelledFromStatus ?? "confirmado") : job.status;
   const cur = s === "correcciones" ? STATUS_STEPS.indexOf("en_proceso") : STATUS_STEPS.indexOf(s);
+  const [move, setMove] = useState({ from: cur, to: cur });
+  if (move.to !== cur) setMove({ from: move.to, to: cur });
+  const lineDelay = (index: number) => reduced ? 0 : cur > move.from
+    ? Math.max(0, index - move.from) * .12
+    : Math.max(0, move.from - 1 - index) * .12;
   const findHist = (needle: string) => history.find((h) => h.summary?.includes(needle))?.createdAt;
   const dates: Record<string, string | null | undefined> = {
     cotizacion: job.createdAt,
@@ -882,12 +894,12 @@ function StatusSteps({ job, history }: { job: JobJSON; history: HistoryEntry[] }
           {nextStep && job.status !== "cancelado" && job.status !== "finalizado" && <span className="font-mono text-[11px]">Sigue: {STATUS_LABEL[nextStep].replace(" por el cliente", "")}</span>}
         </p>
       </div>
-      <ol aria-label="Estado del trabajo" className={cn("hidden md:flex", job.status === "cancelado" || job.status === "finalizado" ? "opacity-70" : "")}>
+      <JobProgressTrack current={Math.max(0, cur)} count={STATUS_STEPS.length} muted={job.status === "cancelado"}>
         {STATUS_STEPS.map((step, i) => {
           const done = i < cur || (job.status === "finalizado" && i === cur);
           const current = i === cur && job.status !== "finalizado";
           const last = i === STATUS_STEPS.length - 1;
-          const first = i === 0;
+
           const label = step === "en_proceso" && job.status === "correcciones" ? `Correcciones ${Math.min(job.correctionRounds, 2)} de 2` : STATUS_LABEL[step].replace(" por el cliente", "");
           const fin = job.status === "finalizado" && step === "finalizado";
           const date = current ? `desde ${dayMonth(job.statusChangedAt)}` : done && dates[step] ? dayMonth(dates[step]!) : step === "en_revision" ? "por el cliente" : "";
@@ -910,28 +922,21 @@ function StatusSteps({ job, history }: { job: JobJSON; history: HistoryEntry[] }
               date
             );
           return (
-            <li key={step} className="relative flex flex-1 flex-col items-center gap-2 text-center">
-              {!first && <span className={cn("absolute top-[13px] right-1/2 left-0 h-0.5", i <= cur ? (fin || job.status === "finalizado" ? "bg-success" : i === cur ? "bg-info" : "bg-fg") : "bg-border")} />}
-              {!last && <span className={cn("absolute top-[13px] right-0 left-1/2 h-0.5", i < cur ? (job.status === "finalizado" ? "bg-success" : i + 1 === cur ? "bg-info" : "bg-fg") : "bg-border")} />}
-              <span className="relative z-[1] grid size-7 place-items-center rounded-full bg-bg">
-                {done ? (
-                  <span className={cn("step-pop grid size-7 place-items-center rounded-full", fin ? "bg-success" : "bg-fg")} style={{ "--i": i } as React.CSSProperties}>
-                    <Check className="size-4 text-bg" strokeWidth={3} />
-                  </span>
-                ) : current ? (
-                  <span className="grid size-7 place-items-center rounded-full border-[3px] border-info">
-                    <span className="size-2.5 rounded-full bg-info" />
-                  </span>
-                ) : (
-                  <span className="size-7 rounded-full border-2 border-border-strong" />
-                )}
-              </span>
-              <span className={cn("text-[16px] leading-tight", current ? "font-medium text-fg" : done ? (fin ? "text-success" : "text-fg") : "text-muted")}>{label}</span>
+            <li key={step} aria-current={current && job.status !== "cancelado" ? "step" : undefined} className="relative flex flex-1 flex-col items-center gap-2 text-center">
+              {!last && <span aria-hidden="true" className="absolute top-[17px] right-[calc(-50%+26px)] left-[calc(50%+26px)] h-0.5 overflow-hidden rounded-full bg-border">
+                <motion.span className="absolute inset-0 origin-left rounded-full bg-fg" initial={false} animate={{ scaleX: i < cur ? 1 : 0 }} transition={{ duration: reduced ? 0 : .24, delay: lineDelay(i), ease: [.77, 0, .175, 1] }} />
+              </span>}
+              <motion.span initial={false} animate={{ backgroundColor: done ? "var(--fg)" : "var(--surface)", color: done ? "var(--bg)" : current ? "var(--fg)" : "var(--muted)" }} transition={{ duration: reduced ? 0 : .2 }} className={cn("relative z-[1] grid size-9 place-items-center rounded-full border text-sm font-medium tabular-nums", current || done ? "border-fg" : "border-border")}>
+                <motion.span key={done ? "done" : "number"} initial={reduced ? false : { opacity: 0, scale: .25, filter: "blur(4px)" }} animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }} transition={{ type: "spring", duration: reduced ? 0 : .3, bounce: 0 }}>
+                  {done ? <Check className="size-4" strokeWidth={2} /> : i + 1}
+                </motion.span>
+              </motion.span>
+              <span className={cn("text-[16px] leading-tight", current ? (job.status === "cancelado" ? "font-medium text-muted" : "font-semibold text-info") : done ? (fin ? "text-success" : "text-fg") : "text-muted")}>{label}</span>
               <span className="-mt-1 h-4 text-[14px] whitespace-nowrap text-muted">{note}</span>
             </li>
           );
         })}
-      </ol>
+      </JobProgressTrack>
     </>
   );
 }
@@ -990,11 +995,11 @@ function DataGrid({ job, me, late, closed, factor }: { job: JobJSON; me: Me; lat
   const due = (near ? dueLabel(job.dueAt) + " · " + weekdayShort(job.dueAt).toLowerCase() : weekdayShort(job.dueAt)) + " " + dayMonthNum(job.dueAt);
   return (
     // Rediseño de Mark (28/11): título «Información del trabajo» y todo compacto, sin rayas divisorias.
-    <section className="rounded-xl border bg-surface px-5 py-3.5">
+    <section className="file-panel rounded-xl border bg-surface px-5 py-3.5">
       {/* Plegada al inicio (Mark, 28/11): cerrada muestra lo clave en una línea. */}
-      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="press flex w-full items-center gap-3 text-left">
-        <h3 className="text-[18px] font-semibold">Información del trabajo</h3>
-        {!open && (
+      <button type="button" aria-label="Ver detalles del trabajo" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="file-panel-toggle press flex w-full min-w-0 flex-wrap items-center gap-3 text-left">
+
+
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-fg-2">
             <span className={cn("inline-flex items-center gap-1.5", late ? "text-danger" : today ? "text-warning" : "")}>
               <CalendarDays className="size-4 text-muted" /> {due}
@@ -1008,7 +1013,7 @@ function DataGrid({ job, me, late, closed, factor }: { job: JobJSON; me: Me; lat
               {job.urgencyPct > 0 ? ` +${job.urgencyPct}%` : ""}
             </span>
           </span>
-        )}
+
         <ChevronDown className={cn("ml-auto size-5 shrink-0 text-muted transition-transform duration-200", open && "rotate-180")} />
       </button>
       {open && (
@@ -1064,7 +1069,7 @@ function DataGrid({ job, me, late, closed, factor }: { job: JobJSON; me: Me; lat
   );
 }
 
-function ItemsSection({ job, me, closed, onSummary, onEdit, guard }: { job: JobJSON; me: Me; closed: boolean; onSummary: () => void; onEdit: () => void; guard: (fn: () => void) => void }) {
+function ItemsSection({ job, me, closed, guard }: { job: JobJSON; me: Me; closed: boolean; onSummary: () => void; onEdit: () => void; guard: (fn: () => void) => void }) {
   const router = useRouter();
   const [, start] = useTransition();
   const [optimistic, setOptimistic] = useOptimistic(
@@ -1088,7 +1093,7 @@ function ItemsSection({ job, me, closed, onSummary, onEdit, guard }: { job: JobJ
     );
 
   return (
-    <section data-field="jobItems" className="overflow-hidden rounded-xl border bg-surface">
+    <section data-field="jobItems" className="file-panel overflow-hidden rounded-xl border bg-surface">
       {noPay && (
         <p className="flex items-center gap-3 border-b border-warning-line bg-warning/[0.08] px-5 py-2.5 text-[14px] text-warning">
           <Info className="size-4 shrink-0" /> Este trabajo se quedó sin pagos. Registra el adelanto para seguir marcando avance.
@@ -1108,15 +1113,7 @@ function ItemsSection({ job, me, closed, onSummary, onEdit, guard }: { job: JobJ
             </span>
             {doneCount} de {optimistic.length}
           </span>
-          <Button size="md" variant="ghost" className="border" onClick={onSummary} title="Resumen para el cliente">
-            <FileText /> <span className="hidden 2xl:inline">Resumen para el cliente</span>
-            <span className="2xl:hidden">Resumen</span>
-          </Button>
-          {(!closed || me.isAdmin) && (
-            <Button size="md" onClick={onEdit}>
-              <Pencil /> Editar ítems
-            </Button>
-          )}
+
         </div>
       </div>
       <div>
@@ -1127,7 +1124,7 @@ function ItemsSection({ job, me, closed, onSummary, onEdit, guard }: { job: JobJ
             <div
               key={it.id}
               className={cn(
-                "grid min-h-16 grid-cols-[22px_auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2.5 md:grid-cols-[22px_64px_minmax(0,1fr)_110px_92px_96px] md:gap-x-4 md:px-5 2xl:grid-cols-[22px_64px_minmax(0,1fr)_110px_110px_92px_96px]",
+                "file-item grid min-h-16 grid-cols-[22px_auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2.5 md:grid-cols-[22px_64px_minmax(0,1fr)_110px_92px_96px] md:gap-x-4 md:px-5 2xl:grid-cols-[22px_64px_minmax(0,1fr)_110px_110px_92px_96px]",
                 idx > 0 && "border-t border-line",
               )}
             >
@@ -1214,30 +1211,23 @@ function ExtrasSection({ job }: { job: JobJSON }) {
   );
 }
 
-function PaymentsSection({ job, me, money }: { job: JobJSON; me: Me; money: Money }) {
+function PaymentsSection({ job, me, money, change }: { job: JobJSON; me: Me; money: Money; change: PriceChange | null }) {
   const { openPayment, openRefund } = useJobDialogs();
   const [voiding, setVoiding] = useState<{ id: string; amount: number; label: string } | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const closed = job.status === "finalizado" || job.status === "cancelado";
   const cancelled = job.status === "cancelado";
-  const tone = {
-    sin_pagar: "border-danger-line bg-danger-soft text-danger",
-    adelanto: "border-warning-line bg-warning-soft text-warning",
-    pagado: "border-success-line bg-success-soft text-success",
-    de_mas: "border-warning-line bg-warning-soft text-warning",
-  }[money.state];
   return (
-    <section className="overflow-hidden rounded-xl border bg-surface">
+    <section className="file-panel payment-summary overflow-hidden rounded-xl border bg-surface">
       <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
         <h3 className="flex items-center gap-3.5 text-[19px] font-semibold">
           <WalletCards className="size-6 text-muted" strokeWidth={1.6} />
-          Pagos
+          PAGOS
         </h3>
-        <span className={cn("inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[14px]", tone)}>
-          {money.state === "pagado" && <Check className="size-4" strokeWidth={2.4} />}
-          {PAY_STATE_LABEL[money.state]}
-        </span>
+        <span className="text-xs text-muted">{job.payments.filter((payment) => !payment.voidedAt).length} {job.payments.filter((payment) => !payment.voidedAt).length === 1 ? "movimiento" : "movimientos"}</span>
       </div>
+      <MoneyCard job={job} money={money} change={change} />
+      <p className="border-t border-line px-5 pt-4 text-xs font-semibold text-muted">MOVIMIENTOS</p>
       <div className="px-5">
         {job.payments.length === 0 && <p className="py-5 text-center text-[14px] text-faint">{job.status === "cotizacion" ? "Sin pagos todavía: para confirmar debe pagar el 50 %." : "Aún no hay pagos."}</p>}
         {job.payments.map((p) => (
@@ -1254,7 +1244,7 @@ function PaymentsSection({ job, me, money }: { job: JobJSON; me: Me; money: Mone
       {(!cancelled || ((!closed || me.isAdmin) && money.paid > 0)) && (
         <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
           {(!closed || me.isAdmin) && money.paid > 0 && (
-            <Button size="sm" variant="danger" onClick={() => openRefund({ jobId: job.id })}>
+            <Button size="sm" variant="ghost" onClick={() => openRefund({ jobId: job.id })}>
               Devolución
             </Button>
           )}
@@ -1275,16 +1265,12 @@ function PaymentRow({ p, me, menuOpen, setMenu, onVoid }: { p: JobJSON["payments
   const refund = p.kind === "devolucion";
   return (
     <div className="border-b border-line py-3 last:border-b-0">
-      <div className={cn("group relative grid grid-cols-[10px_92px_minmax(0,1fr)_auto] items-center gap-3 text-[15px]", voided && "text-faint line-through")}>
-        <span className={cn("size-2 rounded-full", voided ? "bg-faint" : refund ? "bg-danger" : "bg-success")} />
-        <span className="font-mono text-[14px] text-muted">
-          {dayMonthNum(p.paidAt)}/{p.paidAt.slice(0, 4)}
-        </span>
-        <span className="min-w-0 truncate" title={"Registró " + (p.createdBy?.name ?? "—")}>
+      <div className={cn("payment-movement group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-[15px]", voided && "text-faint line-through")}>
+        <span className="min-w-0 break-words" title={"Registró " + (p.createdBy?.name ?? "—")}>
           {METHOD_LABEL[p.method]}
           {p.operationNumber && " · " + p.operationNumber}
           {p.label && p.label !== "Pago" && <span className={cn("ml-2 text-xs", refund ? "text-danger" : p.label.startsWith("extra") ? "text-warning" : "text-faint")}>{p.label.toLowerCase()}</span>}
-          <span className="block text-xs text-faint no-underline">{p.createdBy?.name ?? "—"}</span>
+          <span className="mt-1 block text-xs text-muted no-underline">{dayMonthNum(p.paidAt)} · {p.createdBy?.name ?? "—"}</span>
         </span>
         <span className="flex items-center gap-1">
           <span className={cn("font-semibold tabular-nums", refund && !voided && "text-danger")}>
@@ -1346,9 +1332,9 @@ function sendAsLetter(from: HTMLElement, done: () => void) {
     <div data-page style="position:absolute;left:14px;top:-22px;width:36px;height:44px;border-radius:4px;background:var(--fg);box-shadow:0 4px 14px rgba(0,0,0,.35);padding:7px 6px;display:flex;flex-direction:column;gap:4px">
       <i style="height:3px;border-radius:2px;background:var(--bg);opacity:.5"></i><i style="height:3px;width:70%;border-radius:2px;background:var(--bg);opacity:.35"></i><i style="height:3px;width:85%;border-radius:2px;background:var(--bg);opacity:.35"></i>
     </div>
-    <svg data-env viewBox="0 0 64 48" width="64" height="48" style="position:absolute;inset:0;filter:drop-shadow(0 10px 24px rgba(0,0,0,.5))">
-      <rect x="2" y="6" width="60" height="40" rx="6" fill="var(--warning)" stroke="rgba(0,0,0,.55)" stroke-width="2"/>
-      <path d="M4 10 L32 30 L60 10" fill="none" stroke="rgba(0,0,0,.6)" stroke-width="2.4" stroke-linejoin="round"/>
+    <svg data-env viewBox="0 0 64 48" width="64" height="48" style="position:absolute;inset:0;filter:drop-shadow(0 10px 24px rgba(0,0,0,.2))">
+      <rect x="2" y="6" width="60" height="40" rx="6" fill="var(--surface)" stroke="var(--muted)" stroke-width="2"/>
+      <path d="M4 10 L32 30 L60 10" fill="none" stroke="var(--fg-2)" stroke-width="2.4" stroke-linejoin="round"/>
     </svg></div>`;
   document.body.appendChild(wrap);
   const page = wrap.querySelector<HTMLElement>("[data-page]")!;
@@ -1384,7 +1370,7 @@ function sendAsLetter(from: HTMLElement, done: () => void) {
       }
       wrap.animate(frames, { duration: 560, easing: "cubic-bezier(0.45, 0, 0.25, 1)", fill: "forwards" }).finished.then(() => {
         wrap.remove();
-        target.animate([{ boxShadow: "0 0 0 0 color-mix(in srgb, var(--warning) 45%, transparent)" }, { boxShadow: "0 0 0 10px transparent" }], { duration: 650, easing: out });
+        target.animate([{ boxShadow: "0 0 0 0 color-mix(in srgb, var(--muted) 30%, transparent)" }, { boxShadow: "0 0 0 10px transparent" }], { duration: 650, easing: out });
         target.animate([{ transform: "scale(1)" }, { transform: "scale(1.012)" }, { transform: "scale(1)" }], { duration: 320, easing: out });
       });
     });
@@ -1400,7 +1386,7 @@ function tearLetter(from: HTMLElement, done: () => void) {
   const r = card.getBoundingClientRect();
   const x = r.left + r.width / 2 - 32;
   const y = r.bottom - 90;
-  const env = `<svg viewBox="0 0 64 48" width="64" height="48" style="display:block;filter:drop-shadow(0 10px 24px rgba(0,0,0,.5))"><rect x="2" y="6" width="60" height="40" rx="6" fill="var(--warning)" stroke="rgba(0,0,0,.55)" stroke-width="2"/><path d="M4 10 L32 30 L60 10" fill="none" stroke="rgba(0,0,0,.6)" stroke-width="2.4" stroke-linejoin="round"/></svg>`;
+  const env = `<svg viewBox="0 0 64 48" width="64" height="48" style="display:block;filter:drop-shadow(0 10px 24px rgba(0,0,0,.2))"><rect x="2" y="6" width="60" height="40" rx="6" fill="var(--surface)" stroke="var(--muted)" stroke-width="2"/><path d="M4 10 L32 30 L60 10" fill="none" stroke="var(--fg-2)" stroke-width="2.4" stroke-linejoin="round"/></svg>`;
   // Borde dentado del corte, igual en las dos mitades.
   const cut = "50% 0, 44% 18%, 55% 36%, 45% 54%, 56% 72%, 47% 88%, 52% 100%";
   const wrap = document.createElement("div");
@@ -1457,9 +1443,9 @@ function NoPayDialog({ job, total }: { job: JobJSON; total: number }) {
       {open && (
         <D.Portal>
           <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-          <D.Content
+          <JobDialogSurface
             aria-describedby={undefined}
-            className="modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[520px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border bg-side p-6 shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+            className="notice-shake modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[520px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border bg-side p-6 shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
           >
             <div className="flex items-start gap-4">
               <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-warning/15 text-warning">
@@ -1481,7 +1467,7 @@ function NoPayDialog({ job, total }: { job: JobJSON; total: number }) {
                 <Plus className="size-5" /> Registrar pago
               </button>
             </div>
-          </D.Content>
+          </JobDialogSurface>
         </D.Portal>
       )}
     </D.Root>
@@ -1507,7 +1493,7 @@ function UndoSent({ jobId }: { jobId: string }) {
 
 function ClientCard({ job }: { job: JobJSON }) {
   return (
-    <section data-client-card className="overflow-hidden rounded-xl border bg-surface">
+    <section data-client-card className="file-panel overflow-hidden rounded-xl border bg-surface">
       <h3 className="flex items-center gap-3.5 border-b border-line px-5 py-3.5 text-[19px] font-semibold">
         <Users className="size-6 text-muted" strokeWidth={1.6} />
         Cliente
@@ -1601,10 +1587,7 @@ function PriceBreakdown({ job, money }: { job: JobJSON; money: Money }) {
           {line("Extras (correcciones cobradas)", money.extras, "text-warning", "+ ")}
         </>
       )}
-      <div className="mt-1 flex items-baseline justify-between border-t border-line pt-2 text-[15px] font-semibold">
-        <span>Precio total</span>
-        <span className="tabular-nums">{formatMoney(money.total)}</span>
-      </div>
+
     </div>
   );
 }
@@ -1612,6 +1595,7 @@ function PriceBreakdown({ job, money }: { job: JobJSON; money: Money }) {
 /** Resumen económico (rediseño 27/11): si el precio cambió, cada fila muestra «antes → ahora». */
 function MoneyCard({ job, money, change }: { job: JobJSON; money: Money; change: PriceChange | null }) {
   const [open, setOpen] = useState(false);
+  const hasBreakdown = job.urgencyPct > 0 || job.complexityExtra > 0 || job.discount > 0 || money.extras > 0 || job.items.some((item) => item.pricingMode === "ciclo" && item.factor !== 1);
   const cancelled = job.status === "cancelado";
   const ch = change && (Math.abs(change.price - money.total) > 0.004 || Math.abs(change.paid - money.paid) > 0.004) ? change : null;
   const row = (k: ReactNode, now: number, before: number | null, cls?: string, info?: string) => (
@@ -1632,18 +1616,7 @@ function MoneyCard({ job, money, change }: { job: JobJSON; money: Money; change:
     </div>
   );
   return (
-    <section className="overflow-hidden rounded-xl border bg-surface">
-      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
-        <h3 className="flex items-center gap-3.5 text-[19px] font-semibold">
-          <Coins className="size-6 text-muted" strokeWidth={1.6} />
-          Resumen económico
-        </h3>
-        {ch && (
-          <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-warning-line bg-warning-soft px-2.5 text-[13px] text-warning">
-            <RefreshCw className="size-3.5" /> Cambio de precio
-          </span>
-        )}
-      </div>
+    <div className="payment-economics">
       <div className="px-5 py-1">
         {money.extras > 0 && (
           <div className="flex items-baseline justify-between border-b border-line py-3 text-[15px] text-muted">
@@ -1653,17 +1626,10 @@ function MoneyCard({ job, money, change }: { job: JobJSON; money: Money; change:
             </span>
           </div>
         )}
-        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="block w-full text-left [&>div]:border-b-0">
-          {row(
-            <>
-              Precio total <ChevronDown className={cn("size-4 text-muted transition-transform duration-200", open && "rotate-180")} />
-            </>,
-            money.total,
-            ch?.price ?? null,
-          )}
-        </button>
-        {open && <PriceBreakdown job={job} money={money} />}
-        <div className="border-b border-line" />
+        {hasBreakdown ? <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className="block w-full text-left [&>div]:border-b-0">
+          {row(<span className="flex items-center gap-2">Precio total <ChevronDown className={cn("size-4 text-muted transition-transform", open && "rotate-180")} /></span>, money.total, ch?.price ?? null)}
+        </button> : row("Precio total", money.total, ch?.price ?? null)}
+        {hasBreakdown && open && <PriceBreakdown job={job} money={money} />}        <div className="border-b border-line" />
         {/* Pagado y pendiente juntos en una barra de avance (Mark, 27/11). */}
         {(() => {
           const pct = money.total > 0 ? Math.min(100, Math.round((money.paid / money.total) * 100)) : money.paid > 0 ? 100 : 0;
@@ -1733,7 +1699,7 @@ function MoneyCard({ job, money, change }: { job: JobJSON; money: Money; change:
           </span>
         )}
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -1768,17 +1734,15 @@ function FilesTab({ job, me, driveReady, linked }: { job: JobJSON; me: Me; drive
   return (
     <div className="enter flex flex-col gap-4">
       {!driveReady ? (
-        <div className="flex items-start gap-3 rounded-lg border border-warning-line bg-warning-soft px-4 py-3 text-[13px]">
-          <FolderOpen className="mt-0.5 size-4 text-warning" />
+        <div className="flex flex-wrap items-center gap-3 text-[13px]">
+          <FolderOpen className="size-4 text-muted" />
           <p className="min-w-0 flex-1">
-            <b className="font-medium">Drive todavía no está conectado.</b>
-            <span className="block text-muted">
-              Cuando {me.isAdmin ? "lo conectes" : "el admin lo conecte"} en Configuración, este trabajo tendrá su carpeta {job.code} con Recibido, Avances y Entrega final.
-            </span>
+            <b className="font-medium">Drive sin conectar.</b>
+
           </p>
           {me.isAdmin && (
             <Button size="sm" asChild>
-              <Link href="/configuracion">Conectar Drive</Link>
+              <Link href="/datos?tab=drive">Conectar Drive</Link>
             </Button>
           )}
         </div>
@@ -1799,16 +1763,16 @@ function FilesTab({ job, me, driveReady, linked }: { job: JobJSON; me: Me; drive
           )}
         </div>
       )}
-      {folders.map((f) => {
+      {folders.filter((folder) => driveReady || job.files.some((file) => file.folder === folder.key)).map((f) => {
         const files = job.files.filter((x) => x.folder === f.key);
         return (
           <section key={f.key} className={cn(!driveReady && "opacity-60")}>
             <div className="mb-2 flex items-center justify-between">
               <h3 className="flex items-baseline gap-2 text-sm font-medium">
-                <span className="font-mono text-[11px] font-normal text-faint">{f.n}</span>
+                
                 {f.name}
                 <span className="font-mono text-[11px] font-normal text-muted">{files.length}</span>
-                {f.hint && <span className="text-xs font-normal text-faint">{f.hint}</span>}
+                
               </h3>
             </div>
             {files.length === 0 ? (
@@ -1831,7 +1795,7 @@ function FilesTab({ job, me, driveReady, linked }: { job: JobJSON; me: Me; drive
           </section>
         );
       })}
-      <p className="text-xs text-faint">Arrastra archivos sobre cualquier sección para subirlos a esa carpeta. Borrar archivos solo lo puede hacer el administrador.</p>
+      
       {linked.map((l) => (
         <LinkedFold key={l.id} l={l} count={l.files.length} unit={l.files.length === 1 ? "archivo" : "archivos"}>
           {l.files.length === 0 ? (
@@ -1865,6 +1829,7 @@ const NOTE_KIND: Record<NoteKind, { label: string; cls: string }> = {
 /** Notas (RF-44, RF-67), rediseño de Mark del 28/11: lista con filtros y fijadas, y «Escribir nota» al lado. */
 function NotesTab({ job, lastSeen, meId, isAdmin }: { job: JobJSON; lastSeen: string | null; meId: string; isAdmin: boolean }) {
   const router = useRouter();
+  const [composeOpen, setComposeOpen] = useState(false);
   const [body, setBody] = useState("");
   const [kind, setKind] = useState<NoteKind>("apunte");
   const [kindOpen, setKindOpen] = useState(false);
@@ -1901,6 +1866,8 @@ function NotesTab({ job, lastSeen, meId, isAdmin }: { job: JobJSON; lastSeen: st
       const r = await addNote({ jobId: job.id, body, kind });
       if (!r.ok) return void toast.error(r.error);
       setBody("");
+      setComposeOpen(false);
+      setKindOpen(false);
       setKind("apunte");
       toast.success("Nota guardada.");
       router.refresh();
@@ -1922,7 +1889,7 @@ function NotesTab({ job, lastSeen, meId, isAdmin }: { job: JobJSON; lastSeen: st
   ] as const;
 
   return (
-    <div className="enter grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="enter flex min-w-0 flex-col gap-5">
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="flex items-center gap-3 text-[20px] font-semibold">
@@ -1932,24 +1899,11 @@ function NotesTab({ job, lastSeen, meId, isAdmin }: { job: JobJSON; lastSeen: st
             Notas internas
             <span className="rounded-md bg-line px-2 py-0.5 text-[14px] font-medium text-fg-2 tabular-nums">{job.notes.length}</span>
           </h3>
-          <div role="tablist" aria-label="Filtrar notas" className="flex gap-1.5">
-            {filters.map((x) => (
-              <button
-                key={x.k}
-                type="button"
-                role="tab"
-                aria-selected={f === x.k}
-                onClick={() => setF(x.k)}
-                className={cn(
-                  "press inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-[14px] transition-colors",
-                  f === x.k ? "border-transparent bg-fg text-bg" : "bg-surface text-fg-2 hover-fine:hover:border-border-strong",
-                )}
-              >
-                {x.k === "fijadas" && <Pin className="size-3.5" />}
-                {x.label}
-              </button>
-            ))}
-          </div>
+          <button type="button" onClick={() => setComposeOpen(true)} aria-label="Escribir nota" title="Escribir nota" className="grid size-9 shrink-0 place-items-center rounded-lg border text-muted hover:bg-hover hover:text-fg"><Pencil className="size-4" /></button>
+          <Segmented label="Filtrar notas" value={f} onChange={setF} options={filters.map((filter) => ({
+            value: filter.k,
+            label: <>{filter.k === "fijadas" && <Pin className="size-3.5" />}{filter.label}</>,
+          }))} />
         </div>
 
         {list.length === 0 && (
@@ -2091,11 +2045,17 @@ function NotesTab({ job, lastSeen, meId, isAdmin }: { job: JobJSON; lastSeen: st
         })}
       </div>
 
-      <aside className="flex flex-col gap-3 lg:sticky lg:top-4 lg:self-start">
-        <div className="rounded-xl border bg-surface p-4">
-          <p className="mb-3 flex items-center gap-2.5 text-[16px] font-semibold">
-            <Pencil className="size-[18px] text-fg-2" strokeWidth={1.7} /> Escribir nota
-          </p>
+      <D.Root open={composeOpen} onOpenChange={(open) => { setComposeOpen(open); if (!open) setKindOpen(false); }}>
+        <D.Portal>
+          <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
+          <JobDialogSurface aria-describedby="compose-note-description" className="modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[560px] -translate-x-1/2 -translate-y-1/2 border p-6 focus:outline-none">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <D.Title className="flex items-center gap-3 text-[22px] font-semibold tracking-tight"><NotebookPen className="size-5 text-muted" />ESCRIBIR NOTA</D.Title>
+              <D.Close aria-label="Cerrar" className="grid size-9 place-items-center rounded-lg text-muted hover:bg-hover"><X className="size-4" /></D.Close>
+            </div>
+            <D.Description id="compose-note-description" className="mb-5 text-sm text-muted">Nota interna de {job.code} para el equipo.</D.Description>
+        <div>
+
           <textarea
             data-field="noteBody"
             value={body}
@@ -2144,18 +2104,18 @@ function NotesTab({ job, lastSeen, meId, isAdmin }: { job: JobJSON; lastSeen: st
                 </div>
               )}
             </div>
-            <button type="button" onClick={save} disabled={pending} className="press ml-auto inline-flex h-10 items-center rounded-lg bg-warning px-4 text-[14.5px] font-semibold text-bg disabled:opacity-50">
+            <button type="button" onClick={save} disabled={pending} className="fog-button press ml-auto inline-flex h-10 items-center rounded-lg border px-4 text-sm font-medium disabled:opacity-50">
               {pending ? "Guardando…" : "Guardar nota"}
             </button>
           </div>
         </div>
-        <p className="flex items-start gap-3 rounded-xl border bg-surface px-4 py-3.5 text-[14px] text-fg-2">
-          <Info className="mt-0.5 size-5 shrink-0 text-warning" strokeWidth={1.7} />
+        <p className="mt-5 flex items-start gap-3 border-t border-line pt-4 text-[13px] text-muted">
+          <Info className="mt-0.5 size-4 shrink-0 text-muted" strokeWidth={1.7} />
           <span>
             Lo que pide el cliente va por <b className="font-semibold text-fg">Corrección</b>, no aquí.
           </span>
         </p>
-      </aside>
+      </JobDialogSurface></D.Portal></D.Root>
     </div>
   );
 }
@@ -2241,7 +2201,7 @@ function Timeline({ history, filtered, ctx }: { history: HistoryEntry[]; filtere
         const main = split.main;
         const detail = h.action === "crear" ? `${autoDetail(h, ctx)}${split.detail ? ` Total ${split.detail}.` : ""}` : (split.detail ?? autoDetail(h, ctx));
         return (
-          <li key={h.id} className="relative">
+          <li key={h.id} className="file-item relative">
             <span aria-hidden className="absolute top-1/2 -left-[23px] size-2.5 -translate-y-1/2 rounded-full border-2 border-fg-2 bg-bg" />
             <div className="flex items-start gap-3.5 rounded-xl border bg-surface px-3.5 py-3">
               <span className={cn("grid size-9 shrink-0 place-items-center rounded-full [&>svg]:size-[18px]", look.tile)}>{look.icon}</span>
@@ -2268,7 +2228,7 @@ function Timeline({ history, filtered, ctx }: { history: HistoryEntry[]; filtere
 function LinkedFold({ l, count, unit, children }: { l: LinkedBlock; count: number; unit: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <section className="overflow-hidden rounded-xl border bg-surface">
+    <section className="file-panel overflow-hidden rounded-xl border bg-surface">
       <div className="flex items-center gap-3 px-4 py-3">
         <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
           <ChevronDown className={cn("size-4 shrink-0 text-muted transition-transform duration-200", !open && "-rotate-90")} />
@@ -2309,20 +2269,7 @@ function HistoryTab({ history, job, linked }: { history: HistoryEntry[]; job: Jo
           Historial del trabajo
           <span className="rounded-md bg-line px-2 py-0.5 text-[14px] font-medium text-fg-2 tabular-nums">{all.length}</span>
         </h3>
-        <div role="tablist" aria-label="Filtrar historial" className="flex flex-wrap gap-1.5">
-          {HIST_FILTERS.map((x) => (
-            <button
-              key={x.k}
-              type="button"
-              role="tab"
-              aria-selected={f === x.k}
-              onClick={() => setF(x.k)}
-              className={cn("press h-9 rounded-lg border px-3.5 text-[14px] transition-colors", f === x.k ? "border-transparent bg-fg text-bg" : "bg-surface text-fg-2 hover-fine:hover:border-border-strong")}
-            >
-              {x.label}
-            </button>
-          ))}
-        </div>
+        <Segmented label="Filtrar historial" value={f} onChange={setF} options={HIST_FILTERS.map((filter) => ({ value: filter.k, label: filter.label }))} />
       </div>
 
       <div className="grid gap-px overflow-hidden rounded-xl border bg-line sm:grid-cols-3">

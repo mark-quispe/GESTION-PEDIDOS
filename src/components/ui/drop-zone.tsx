@@ -71,7 +71,7 @@ export function DropZone({
         if (f) onFile(f);
       }}
       className={cn(
-        "flex w-full items-center gap-5 rounded-xl border-2 border-dashed px-5 py-4 text-left transition-colors duration-150 disabled:cursor-default",
+        "file-drop-zone flex w-full items-center gap-5 rounded-xl border-2 border-dashed px-5 py-4 text-left transition-colors duration-150 disabled:cursor-default",
         over ? "border-warning bg-warning/10" : "border-warning/70 bg-warning/5",
         !disabled && "hover-fine:hover:border-warning hover-fine:hover:bg-warning/10",
         className,

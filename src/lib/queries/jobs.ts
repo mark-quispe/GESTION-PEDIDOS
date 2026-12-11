@@ -47,6 +47,7 @@ export type JobRow = {
   paid: number;
   pending: number;
   payState: PayState;
+  previewItems?: { id: string; name: string; doneAt: string | null }[];
   itemsTotal: number;
   itemsDone: number;
   /** Medios con que pagó (para el filtro «Medio»). */
@@ -91,7 +92,7 @@ export async function listJobs(opts: { includeClosed?: boolean } = {}): Promise<
     .orderBy(asc(jobs.dueAt));
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const [pays, extras, items] = await Promise.all([
+  const [pays, extras, items, itemDetails] = await Promise.all([
     db
       .select({ jobId: payments.jobId, kind: payments.kind, amount: payments.amount, voidedAt: payments.voidedAt, method: payments.method })
       .from(payments)
@@ -110,6 +111,7 @@ export async function listJobs(opts: { includeClosed?: boolean } = {}): Promise<
       .from(jobItems)
       .where(inArray(jobItems.jobId, ids))
       .groupBy(jobItems.jobId),
+    db.select({ id: jobItems.id, jobId: jobItems.jobId, name: jobItems.name, doneAt: jobItems.doneAt }).from(jobItems).where(inArray(jobItems.jobId, ids)),
   ]);
   const payBy = new Map<string, typeof pays>();
   for (const p of pays) payBy.set(p.jobId, [...(payBy.get(p.jobId) ?? []), p]);
@@ -130,6 +132,7 @@ export async function listJobs(opts: { includeClosed?: boolean } = {}): Promise<
       paid,
       pending: r.status === "cancelado" ? 0 : round2(Math.max(0, total - paid)),
       payState: payState(total, paid),
+      previewItems: itemDetails.filter((item) => item.jobId === r.id).map((item) => ({ id: item.id, name: item.name, doneAt: item.doneAt?.toISOString() ?? null })),
       itemsTotal: it?.total ?? 0,
       itemsDone: it?.done ?? 0,
       methods: [...new Set((payBy.get(r.id) ?? []).filter((p) => !p.voidedAt && p.kind === "pago").map((p) => p.method))],

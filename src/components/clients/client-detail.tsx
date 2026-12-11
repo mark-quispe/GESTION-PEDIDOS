@@ -1,14 +1,16 @@
 "use client";
+import { Segmented } from "@/components/ui/segmented";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { ArrowLeft, CalendarDays, Clock3, Coins, Layers, MessageCircle, MessageSquare, NotebookText, Pencil, Plus, Trash2, UserRound } from "lucide-react";
+import { useId, useState, useTransition } from "react";
+import { motion, useReducedMotion } from "motion/react";
+import { ArrowLeft, CalendarDays, Check, Clock3, Coins, Layers, MessageCircle, MessageSquare, NotebookText, Pencil, Plus, Search, Trash2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import { useCancelConfirm } from "@/lib/use-cancel-confirm";
 import { deleteClient, deleteObservation } from "@/actions/clients";
 import type { JobRow } from "@/lib/queries/jobs";
-import { formatPhone, initials, STATUS_LABEL, statusTone } from "@/lib/domain";
+import { formatPhone, initials, normalizeText, STATUS_LABEL, statusTone } from "@/lib/domain";
 import { dayMonth, dueLabel, timeAgo } from "@/lib/dates";
 import { cn, formatMoney } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -43,6 +45,10 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
   const [, start] = useTransition();
   const [obsEdit, setObsEdit] = useState<ObsEdit | null>(null);
   const [obsDel, setObsDel] = useState<string | null>(null);
+  const [historyFilter, setHistoryFilter] = useState("todos");
+  const [historyQuery, setHistoryQuery] = useState("");
+  const historyId = useId();
+  const reduceMotion = useReducedMotion();
   useCancelConfirm(obsDel, () => setObsDel(null));
   const removeObs = (id: string) =>
     start(async () => {
@@ -60,18 +66,32 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
   const since = new Intl.DateTimeFormat("es-PE", { month: "short", year: "numeric", timeZone: "America/Lima" }).format(new Date(c.createdAt)).replace(".", "").toLowerCase();
   const subtitle = [c.university, c.career, c.cycle ? `${c.cycle}.º ciclo` : null].filter(Boolean).join(" · ");
   const debt = pendingJobs.reduce((a, j) => a + j.pending, 0);
+  const historyFilters = [
+    { key: "todos", label: "Todos", count: jobs.length },
+    { key: "curso", label: "En curso", count: open.length },
+    { key: "pendiente", label: "Por cobrar", count: pendingJobs.length },
+    { key: "cotizacion", label: "Cotizaciones", count: jobs.filter((j) => j.status === "cotizacion").length },
+  ];
+  const historyJobs = [...jobs].filter((job) => {
+    const term = normalizeText(historyQuery);
+    if (term && !normalizeText(`${job.code} ${job.title} ${job.course ?? ""}`).includes(term)) return false;
+    if (historyFilter === "curso") return open.some((item) => item.id === job.id);
+    if (historyFilter === "pendiente") return pendingJobs.some((item) => item.id === job.id);
+    if (historyFilter === "cotizacion") return job.status === "cotizacion";
+    return true;
+  }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const newJob = () =>
     openNewJob({ client: { id: c.id, name: c.name, whatsapp: c.whatsapp, university: c.university, career: c.career, cycle: c.cycle, jobs: jobs.length, debt } });
 
   return (
-    <article className="enter flex min-w-0 flex-1 flex-col gap-5 px-4 pt-4 pb-28 md:px-8 md:pt-6 md:pb-10">
+    <article key={c.id} className="clients-detail enter flex min-w-0 flex-1 flex-col gap-5 pb-24 md:pb-5">
       <Link href="/clientes" className="inline-flex items-center gap-2 text-[15px] text-muted hover-fine:hover:text-fg">
         <ArrowLeft className="size-4" /> Clientes
       </Link>
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="client-card client-profile flex flex-wrap items-start justify-between gap-5 border bg-surface p-5 sm:p-6">
         <div className="flex items-center gap-5">
-          <span className="grid size-[72px] shrink-0 place-items-center rounded-full bg-line text-[22px] font-semibold">{initials(c.name)}</span>
+          <span className="client-avatar grid size-[64px] shrink-0 place-items-center rounded-2xl text-[22px] font-semibold">{initials(c.name)}</span>
           <div className="min-w-0">
             <h2 className="text-[30px] leading-tight font-semibold tracking-[-0.025em]">{c.name}</h2>
             <p className="mt-1 text-[16px] text-muted">{subtitle ? subtitle.replaceAll(" · ", " • ") : "Sin universidad"}</p>
@@ -105,15 +125,19 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
         </div>
       </header>
 
-      <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
+      <div className="client-kpis grid grid-cols-2 gap-3.5 xl:grid-cols-4">
         <Stat icon={<Layers />} tile="bg-info/15 text-info" label="Trabajos" value={jobs.length} sub={`${open.length} en curso`} />
-        <Stat icon={<Coins />} tile="bg-line text-fg-2" label="Total pagado" value={formatMoney(paid)} sub={`desde ${since}`} />
+        {isAdmin ? (
+          <Stat icon={<Coins />} tile="bg-success-soft text-success" label="Total pagado" value={formatMoney(paid)} tone="text-success" sub={`desde ${since}`} />
+        ) : (
+          <Stat icon={<Check />} tile="bg-success-soft text-success" label="Trabajos entregados" value={jobs.filter((job) => job.status === "finalizado").length} tone="text-success" sub={`desde ${since}`} />
+        )}
         <Stat icon={<Clock3 />} tile="bg-warning/15 text-warning" label="Pendiente" value={formatMoney(pending)} tone={pending > 0 ? "text-warning" : undefined} sub={pendingJobs.length ? `de ${pendingJobs.map((j) => j.code).join(", ")}` : "al día"} />
         <Stat icon={<CalendarDays />} tile="bg-line text-fg-2" label="Último pedido" value={last ? dayMonth(last.createdAt) : "—"} sub={last ? timeAgo(last.createdAt) : ""} />
       </div>
 
-      <div className="grid items-start gap-3.5 lg:grid-cols-2">
-        <section className="flex h-[200px] flex-col overflow-hidden rounded-xl border bg-surface">
+      <div className="client-info-grid grid items-start gap-4 lg:grid-cols-2">
+        <section className="client-card client-info-card flex flex-col overflow-hidden border bg-surface">
           <div className="flex items-center justify-between border-b border-line px-5 py-3">
             <h3 className="flex items-center gap-3 text-[17px] font-semibold">
               <UserRound className="size-5 text-fg-2" strokeWidth={1.7} /> Preferencias
@@ -131,7 +155,7 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
             <p className="text-[12.5px] text-faint">Se llenan solas en cada trabajo nuevo de {c.name.split(" ")[0]}.</p>
           </div>
         </section>
-        <section className="flex h-[200px] flex-col overflow-hidden rounded-xl border bg-surface">
+        <section className="client-card client-info-card flex flex-col overflow-hidden border bg-surface">
           <div className="flex items-center justify-between border-b border-line px-5 py-3">
             <h3 className="flex items-center gap-3 text-[17px] font-semibold">
               <MessageSquare className="size-5 text-fg-2" strokeWidth={1.7} /> Observaciones
@@ -146,7 +170,7 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
             <ul className="scroll-thin flex h-full flex-col gap-2 overflow-y-auto pr-1.5 pb-4">
               {c.observations.length === 0 && <li className="py-3 text-center text-[13px] text-faint">Sin observaciones.</li>}
               {c.observations.map((o) => (
-                <li key={o.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border border-line bg-bg/50 px-3.5 py-2.5">
+                <li key={o.id} className="client-observation grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-line bg-bg/50 px-3.5 py-2.5">
                   <NotebookText className="size-[18px] text-muted" strokeWidth={1.7} />
                   <span className="text-[14px] leading-snug">
                     {o.body}
@@ -185,7 +209,7 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
         </section>
       </div>
 
-      <section className="overflow-hidden rounded-xl border bg-surface">
+      <section className="client-card client-history overflow-hidden border bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
           <h3 className="flex items-center gap-3 text-[17px] font-semibold">
             <Layers className="size-5 text-fg-2" strokeWidth={1.7} /> Trabajos y pagos
@@ -194,7 +218,20 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
             {jobs.length} trabajos · {pendingJobs.length} con pendiente
           </span>
         </div>
-        <div className="overflow-x-auto">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
+          <Segmented label="Filtrar trabajos del cliente" value={historyFilter} onChange={setHistoryFilter}
+            options={historyFilters.map((filter) => ({
+              value: filter.key,
+              id: `${historyId}-${filter.key}`,
+              controls: `${historyId}-content`,
+              label: <>{filter.label}<span className={filter.key === "pendiente" && filter.count ? "text-warning tabular-nums" : "tabular-nums"}>{filter.count}</span></>,
+            }))} />
+          <label className="client-search flex h-10 min-w-[200px] flex-1 items-center gap-2 rounded-xl border bg-bg/60 px-3 text-muted sm:max-w-72">
+            <Search className="size-4 shrink-0" /><input value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder="Código, trabajo o curso" aria-label="Buscar trabajos de este cliente" className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none" />
+            {historyQuery && <button type="button" aria-label="Limpiar búsqueda de trabajos" onClick={() => setHistoryQuery("")}><X className="size-3.5" /></button>}
+          </label>
+        </div>
+        <motion.div key={`${c.id}-${historyFilter}`} id={`${historyId}-content`} role="region" aria-labelledby={`${historyId}-${historyFilter}`} initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : 0.3 }} className="client-table-scroll overflow-x-auto">
           <table className="w-full min-w-[640px] border-collapse text-sm">
             <thead>
               <tr className="text-left font-mono text-[12px] text-muted">
@@ -207,23 +244,22 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
               </tr>
             </thead>
             <tbody>
-              {jobs.length === 0 && (
+              {historyJobs.length === 0 && (
                 <tr className="border-t border-line">
                   <td colSpan={6} className="px-4 py-5 text-center text-[13px] text-faint">
-                    Todavía no tiene trabajos.
+                    {jobs.length === 0 ? "Todavía no tiene trabajos." : "No hay trabajos que coincidan con estos filtros."}
                   </td>
                 </tr>
               )}
-              {[...jobs]
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+              {historyJobs
                 .map((j) => {
                   const tone = statusTone(j.status, j.late, !j.responsibleId && !j.externoId);
                   return (
-                    <tr key={j.id} className="row cursor-pointer border-t border-line" onClick={() => router.push(`/trabajos/${j.code}`)}>
+                    <tr key={j.id} className="client-job-row cursor-pointer border-t border-line" onClick={() => router.push(`/trabajos/${j.code}`)}>
                       <td className="px-5 py-3 font-mono text-[13px] whitespace-nowrap text-muted">
                         <Link href={`/trabajos/${j.code}`}>{j.code}</Link>
                       </td>
-                      <td className="max-w-72 truncate px-4 py-3 text-[14.5px] font-medium">{j.title}</td>
+                      <td className="min-w-44 max-w-72 px-4 py-3 text-[14.5px] font-medium"><Link href={`/trabajos/${j.code}`} className="block line-clamp-2">{j.title}</Link></td>
                       <td className={cn("px-4 py-3 font-mono text-[13px]", dueLabel(j.dueAt) === "Hoy" && !["finalizado", "cancelado"].includes(j.status) ? "text-warning" : "text-muted")}>{dueLabel(j.dueAt)}</td>
                       <td className="px-4 py-3">
                         <span className="inline-flex h-7 items-center gap-2 rounded-full border bg-bg/40 px-2.5 text-[13px] whitespace-nowrap">
@@ -240,7 +276,7 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
                 })}
             </tbody>
           </table>
-        </div>
+        </motion.div>
       </section>
 
       <ClientFormDialog open={dialog === "edit"} onOpenChange={(v) => setDialog(v ? "edit" : null)} client={c} />
@@ -263,6 +299,7 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
       <DialogRoot open={dialog === "delete"} onOpenChange={(v) => setDialog(v ? "delete" : null)}>
         {dialog === "delete" && (
           <DialogContent
+            className="payment-skin client-modal"
             title={`Eliminar a ${c.name}`}
             description="No se borra de verdad: se oculta y el admin lo puede restaurar desde Eliminados. Sus trabajos siguen igual."
             footer={
@@ -300,8 +337,8 @@ export function ClientDetail({ c, jobs, isAdmin, usualPerson }: { c: ClientDetai
 
 function Stat({ icon, tile, label, value, sub, tone }: { icon: React.ReactNode; tile: string; label: string; value: React.ReactNode; sub?: string; tone?: string }) {
   return (
-    <div className="flex min-w-0 items-center gap-4 rounded-xl border bg-surface px-5 py-4">
-      <span className={cn("grid size-12 shrink-0 place-items-center rounded-full [&>svg]:size-6", tile)}>{icon}</span>
+    <div className="client-kpi flex min-w-0 items-center gap-3 rounded-2xl border bg-surface px-4 py-4">
+      <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl [&>svg]:size-5", tile)}>{icon}</span>
       <span className="min-w-0">
         <span className={cn("block truncate text-[24px] font-semibold tabular-nums", tone)}>{value}</span>
         <span className="block text-[14.5px] text-fg-2">{label}</span>
@@ -321,7 +358,7 @@ function SmallBtn({ onClick, children }: { onClick: () => void; children: React.
 
 function Pref({ k, v }: { k: string; v: string | null }) {
   return (
-    <div className="flex justify-between gap-3 text-[14.5px]">
+    <div className="client-pref flex justify-between gap-3 text-[14.5px]">
       <span className="text-muted">{k}</span>
       <span className={cn("text-right", !v && "text-faint")}>{v || "Sin indicar"}</span>
     </div>

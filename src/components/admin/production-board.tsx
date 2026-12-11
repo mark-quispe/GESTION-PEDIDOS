@@ -1,17 +1,25 @@
 "use client";
+import { ServicePagination } from "./service-pagination";
+import { Segmented } from "@/components/ui/segmented";
 
+import * as D from "@radix-ui/react-dialog";
+import { JobDialogSurface } from "@/components/jobs/job-dialog-surface";
+import "../jobs/payment-skin.css";
+import "./production-skin.css";
+import { useEntryStagger } from "@/lib/use-entry-stagger";
+import { useHoverPriority } from "@/lib/use-hover-priority";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { MessageCircle, Search, X } from "lucide-react";
 import { toast } from "sonner";
-import { createExterno, grantAccess, setExternoActive, updateExterno } from "@/actions/users";
+import { createExterno, grantAccess, setRoles, setExternoActive, updateExterno } from "@/actions/users";
 import type { Role } from "@/db/schema";
 import type { DoneItem, ProdPeriod, ProdPerson, ProductionData } from "@/lib/queries/production";
 import { formatPhone, initials, normalizeText } from "@/lib/domain";
 import { dayKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { Switch } from "@/components/ui/switch";
+import { UserRoleSwitch as Switch } from "./user-role-switch";
 import { DialogRoot, SheetContent } from "@/components/ui/dialog";
 
 type Skill = { code: string; name: string; categoryName: string };
@@ -25,6 +33,7 @@ const PERIODS: { value: ProdPeriod; label: string }[] = [
 const SHADES = ["var(--fg)", "var(--muted)", "var(--bar)", "var(--border-strong)", "var(--border)"];
 const WEEKDAYS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 
+const formatCompleted = (count: number) => `${count} ${count === 1 ? "ítem" : "ítems"}`;
 const fmtH = (h: number) => `${new Intl.NumberFormat("es-PE", { maximumFractionDigits: 1 }).format(h)} h aprox.`;
 /** «Plano cero y valorización» → «Plano cero». */
 const shortCat = (c: string) => c.split(/ y | \(/)[0];
@@ -32,20 +41,7 @@ const shortSkill = (n: string) => n.split(" ")[0];
 
 function Seg({ value, onChange, options }: { value: ProdPeriod; onChange: (v: ProdPeriod) => void; options: typeof PERIODS }) {
   return (
-    <div role="radiogroup" aria-label="Periodo" className="inline-flex rounded-[7px] border bg-surface p-[3px]">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={o.value === value}
-          onClick={() => onChange(o.value)}
-          className={cn("press h-7 rounded-[5px] px-3 text-[13px] font-medium transition-colors duration-150", o.value === value ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
+    <Segmented<ProdPeriod> label="Periodo" value={value} onChange={onChange} options={options} />
   );
 }
 
@@ -58,7 +54,15 @@ function Avatar({ name, size = 38 }: { name: string; size?: number }) {
 }
 
 /** RF-18: Producción, igual al Design final. */
-export function ProductionBoard({ data, tarifario }: { data: ProductionData; tarifario: Skill[] }) {
+export function ProductionBoard({ data, tarifario, meId, embedded = false }: { data: ProductionData; tarifario: Skill[]; meId: string; embedded?: boolean }) {
+  const [query, setQuery] = useState("");
+  const [teamFilter, setTeamFilter] = useState<"todos" | "equipo" | "externos">("todos");
+  const [teamPage, setTeamPage] = useState(1);
+  const [order, setOrder] = useState<"actividad" | "nombre">("actividad");
+  const [accessNotice, setAccessNotice] = useState<"last-admin" | "self" | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useEntryStagger(root, ".production-hours, .production-person", ".production-hours, .production-people");
+  useHoverPriority(root, ".production-person, .production-hours, .production-control");
   const router = useRouter();
   const [pending, start] = useTransition();
   const [period, setPeriod] = useState<ProdPeriod>("mes");
@@ -69,21 +73,28 @@ export function ProductionBoard({ data, tarifario }: { data: ProductionData; tar
   const periodWord = (p: ProdPeriod) => (p === "semana" ? "esta semana" : p === "mes" ? `en ${data.monthName}` : p === "3m" ? "en 3 meses" : `en ${data.year}`);
   const inPeriod = (p: ProdPeriod) => (i: DoneItem) => dayKey(i.doneAt) >= data.from[p];
 
-  const hoursBy = (p: ProdPeriod) => {
+  const completedBy = (p: ProdPeriod) => {
     const m = new Map<string, number>();
-    for (const i of data.items.filter(inPeriod(p))) m.set(i.who, (m.get(i.who) ?? 0) + i.hours);
+    for (const i of data.items.filter(inPeriod(p))) m.set(i.who, (m.get(i.who) ?? 0) + 1);
     return m;
   };
-  const hours = useMemo(() => hoursBy(period), [period, data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const completed = useMemo(() => completedBy(period), [period, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ranked = data.people
-    .map((p) => ({ p, h: hours.get(p.key) ?? 0 }))
+    .map((p) => ({ p, h: completed.get(p.key) ?? 0 }))
     .filter((x) => x.h > 0)
     .sort((a, b) => b.h - a.h);
   const total = ranked.reduce((a, x) => a + x.h, 0);
   const shown = ranked.length > 5 ? [...ranked.slice(0, 4), { p: { key: "otros", name: `Otros ${ranked.length - 4}` } as ProdPerson, h: ranked.slice(4).reduce((a, x) => a + x.h, 0) }] : ranked;
 
-  const people = [...data.people].sort((a, b) => Number(b.active) - Number(a.active) || (hours.get(b.key) ?? 0) - (hours.get(a.key) ?? 0) || a.name.localeCompare(b.name));
+  const people = data.people.filter((person) => person.key !== "admin").sort((a, b) => Number(b.active) - Number(a.active) || (completed.get(b.key) ?? 0) - (completed.get(a.key) ?? 0) || a.name.localeCompare(b.name));
+  const filteredPeople = people.filter((person) =>
+    (teamFilter === "todos" || person.kind === (teamFilter === "equipo" ? "usuario" : "externo")) &&
+    normalizeText([person.name, person.phone].filter(Boolean).join(" ")).includes(normalizeText(query)),
+  ).sort((a, b) => order === "nombre" ? a.name.localeCompare(b.name) : (completed.get(b.key) ?? 0) - (completed.get(a.key) ?? 0));
+  const pageCount = Math.max(1, Math.ceil(filteredPeople.length / 10));
+  const currentPage = Math.min(teamPage, pageCount);
+  const shownPeople = filteredPeople.slice((currentPage - 1) * 10, currentPage * 10);
   const tagsOf = (p: ProdPerson) => {
     if (p.kind === "externo") return [...new Set(p.skills.map((c) => shortSkill(data.itemNames[c] ?? c)))].slice(0, 3);
     const cats = new Map<string, number>();
@@ -91,33 +102,47 @@ export function ProductionBoard({ data, tarifario }: { data: ProductionData; tar
     return [...cats.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([c]) => c);
   };
 
-  const toggleExt = (p: ProdPerson, v: boolean) =>
+  const applyAccess = (p: ProdPerson, v: boolean) =>
     start(async () => {
-      const r = await setExternoActive(p.id, v);
+      const r = await (p.kind === "usuario" ? setRoles(p.id, v ? ["produccion"] : []) : setExternoActive(p.id, v));
       if (!r.ok) toast.error(r.error);
       router.refresh();
     });
 
+  const toggleExt = (person: ProdPerson, active: boolean) => {
+    if (!active && person.kind === "usuario") {
+      const admins = data.people.filter((item) => item.key !== "admin" && item.kind === "usuario" && item.active && item.isAdmin);
+      if (person.isAdmin && admins.length === 1) {
+        setAccessNotice("last-admin");
+        return;
+      }
+      if (person.id === meId) {
+        setAccessNotice("self");
+        return;
+      }
+    }
+    applyAccess(person, active);
+  };
   const open = data.people.find((p) => p.key === openKey) ?? null;
 
   return (
-    <>
-      <header className="flex items-end justify-between gap-4 [&_*]:leading-[normal]">
+    <div ref={root} className="production-board payment-skin flex min-w-0 flex-col gap-5">
+      <header className="flex flex-wrap items-end justify-between gap-4 [&_*]:leading-[normal]">
         <div>
-          <p className="font-mono text-[11px] text-muted">07 · Producción</p>
-          <h1 className="mt-2 mb-1 text-[32px] font-medium tracking-[-0.025em]">Producción</h1>
+          {!embedded && <p className="font-mono text-[11px] text-muted">07 · Producción</p>}
+          {!embedded && <h1 className="mt-2 mb-1 text-[30px] font-semibold tracking-[-0.025em]">Producción</h1>}
           <p className="text-sm text-muted">Quienes hacen los trabajos: el equipo con rol Producción y los externos, que no entran a la app.</p>
         </div>
-        <button onClick={() => setAdding(true)} className="press inline-flex h-10 items-center gap-2 rounded-md border border-primary bg-primary px-4 text-sm font-medium whitespace-nowrap text-on-primary">
+        <button onClick={() => setAdding(true)} className="production-control fog-button press inline-flex h-10 items-center gap-2 rounded-lg border px-4 text-sm font-medium whitespace-nowrap text-on-primary">
           + Agregar
         </button>
       </header>
 
-      <section className="enter rounded-lg border bg-surface px-[18px] py-4 [&_*]:leading-[normal]">
+      <section className="production-hours payment-block border bg-surface p-5 [&_*]:leading-[normal]">
         <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-medium">Horas hechas</h3>
-            <p className="mt-[3px] text-xs text-muted">Horas del tarifario de cada ítem que marcaron como hecho {periodWord(period)}, aunque el trabajo siga abierto.</p>
+            <h3 className="text-sm font-medium">ÍTEMS COMPLETADOS</h3>
+            <p className="mt-[3px] text-xs text-muted">Cantidad de ítems que marcaron como completados {periodWord(period)}, aunque el trabajo siga abierto.</p>
           </div>
           <Seg value={period} onChange={setPeriod} options={PERIODS} />
         </div>
@@ -127,7 +152,7 @@ export function ProductionBoard({ data, tarifario }: { data: ProductionData; tar
               {shown.map((x, i) => (
                 <span
                   key={x.p.key}
-                  title={`${x.p.name}: ${fmtH(x.h)}`}
+                  title={`${x.p.name}: ${formatCompleted(x.h)}`}
                   className="grow-x h-7 first:rounded-l-md last:rounded-r-md"
                   style={{ flex: x.h, background: SHADES[i], "--i": i } as React.CSSProperties}
                 />
@@ -141,7 +166,7 @@ export function ProductionBoard({ data, tarifario }: { data: ProductionData; tar
                     {x.p.name}
                   </p>
                   <p className="mt-[3px] font-mono text-[13px] whitespace-nowrap">
-                    {fmtH(Math.round(x.h * 10) / 10)} <span className="text-muted">· {Math.round((x.h / total) * 100)}%</span>
+                    {formatCompleted(x.h)} <span className="text-muted">· {Math.round((x.h / total) * 100)}%</span>
                   </p>
                 </div>
               ))}
@@ -152,100 +177,73 @@ export function ProductionBoard({ data, tarifario }: { data: ProductionData; tar
         )}
       </section>
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 [&_*]:leading-[normal]">
-        {people.map((p, idx) => {
-          const tags = tagsOf(p);
-          const h = hours.get(p.key) ?? 0;
-          return (
-            <article
-              key={p.key}
-              onClick={() => setOpenKey(p.key)}
-              className={cn("enter row flex cursor-pointer flex-col gap-3.5 rounded-lg border bg-surface p-4 text-left", !p.active && "opacity-50")}
-              style={{ "--i": Math.min(idx, 8) } as React.CSSProperties}
-            >
-              <header className="flex items-start justify-between gap-2.5">
-                <div className="flex min-w-0 items-center gap-3">
-                  <Avatar name={p.name} />
-                  <div className="min-w-0">
-                    <p className="flex flex-wrap items-center gap-x-2 text-[15px] font-medium">
-                      {p.name}
-                      {!p.active && <span className="text-xs font-normal text-muted">· inactivo</span>}
-                      {p.kind === "externo" && <span className="inline-flex h-5 items-center rounded-full border border-[rgba(163,163,163,.4)] px-[7px] text-[11px] font-normal text-muted">Externo · sin acceso</span>}
-                    </p>
-                    <p className="mt-[3px] flex items-center gap-1.5 font-mono text-xs text-muted">
-                      {p.phone ? (
-                        <>
-                          <MessageCircle className="size-3" />
-                          {formatPhone(p.phone)}
-                        </>
-                      ) : p.isAdmin ? (
-                        "administrador"
-                      ) : (
-                        "sin celular"
-                      )}
-                    </p>
-                  </div>
-                </div>
-                <span onClick={(e) => e.stopPropagation()} className="inline-flex shrink-0 items-center gap-2 text-xs text-muted" title="Activo: aparece al asignar trabajos">
-                  {p.active ? "Activo" : "Inactivo"}
-                  <Switch
-                    size="md"
-                    on={p.active}
-                    disabled={pending || p.kind === "usuario"}
-                    title={p.kind === "usuario" ? "El acceso de alguien del estudio se cambia en Usuarios" : "Activo: aparece al encargar trabajos"}
-                    onChange={(v) => toggleExt(p, v)}
-                    label={`Activo · ${p.name}`}
-                  />
-                </span>
-              </header>
-              {tags.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {tags.map((t) => (
-                    <span key={t} className="inline-flex h-[22px] items-center rounded-full border px-2 text-xs text-muted">
-                      {t}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {p.active ? (
-                <>
-                  <div className="flex items-center justify-between border-t border-line pt-3">
-                    <span className="font-mono text-[11px] text-muted">En curso ahora</span>
-                    <span className="flex items-center gap-2.5 font-mono text-base">
-                      <span aria-hidden className="inline-flex gap-[3px]">
-                        {Array.from({ length: Math.max(5, p.inProgress) }, (_, i) => (
-                          <span key={i} className={cn("h-1 w-2.5 rounded-[2px]", i < p.inProgress ? "bg-fg" : "bg-line")} />
-                        ))}
-                      </span>
-                      {p.inProgress}
-                    </span>
-                  </div>
-                  <div className="flex items-baseline justify-between">
-                    <span className="font-mono text-[11px] text-muted">Hizo {periodWord(period)}</span>
-                    <span className="font-mono text-xl">{fmtH(Math.round(h * 10) / 10)}</span>
-                  </div>
-                </>
-              ) : (
-                <p className="border-t border-line pt-3 text-[13px] text-muted">No aparece al asignar trabajos. Sus trabajos pasados se quedan con su nombre.</p>
-              )}
-            </article>
-          );
-        })}
-      </div>
-
+      {/* Tabla adaptada de la referencia Dotmira proporcionada por el usuario (AlgorizeTech). */}
+      <section className="production-team payment-block min-w-0 border bg-surface p-5">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">Equipo y externos <span className="ml-2 text-sm font-normal text-muted">{people.length}</span></h2>
+          <label className="flex h-10 items-center gap-2 rounded-full bg-bg px-4 text-sm">
+            <Search className="size-4 text-muted" />
+            <input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setTeamPage(1); }} placeholder="Buscar persona…" aria-label="Buscar persona" className="min-w-0 bg-transparent outline-none" />
+          </label>
+        </header>
+        <Segmented label="Personas de producción" value={teamFilter} onChange={(value) => { setTeamFilter(value); setTeamPage(1); }} options={[
+          { value: "todos", label: "Todos" }, { value: "equipo", label: "Equipo" }, { value: "externos", label: "Externos" },
+        ]} />
+        <div className="mt-4 overflow-x-auto">
+          <table className="production-table w-full min-w-[760px] border-separate border-spacing-y-1 text-left text-sm">
+            <thead><tr>
+              <th scope="col"><button type="button" onClick={() => setOrder(order === "nombre" ? "actividad" : "nombre")}>Persona</button></th>
+              <th scope="col" className="text-center">EN CURSO</th>
+              <th scope="col" className="text-right"><button type="button" onClick={() => setOrder(order === "actividad" ? "nombre" : "actividad")}>ÍTEMS COMPLETADOS</button></th>
+              <th scope="col" className="text-right">Acceso / actividad</th>
+            </tr></thead>
+            <tbody className="production-people">
+              {shownPeople.map((person) => <tr key={person.key} className="production-person">
+                <td><button type="button" className="flex items-center gap-3 text-left" onClick={() => setOpenKey(person.key)}>
+                  <Avatar name={person.name} /><span><span className="block text-[15px] font-medium">{person.name}</span><span className="mt-1 block text-xs text-muted">{person.phone ? formatPhone(person.phone) : "Sin celular"}{person.kind === "externo" ? " · Externo" : person.isAdmin ? " · Admin" : " · Equipo"}</span></span>
+                </button></td>
+                <td className="text-center tabular-nums">{person.inProgress}</td>
+                <td className="text-right text-base font-medium tabular-nums">{completed.get(person.key) ?? 0}</td>
+                <td><span className="flex items-center justify-end gap-3"><span className="text-xs text-muted">{person.active ? "Activo" : "Inactivo"}</span><Switch on={person.active} disabled={pending} label={`Activo · ${person.name}`} onChange={(value) => toggleExt(person, value)} /></span></td>
+              </tr>)}
+              {!shownPeople.length && <tr><td colSpan={4} className="py-10 text-center text-muted">No hay personas con estos filtros.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <footer className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted"><span>{filteredPeople.length} personas · ÍTEMS COMPLETADOS {periodWord(period)}</span><ServicePagination count={pageCount} page={currentPage} onPageChange={setTeamPage} /></footer>
+      </section>
+      <D.Root open={!!accessNotice} onOpenChange={(value) => { if (!value) setAccessNotice(null); }}>
+        <D.Portal>
+          <D.Overlay className="overlay fixed inset-0 z-[60] bg-scrim backdrop-blur-[3px]" />
+          <JobDialogSurface aria-describedby="production-access-notice" className="notice-shake modal fixed top-1/2 left-1/2 z-[60] w-[calc(100vw-24px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 border p-6 focus:outline-none">
+            <D.Title className="text-[22px] font-semibold tracking-tight">{accessNotice === "self" ? "¿Quieres desactivar tu acceso?" : "Este rol está protegido"}</D.Title>
+            <D.Description id="production-access-notice" className="mt-3 text-[15px] leading-relaxed text-fg-2">
+              {accessNotice === "self" ? "Se apagarán todos tus roles y perderás el acceso a la aplicación. Otro administrador tendrá que volver a habilitarte." : "Asigna el rol Admin a otra persona antes de desactivar al único administrador."}
+            </D.Description>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <D.Close autoFocus className="rounded-lg border bg-surface px-4 py-2.5 text-sm font-medium">{accessNotice === "self" ? "Conservar mi acceso" : "Entendido"}</D.Close>
+              {accessNotice === "self" && <button type="button" disabled={pending} className="rounded-lg border border-danger-line bg-danger-soft px-4 py-2.5 text-sm font-medium text-danger" onClick={() => {
+                const person = data.people.find((item) => item.kind === "usuario" && item.id === meId);
+                setAccessNotice(null);
+                if (person) applyAccess(person, false);
+              }}>Sí, desactivar mi acceso</button>}
+            </div>
+          </JobDialogSurface>
+        </D.Portal>
+      </D.Root>
       <DialogRoot open={!!open} onOpenChange={(v) => !v && setOpenKey(null)}>
         {open && (
           <PersonSheet
             p={open}
             data={data}
             tags={tagsOf(open)}
-            hoursBy={hoursBy}
+            completedBy={completedBy}
             periodWord={periodWord}
             pending={pending}
             onToggle={(v) => toggleExt(open, v)}
             onEdit={() => {
               setOpenKey(null);
-              if (open.kind === "usuario") router.push("/usuarios");
+              if (open.kind === "usuario") router.push("/equipo?vista=accesos");
               else setEditing(open);
             }}
           />
@@ -267,7 +265,7 @@ export function ProductionBoard({ data, tarifario }: { data: ProductionData; tar
           />
         )}
       </DialogRoot>
-    </>
+    </div>
   );
 }
 
@@ -277,7 +275,7 @@ function PersonSheet({
   p,
   data,
   tags,
-  hoursBy,
+  completedBy,
   periodWord,
   pending,
   onToggle,
@@ -286,68 +284,58 @@ function PersonSheet({
   p: ProdPerson;
   data: ProductionData;
   tags: string[];
-  hoursBy: (p: ProdPeriod) => Map<string, number>;
+  completedBy: (p: ProdPeriod) => Map<string, number>;
   periodWord: (p: ProdPeriod) => string;
   pending: boolean;
   onToggle: (v: boolean) => void;
   onEdit: () => void;
 }) {
   const [period, setPeriod] = useState<ProdPeriod>("mes");
-  const map = hoursBy(period);
+  const map = completedBy(period);
   const rank = [...map.entries()].sort((a, b) => b[1] - a[1]);
   const pos = rank.findIndex(([k]) => k === p.key);
   const items = data.items.filter((i) => i.who === p.key && dayKey(i.doneAt) >= data.from[period]).sort((a, b) => b.doneAt.localeCompare(a.doneAt));
   const day = (iso: string) => `${WEEKDAYS[new Date(`${dayKey(iso)}T12:00:00Z`).getUTCDay()]} ${Number(dayKey(iso).slice(8))}`;
 
   return (
-    <SheetContent
-      className="max-w-[420px] bg-side [&_*]:leading-[normal]"
-      title={
-        <span className="flex items-center gap-3">
-          <Avatar name={p.name} size={40} />
-          <span className="min-w-0">
-            <span className="block text-xl font-medium">{p.name}</span>
-            <span className="mt-[3px] block truncate font-mono text-xs font-normal text-muted">{[p.phone ? formatPhone(p.phone) : p.isAdmin ? "administrador" : null, tags.join(", ")].filter(Boolean).join(" · ")}</span>
-          </span>
-        </span>
-      }
-      footer={
-        <div className="flex w-full items-center gap-2">
-          <span className="text-[13px] text-muted">{p.active ? "Activo" : "Inactivo"}</span>
-          <Switch size="md" on={p.active} disabled={pending || p.kind === "usuario"} title={p.kind === "usuario" ? "Se cambia en Usuarios" : undefined} onChange={onToggle} label={`Activo · ${p.name}`} />
-          <span className="flex-1" />
-          <button onClick={onEdit} className="press inline-flex h-8 items-center rounded-md border bg-surface px-3 text-[13px] font-medium">
-            Editar
-          </button>
-        </div>
-      }
-    >
-      <div className="flex flex-col gap-4 py-0.5">
-        <div className="flex items-center justify-between">
+    <D.Portal>
+      <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
+      <JobDialogSurface aria-describedby="person-detail-description" className="production-person-dialog modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-32px)] w-[calc(100vw-24px)] max-w-[760px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden border focus:outline-none">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <Avatar name={p.name} size={48} />
+            <div className="min-w-0">
+              <D.Title className="text-[24px] font-semibold tracking-tight">{p.name}</D.Title>
+              <D.Description id="person-detail-description" className="mt-1 text-[13px] text-muted">{[p.phone ? formatPhone(p.phone) : null, p.kind === "externo" ? "Externo" : "Equipo", tags.join(", ")].filter(Boolean).join(" · ")}</D.Description>
+            </div>
+          </div>
+          <D.Close aria-label="Cerrar" className="grid size-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover"><X className="size-4" /></D.Close>
+        </header>      <div className="scroll-thin flex min-h-0 flex-col gap-5 overflow-y-auto p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="font-mono text-[11px] text-muted">Lo que hizo</p>
           <Seg value={period} onChange={setPeriod} options={PERIODS.filter((x) => x.value !== "semana")} />
         </div>
         <div className="grid grid-cols-3 gap-2">
           {[
-            ["Horas hechas", fmtH(Math.round((map.get(p.key) ?? 0) * 10) / 10)],
-            ["Puesto", pos >= 0 ? `${pos + 1}.º de ${rank.length}` : "—"],
-            ["En curso", String(p.inProgress)],
+            ["ÍTEMS COMPLETADOS", String(map.get(p.key) ?? 0)],
+            ["PUESTO", pos >= 0 ? `${pos + 1}.º de ${rank.length}` : "—"],
+            ["EN CURSO", String(p.inProgress)],
           ].map(([k, v]) => (
-            <div key={k} className="rounded-lg border bg-surface px-3 py-2.5">
+            <div key={k} className="payment-block border bg-surface p-4">
               <p className="text-xs text-muted">{k}</p>
-              <p className="number-pop mt-1 font-mono text-lg">{v}</p>
+              <p className="mt-2 text-[22px] font-medium tabular-nums">{v}</p>
             </div>
           ))}
         </div>
         {p.note && <p className="rounded-md border border-line px-3 py-2 text-[13px] text-muted">{p.note}</p>}
         <div>
           <p className="font-mono text-[11px] text-muted">Ítems hechos {periodWord(period)}</p>
-          <div className="mt-1.5">
+          <div className="mt-3 flex flex-col gap-2">
             {items.length === 0 && <p className="border-t border-line py-3 text-[13px] text-muted">Todavía no marcó ítems como hechos.</p>}
             {items.map((i) => (
-              <Link key={i.id} href={`/trabajos/${i.jobCode}`} className="row -mx-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5 rounded-md border-t border-line px-2 py-2.5">
+              <Link key={i.id} href={`/trabajos/${i.jobCode}`} className="production-detail-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5 rounded-xl border border-line bg-surface px-4 py-3">
                 <div className="min-w-0">
-                  <p className="truncate text-sm">{i.name}</p>
+                  <p className="text-[15px] font-medium">{i.name}</p>
                   <p className="mt-0.5 font-mono text-[11px] text-muted">
                     {i.jobCode} · {fmtH(i.hours)}
                   </p>
@@ -358,7 +346,12 @@ function PersonSheet({
           </div>
         </div>
       </div>
-    </SheetContent>
+        <footer className="flex shrink-0 items-center justify-between gap-4 border-t border-line px-6 py-4">
+          <span className="flex items-center gap-3 text-sm text-muted"><Switch on={p.active} disabled={pending} onChange={onToggle} label={`Activo · ${p.name}`} />{p.active ? "Activo" : "Inactivo"}</span>
+          <button type="button" onClick={onEdit} className="rounded-lg border bg-surface px-4 py-2.5 text-sm font-medium">Editar</button>
+        </footer>
+      </JobDialogSurface>
+    </D.Portal>
   );
 }
 
@@ -430,7 +423,7 @@ function AddSheet({ editing, tarifario, itemNames, onDone }: { editing: ProdPers
 
   return (
     <SheetContent
-      className="max-w-[420px] bg-side [&_*]:leading-[normal]"
+      className="production-sheet payment-skin max-w-[480px] bg-side [&_*]:leading-[normal]"
       eyebrow={editing ? "07 · Producción · editar" : "07 · Producción · nuevo"}
       title={editing ? `Editar a ${editing.name}` : "Agregar a Producción"}
       footer={
@@ -447,18 +440,10 @@ function AddSheet({ editing, tarifario, itemNames, onDone }: { editing: ProdPers
     >
       <form onSubmit={(e) => (e.preventDefault(), save())} className="flex flex-col gap-[18px] py-1">
         {!editing && (
-          <div className="flex gap-0.5 rounded-lg border bg-bg p-[3px]">
-            {(["estudio", "externo"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTab(t)}
-                className={cn("press grid h-8 flex-1 place-items-center rounded-[5px] text-[13px] font-medium transition-colors", tab === t ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}
-              >
-                {t === "estudio" ? "Del estudio · con cuenta" : "Externo · sin acceso"}
-              </button>
-            ))}
-          </div>
+          <Segmented label="Tipo de colaborador" value={tab} onChange={setTab} className="w-full" options={[
+            { value: "estudio", label: "Del estudio · con cuenta" },
+            { value: "externo", label: "Externo · sin acceso" },
+          ]} />
         )}
         <p className="text-[13px] !leading-[1.5] text-muted">
           {tab === "estudio" ? (

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type MouseEvent } from "react";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { takeJob } from "@/actions/jobs";
 import { initials } from "@/lib/domain";
@@ -27,7 +27,7 @@ export function Avatar({ name, className, ext }: { name: string | null | undefin
  * Tomar (RF-47, RF-49): rectángulo de esquinas suaves con contorno y una flecha
  * en un cuadrito blanco. Si otra persona lo tomó antes, avisa quién.
  */
-export function TakeButton({ jobId, className, size = "md", onDone, primary, redirectTo }: { jobId: string; className?: string; size?: "sm" | "md" | "lg"; onDone?: () => void; primary?: boolean; redirectTo?: string }) {
+export function TakeButton({ jobId, className, size = "md", onDone, primary, redirectTo, inline = false }: { jobId: string; className?: string; size?: "sm" | "md" | "lg"; onDone?: () => void; primary?: boolean; redirectTo?: string; inline?: boolean }) {
   const router = useRouter();
   const [taken, setTaken] = useState(false);
   const [pending, start] = useTransition();
@@ -50,6 +50,21 @@ export function TakeButton({ jobId, className, size = "md", onDone, primary, red
       router.refresh();
     });
   };
+  if (inline)
+    return (
+      <button
+        type="button"
+        onClick={click}
+        disabled={pending || taken}
+        data-taken={taken || undefined}
+        aria-live="polite"
+        aria-label={taken ? "Pedido tomado" : pending ? "Tomando pedido" : "Tomar pedido"}
+        className={cn("jobs-take-inline inline-flex items-center gap-2 bg-transparent text-sm whitespace-nowrap text-warning disabled:cursor-wait", className)}
+      >
+        {taken ? <Check className="size-[18px]" strokeWidth={2.4} /> : <UserRound className="size-[18px]" strokeWidth={1.8} />}
+        <span className={taken ? "take-taken-label" : undefined}>{taken ? "Tomado" : pending ? "Tomando…" : "Por tomar"}</span>
+      </button>
+    );
   if (primary)
     return (
       <button type="button" onClick={click} disabled={pending} className={cn("press take inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-on-primary disabled:opacity-60", className)}>

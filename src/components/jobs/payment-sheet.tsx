@@ -1,4 +1,7 @@
 "use client";
+import { JobDialogSurface } from "./job-dialog-surface";
+
+import "./payment-skin.css";
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
@@ -17,6 +20,7 @@ import type { PaymentMethod } from "@/db/schema";
 import { DialogRoot } from "@/components/ui/dialog";
 import { Stepper } from "@/components/ui/stepper";
 import { DropZone } from "@/components/ui/drop-zone";
+import { DatePicker } from "@/components/ui/date-picker";
 
 /** Registrar pago (RF-14): ventana flotante (rediseño de Mark, 27/11). Desde la ficha, el trabajo ya viene elegido. */
 export function PaymentSheet({ open, onOpenChange, jobId, driveReady }: { open: boolean; onOpenChange: (v: boolean) => void; jobId: string | null; driveReady: boolean }) {
@@ -29,7 +33,7 @@ export function PaymentSheet({ open, onOpenChange, jobId, driveReady }: { open: 
 
 function Block({ icon, title, opt, children, className }: { icon: ReactNode; title: string; opt?: boolean; children: ReactNode; className?: string }) {
   return (
-    <section className={cn("rounded-xl border bg-surface px-4 py-4", className)}>
+    <section className={cn("payment-block rounded-xl border bg-surface px-4 py-4", className)}>
       <h3 className="mb-3 flex items-center gap-3 text-[16px] font-medium">
         <span className="text-muted [&>svg]:size-5">{icon}</span>
         {title}
@@ -64,6 +68,7 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
   }, [jobId]);
 
   const money = jobId && loaded?.id === jobId ? loaded : null;
+  const settled = money !== null && money.pending <= 0;
 
   useEffect(() => {
     if (!open) return;
@@ -74,6 +79,8 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
   const save = () =>
     start(async () => {
       if (!jobId) return void toast.error("Elige el trabajo");
+      if (!money) return void toast.error("Espera a que se cargue el saldo del trabajo.");
+      if (settled) return void toast.error("Este trabajo ya está pagado. No tiene saldo pendiente.");
       const r = await registerPayment({ jobId, amount, method, paidDate: day, operationNumber: op || undefined, note: note || undefined });
       if (!r.ok) return void toast.error(r.error);
       toast.success(r.data?.confirmed ? `Pago de ${formatMoney(amount)} registrado. Llegó al 50 %: el pedido pasó a Confirmado.` : `Pago de ${formatMoney(amount)} registrado.`);
@@ -87,18 +94,17 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
   return (
     <D.Portal>
       <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-      <D.Content
-        aria-describedby={undefined}
-        className="modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[1060px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+      <JobDialogSurface
+        className="payment-skin modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[1120px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
       >
         <header className="flex items-start justify-between gap-4 px-6 pt-5 pb-4">
           <div className="flex items-center gap-4">
-            <span className="grid size-[60px] shrink-0 place-items-center rounded-xl border bg-surface">
-              <Coins className="size-7 text-fg-2" strokeWidth={1.6} />
+            <span className="payment-heading-icon grid size-[60px] shrink-0 place-items-center rounded-2xl border border-info-line bg-info-soft">
+              <Coins className="size-7 text-info" strokeWidth={1.6} />
             </span>
             <div>
               <D.Title className="text-[24px] font-semibold tracking-[-0.02em]">Registrar pago</D.Title>
-              <p className="mt-1 text-[15px] text-muted">Registra un abono o pago total de un trabajo.</p>
+              <D.Description className="mt-1 text-[15px] text-muted">Registra un abono o pago total de un trabajo.</D.Description>
             </div>
           </div>
           <D.Close aria-label="Cerrar" className="press grid size-11 place-items-center rounded-lg border bg-surface text-muted hover-fine:hover:text-fg">
@@ -106,7 +112,7 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
           </D.Close>
         </header>
 
-        <div className="scroll-thin grid min-h-0 flex-1 gap-5 overflow-y-auto px-5 pb-5 md:grid-cols-[minmax(0,1fr)_310px]">
+        <div className="payment-layout scroll-thin grid min-h-0 flex-1 gap-5 overflow-y-auto px-5 pb-5 md:grid-cols-[minmax(0,1fr)_310px]">
           <div className="flex min-w-0 flex-col gap-4">
             <Block icon={<FileText strokeWidth={1.6} />} title="Trabajo">
               <div data-field="payJob" className="relative rounded-lg">
@@ -129,7 +135,7 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
                   </button>
                 </label>
                 {open && (
-                  <div className="pop-in absolute top-[calc(100%+6px)] right-0 left-0 z-10 max-h-64 origin-top overflow-y-auto rounded-lg border bg-surface shadow-[0_16px_40px_rgba(0,0,0,0.45)]">
+                  <div className="payment-block payment-results pop-in absolute top-[calc(100%+6px)] right-0 left-0 z-10 max-h-64 origin-top overflow-y-auto rounded-xl border bg-surface shadow-[0_16px_40px_rgba(0,0,0,0.45)]">
                     {hits.map((h) => (
                       <button
                         key={h.id}
@@ -156,11 +162,18 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
             </Block>
 
             <Block icon={<CircleDollarSign strokeWidth={1.6} />} title="Monto y medio de pago">
+              {settled && (
+                <p role="status" className="mb-4 flex items-start gap-2.5 rounded-xl border border-success-line bg-success-soft px-4 py-3 text-sm text-success">
+                  <CircleCheck className="mt-0.5 size-5 shrink-0" />
+                  <span><strong>Este trabajo ya está pagado.</strong> No tiene saldo pendiente para registrar otro pago. Elige otro trabajo.</span>
+                </p>
+              )}
+              <fieldset disabled={pending || !money || settled} className="min-w-0">
               <div className="grid gap-4 lg:grid-cols-[180px_minmax(0,1fr)]">
                 <div>
                   <p className="mb-2 text-[14px] text-muted">Monto a registrar</p>
                   <div data-field="payAmount" className="rounded-lg">
-                    <Stepper label="Monto a registrar" value={amount} step={1} prefix="S/" decimals={2} onChange={setAmount} className="h-11 bg-bg/60" />
+                    <Stepper label="Monto a registrar" value={amount} step={1} prefix="S/" decimals={2} onChange={setAmount} className="payment-amount h-12 bg-bg/60" />
                   </div>
                   {money && money.pending > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
@@ -175,7 +188,7 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
                 </div>
                 <div>
                   <p className="mb-2 text-[14px] text-muted">Medio de pago</p>
-                  <div role="radiogroup" aria-label="Medio de pago" className="flex flex-wrap gap-1.5">
+                  <div role="radiogroup" aria-label="Medio de pago" className="payment-methods flex flex-wrap gap-1.5">
                     {METHODS.map((m) => (
                       <button
                         key={m}
@@ -185,7 +198,7 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
                         onClick={() => setMethod(m)}
                         className={cn(
                           "press inline-flex h-11 items-center gap-2 rounded-lg border px-3 text-[14px] transition-colors",
-                          method === m ? "border-fg bg-line text-fg" : "bg-bg/60 text-fg-2 hover-fine:hover:border-border-strong",
+                          method === m ? "border-info-line bg-info-soft text-info" : "bg-bg/60 text-fg-2 hover-fine:hover:border-border-strong",
                         )}
                       >
                         <MethodIcon method={m} />
@@ -196,18 +209,19 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
                 </div>
               </div>
               <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
-                <label className="block">
+                <div className="block">
                   <span className="mb-2 flex items-center gap-2.5 text-[15px] font-medium">
                     <CalendarDays className="size-5 text-muted" strokeWidth={1.6} /> Fecha de pago
                   </span>
-                  <input
-                    type="date"
+                  <DatePicker
                     value={day}
+                    today={todayLima()}
                     max={todayLima()}
-                    onChange={(e) => setDay(e.target.value)}
-                    className="h-11 w-full rounded-lg border bg-bg/60 px-3.5 text-[15px] outline-none focus:border-muted dark:[color-scheme:dark]"
+                    onChange={setDay}
+                    label="Fecha de pago"
+                    className="payment-date w-full"
                   />
-                </label>
+                </div>
                 <label className="block">
                   <span className="mb-2 flex items-center gap-2.5 text-[15px] font-medium">
                     <Hash className="size-5 text-muted" strokeWidth={1.6} /> N.º de operación <span className="font-normal text-muted">(opcional)</span>
@@ -246,10 +260,11 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
                   className="w-full resize-y rounded-lg border bg-bg/60 px-3.5 py-2.5 text-[15px] outline-none placeholder:text-faint focus:border-muted"
                 />
               </label>
+              </fieldset>
             </Block>
           </div>
 
-          <aside className="flex flex-col gap-4">
+          <aside className="payment-summary flex min-w-0 flex-col gap-4">
             <Block icon={<FileText strokeWidth={1.6} />} title="Trabajo seleccionado">
               {money ? (
                 <div>
@@ -265,21 +280,21 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
               )}
             </Block>
             {money && (
-              <section className="overflow-hidden rounded-xl border bg-surface">
+              <section className="payment-block payment-block payment-balance overflow-hidden rounded-xl border bg-surface">
                 <h3 className="flex items-center gap-3 px-4 pt-4 pb-2 text-[16px] font-medium">
                   <Coins className="size-5 text-muted" strokeWidth={1.6} /> Estado de pago
                 </h3>
                 <div className="flex justify-between px-4 py-2 text-[15px]">
                   <span className="text-fg-2">Total del trabajo</span>
-                  <span className="font-semibold tabular-nums">{formatMoney(money.total)}</span>
+                  <span className="text-[20px] font-semibold tabular-nums">{formatMoney(money.total)}</span>
                 </div>
                 <div className="flex justify-between px-4 py-2 text-[15px] text-success">
                   <span>Pagado</span>
-                  <span className="font-semibold tabular-nums">{formatMoney(money.paid)}</span>
+                  <span className="text-[20px] font-semibold tabular-nums">{formatMoney(money.paid)}</span>
                 </div>
                 <div className={cn("flex justify-between px-4 py-2.5 text-[15px]", money.pending > 0 ? "bg-warning-soft text-warning" : "text-success")}>
                   <span>Pendiente</span>
-                  <span className="font-semibold tabular-nums">{formatMoney(money.pending)}</span>
+                  <span className="text-[22px] font-semibold tabular-nums">{formatMoney(money.pending)}</span>
                 </div>
                 {money.payments.length > 0 && (
                   <div className="border-t border-line px-4 py-2.5">
@@ -300,9 +315,11 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
                 )}
               </section>
             )}
-            <p className="flex gap-3 rounded-xl border bg-surface px-4 py-3.5 text-[13.5px] text-fg-2">
-              <Info className="mt-0.5 size-[18px] shrink-0 text-muted" />
-              {money && afterState ? (
+            <p className="payment-preview flex gap-3 rounded-2xl border border-info-line bg-info-soft px-4 py-3.5 text-[13.5px] text-fg-2">
+              <Info className="mt-0.5 size-[18px] shrink-0 text-info" />
+              {settled ? (
+                <span className="text-success">Pago completo. Este trabajo no necesita otro abono.</span>
+              ) : money && afterState ? (
                 <span>
                   El pago se registrará y lo pendiente quedará en <b className="font-semibold">{formatMoney(Math.max(0, money.total - after))}</b> ·{" "}
                   <span className={afterState === "pagado" ? "text-success" : afterState === "de_mas" ? "text-warning" : ""}>{PAY_STATE_LABEL[afterState]}</span>.
@@ -323,15 +340,15 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
             <button
               type="button"
               onClick={() => (!jobId ? flashField("payJob", "Elige el trabajo") : amount <= 0 ? flashField("payAmount", "Escribe el monto") : save())}
-              disabled={pending}
+              disabled={pending || !money || settled || amount <= 0}
               className="press inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-5 text-[15px] font-medium text-on-primary disabled:opacity-45"
             >
               <Check className="size-5" strokeWidth={2.2} />
-              {pending ? "Guardando…" : "Registrar pago"}
+              {pending ? "Guardando…" : settled ? "Trabajo pagado" : "Registrar pago"}
             </button>
           </div>
         </footer>
-      </D.Content>
+      </JobDialogSurface>
     </D.Portal>
   );
 }
@@ -411,11 +428,11 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
         onClick={() => (setCustom(false), setAmount(value))}
         className={cn(
           "press flex h-14 flex-col items-center justify-center rounded-lg border text-[13px] transition-colors",
-          on ? "border-warning bg-warning/10 text-fg" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
+          on ? "border-border-strong bg-hover text-fg" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
         )}
       >
         {label}
-        <span className={cn("mt-0.5 text-[15px] font-semibold tabular-nums", on && "text-warning")}>{formatMoney(value)}</span>
+        <span className={cn("mt-0.5 text-[15px] font-semibold tabular-nums", on && "text-fg")}>{formatMoney(value)}</span>
       </button>
     );
   };
@@ -423,9 +440,9 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
   return (
     <D.Portal>
       <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-      <D.Content
+      <JobDialogSurface
         aria-describedby={undefined}
-        className="modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[1080px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+        className="refund-skin modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[1080px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
       >
         <header className="flex items-start justify-between gap-4 px-6 pt-5 pb-4">
           <div>
@@ -447,13 +464,13 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
 
         {m ? (
           <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 [&>*]:shrink-0 pb-5">
-            <div className="grid items-center gap-4 rounded-xl border bg-surface px-5 py-4 md:grid-cols-[52px_minmax(0,1fr)_auto]">
+            <div className="payment-block grid items-center gap-4 rounded-xl border bg-surface px-5 py-4 md:grid-cols-[52px_minmax(0,1fr)_auto]">
               <span className="hidden size-[52px] place-items-center rounded-xl bg-line md:grid">
                 <FileText className="size-6 text-fg-2" strokeWidth={1.6} />
               </span>
               <div className="min-w-0 md:border-l md:border-line md:pl-5">
                 <p className="font-mono text-[14px] text-muted">{m.code}</p>
-                <p className="mt-0.5 truncate text-[20px] font-semibold">{m.title}</p>
+                <p className="mt-0.5 text-[20px] font-semibold break-words">{m.title}</p>
                 <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-fg-2">
                   <span className="inline-flex items-center gap-1.5">
                     <UserRound className="size-4 text-muted" /> {m.clientName}
@@ -479,11 +496,11 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
               </dl>
             </div>
 
-            <div>
-              <p className="mb-2.5 text-[17px] font-medium">
+            <div className="payment-block rounded-xl border bg-surface p-5">
+              <p className="mb-2.5 text-[18px] font-semibold">
                 Motivo <span className="text-danger">*</span>
               </p>
-              <div data-field="refundReason" role="radiogroup" aria-label="Motivo" className="grid gap-2.5 rounded-xl sm:grid-cols-4">
+              <div data-field="refundReason" role="radiogroup" aria-label="Motivo" className="grid gap-2.5 rounded-xl sm:grid-cols-2 xl:grid-cols-4">
                 {(Object.keys(REFUND_REASON) as RefundInput["reasonKind"][]).map((k) => {
                   const on = reason === k;
                   return (
@@ -500,9 +517,9 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
                           setAmount(over);
                         }
                       }}
-                      className={cn("press flex h-12 items-center gap-3 rounded-lg border px-4 text-[15px] transition-colors", on ? "border-warning bg-warning/10" : "bg-surface hover-fine:hover:border-border-strong")}
+                      className={cn("press flex min-h-12 items-center gap-3 rounded-lg border px-4 py-2.5 text-left text-[15px] transition-colors", on ? "border-border-strong bg-hover" : "bg-surface hover-fine:hover:border-border-strong")}
                     >
-                      <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border-2", on ? "border-warning bg-warning text-bg" : "border-muted")}>
+                      <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border-2", on ? "border-fg bg-fg text-bg" : "border-muted")}>
                         {on && <Check className="size-3" strokeWidth={3.5} />}
                       </span>
                       {REFUND_REASON[k]}
@@ -511,7 +528,7 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
                 })}
               </div>
               {reason === "quito_item" && m.items.length > 0 && (
-                <div className="enter mt-3 rounded-xl border bg-surface p-4">
+                <div className="payment-block enter mt-3 rounded-xl border bg-surface p-4">
                   <p className="mb-2.5 text-[15px] font-medium">
                     ¿Qué ítem quitó? <span className="font-normal text-muted">Toca uno o varios: el monto se llena solo y, al guardar, el ítem sale del pedido y el precio baja.</span>
                   </p>
@@ -527,10 +544,10 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
                           onClick={() => togglePick(it.id)}
                           className={cn(
                             "press grid grid-cols-[22px_64px_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors",
-                            on ? "border-warning bg-warning/10" : "bg-bg/40 hover-fine:hover:border-border-strong",
+                            on ? "border-border-strong bg-hover" : "bg-bg/40 hover-fine:hover:border-border-strong",
                           )}
                         >
-                          <span className={cn("grid size-5 place-items-center rounded-md border-2", on ? "border-warning bg-warning text-bg" : "border-muted")}>
+                          <span className={cn("grid size-5 place-items-center rounded-md border-2", on ? "border-fg bg-fg text-bg" : "border-muted")}>
                             {on && <Check className="size-3.5" strokeWidth={3} />}
                           </span>
                           <span className="rounded-md border bg-bg px-2 py-1 text-center font-mono text-[12.5px] text-muted">{it.code}</span>
@@ -541,7 +558,7 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
                               {it.done && " · ya hecho"}
                             </span>
                           </span>
-                          <span className={cn("text-[16px] font-semibold tabular-nums", on && "text-warning")}>{formatMoney(it.amount)}</span>
+                          <span className={cn("text-[16px] font-semibold tabular-nums", on && "text-fg")}>{formatMoney(it.amount)}</span>
                         </button>
                       );
                     })}
@@ -557,9 +574,9 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
               />
             </div>
 
-            <div className="flex flex-col gap-4 rounded-xl border border-warning-line bg-warning/5 p-5">
-              <p className="flex items-center gap-2.5 text-[16px] font-medium">
-                <Coins className="size-5 text-warning" strokeWidth={1.6} /> Detalles de la devolución
+            <div className="payment-block flex flex-col gap-4 rounded-xl border bg-surface p-5">
+              <p className="flex items-center gap-2.5 text-[18px] font-semibold">
+                <Coins className="size-5 text-muted" strokeWidth={1.6} /> Detalles de la devolución
               </p>
               <div className="grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_1fr_1fr_1fr] lg:items-end">
                 <div>
@@ -575,13 +592,13 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
                   onClick={() => setCustom(true)}
                   className={cn(
                     "press flex h-14 items-center justify-center rounded-lg border text-[14px] transition-colors",
-                    custom ? "border-warning bg-warning/10" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
+                    custom ? "border-border-strong bg-hover" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
                   )}
                 >
                   Otro monto
                 </button>
               </div>
-              <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_220px_180px]">
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_190px_160px]">
                 <div>
                   <p className="mb-2 text-[14px] text-muted">Método de devolución</p>
                   <div role="radiogroup" aria-label="Método de devolución" className="flex flex-wrap gap-2">
@@ -594,7 +611,7 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
                         onClick={() => setMethod(x)}
                         className={cn(
                           "press inline-flex h-11 items-center gap-2 rounded-lg border px-3.5 text-[14px] transition-colors",
-                          method === x ? "border-warning bg-warning/10 text-fg" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
+                          method === x ? "border-border-strong bg-hover text-fg" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong",
                         )}
                       >
                         <MethodIcon method={x} /> {METHOD_LABEL[x]}
@@ -602,16 +619,7 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
                     ))}
                   </div>
                 </div>
-                <label className="block">
-                  <span className="mb-2 block text-[14px] text-muted">Fecha de devolución</span>
-                  <input
-                    type="date"
-                    value={day}
-                    max={todayLima()}
-                    onChange={(e) => setDay(e.target.value)}
-                    className="h-11 w-full rounded-lg border bg-bg/60 px-3.5 text-[15px] outline-none focus:border-muted dark:[color-scheme:dark]"
-                  />
-                </label>
+                <div className="block"><span className="mb-2 block text-[14px] text-muted">Fecha de devolución</span><DatePicker value={day} onChange={setDay} max={todayLima()} today={todayLima()} label="Fecha de devolución" /></div>
                 <label className="block">
                   <span className="mb-2 block text-[14px] text-muted">N.º de operación</span>
                   <input
@@ -653,7 +661,7 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
               </button>
             )}
 
-            <div className="flex gap-4 rounded-xl border bg-surface px-5 py-4 text-[14px] text-fg-2">
+            <div className="payment-block flex gap-4 rounded-xl border bg-surface px-5 py-4 text-[14px] text-fg-2">
               <Info className="mt-0.5 size-5 shrink-0 text-muted" />
               <div>
                 <p className="mb-1.5 text-[16px] font-medium text-fg">Qué pasa al devolver</p>
@@ -673,7 +681,7 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
               {cancel ? "Cancelado · " : ""}devuelve {formatMoney(amount)} · pagado queda en {formatMoney(Math.max(0, after))}
             </span>
           </p>
-          <div className="flex gap-3">
+          <div className="refund-actions flex gap-3">
             <button type="button" onClick={close} className="press h-12 rounded-lg border bg-surface px-6 text-[15px] font-medium">
               Volver
             </button>
@@ -687,7 +695,7 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
             </button>
           </div>
         </footer>
-      </D.Content>
+      </JobDialogSurface>
     </D.Portal>
   );
 }

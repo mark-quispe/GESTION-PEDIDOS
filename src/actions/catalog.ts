@@ -1,8 +1,8 @@
 "use server";
 
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { jobs, clients } from "@/db/schema";
+import { jobs, clients, jobExtras, payments } from "@/db/schema";
 import { assertRole } from "@/lib/auth-guard";
 import { getTarifario, listExternos, type TarifaItem } from "@/lib/queries/catalog";
 import { getSettings } from "@/lib/settings";
@@ -42,11 +42,25 @@ export type JobPick = { id: string; code: string; title: string; clientName: str
 export async function searchOpenJobs(q: string): Promise<JobPick[]> {
   await assertRole();
   const term = q.trim().toLowerCase();
+  // Filtrar antes del límite: incluir extras y descontar devoluciones;
+  // los pagos anulados o eliminados no cuentan como cobrado.
+  const outstanding = sql`round((
+    ${jobs.price} + coalesce((
+      select sum(${jobExtras.amount}) from ${jobExtras}
+      where ${jobExtras.jobId} = ${jobs.id} and ${jobExtras.deletedAt} is null
+    ), 0) - coalesce((
+      select sum(case when ${payments.kind} = 'devolucion'
+        then -${payments.amount} else ${payments.amount} end)
+      from ${payments}
+      where ${payments.jobId} = ${jobs.id}
+        and ${payments.deletedAt} is null and ${payments.voidedAt} is null
+    ), 0)
+  )::numeric, 2) > 0`;
   const rows = await db
     .select({ id: jobs.id, code: jobs.code, title: jobs.title, clientName: clients.name, dueAt: jobs.dueAt, price: jobs.price })
     .from(jobs)
     .innerJoin(clients, eq(clients.id, jobs.clientId))
-    .where(and(isNull(jobs.deletedAt), ne(jobs.status, "cancelado")))
+    .where(and(isNull(jobs.deletedAt), ne(jobs.status, "cancelado"), outstanding))
     .limit(400);
   return rows
     .filter((r) => !term || `${r.code} ${r.clientName} ${r.title}`.toLowerCase().includes(term))

@@ -4,6 +4,7 @@ import "./globals.css";
 import "./fondo.css";
 import { themeScript } from "@/lib/theme";
 import { InlineScript } from "@/components/layout/inline-script";
+import { ScrollHoverGuard } from "@/components/layout/scroll-hover-guard";
 
 const workSans = Work_Sans({ variable: "--font-work-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
@@ -28,7 +29,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <InlineScript html={themeScript} />
       </head>
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full"><ScrollHoverGuard />{children}</body>
     </html>
   );
 }

@@ -1,0 +1,209 @@
+/* Base de colores y superficies compartida con las ventanas ya adaptadas. */
+:root[data-theme] .clients-skin {
+  background: var(--bg);
+  box-shadow: none;
+}
+:root[data-theme="light"] body:has(.clients-skin) { --bg: #f4f5f7; --grid: #eceef1; }
+.clients-skin .client-card,
+.clients-skin .client-kpi,
+.clients-skin .clients-directory {
+  border-radius: 16px;
+  box-shadow: var(--payment-shadow);
+}
+:root[data-theme="dark"] .clients-skin :is(.client-card, .client-kpi, .clients-directory) {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.clients-skin .client-avatar {
+  background: var(--info-soft);
+  border: 1px solid var(--info-line);
+  color: var(--info);
+}
+.clients-skin .clients-directory > header {
+  flex-shrink: 0;
+  border-color: var(--line);
+}
+.clients-skin .client-directory-rows {
+  overflow-x: hidden;
+  padding-top: 6px;
+}
+.clients-skin .client-directory-rows > div > p {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+.clients-skin .client-search:focus-within {
+  border-color: var(--info);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 14%, transparent);
+}
+.clients-skin .client-search { transition: border-color 150ms ease-out, box-shadow 150ms ease-out; }
+.clients-skin .client-list-item[aria-current="page"] {
+  background: var(--info-soft);
+  border-color: var(--info-line);
+}
+.clients-skin .client-profile > div:first-child { min-width: 0; flex: 1 1 280px; }
+.clients-skin .client-profile h2 { overflow-wrap: anywhere; }
+.clients-skin .client-profile > div:last-child { flex-wrap: wrap; }
+.clients-skin .client-kpi > span:last-child { min-width: 0; flex: 1; }
+.clients-skin .client-kpi > span:last-child > span:first-child { font-size: 24px; }
+.clients-skin .client-info-card { height: 240px; }
+.clients-skin .client-info-card > div:first-child { flex-shrink: 0; }
+.clients-skin .client-pref { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.clients-skin .client-pref > span:first-child { flex-shrink: 0; font-size: 13px; }
+.clients-skin .client-pref > span:last-child { overflow-wrap: anywhere; }
+.clients-skin .client-pref:last-of-type { border-bottom: none; padding-bottom: 0; }
+.clients-skin .client-table-scroll { padding: 8px; }
+.clients-skin .client-history table thead { background: color-mix(in srgb, var(--bg) 60%, var(--surface)); }
+.clients-skin .client-job-row > td:last-child { font-weight: 600; font-variant-numeric: tabular-nums; }
+.clients-skin .client-job-row a:focus-visible { outline-offset: 4px; border-radius: 3px; }
+.clients-skin .client-history tbody .client-job-row > td { transition: background-color 150ms ease-out; }
+.clients-skin .client-welcome { background: var(--surface); }
+.clients-skin .client-welcome h2 { max-width: 550px; line-height: 1.2; }
+
+/* Los formularios conservan su posición mientras se escribe. */
+.client-modal > header { margin-bottom: 0; }
+.client-modal > div.scroll-thin { padding-block: 20px; }
+.client-modal input.border,
+.client-modal textarea,
+.client-modal select { border-radius: 10px; }
+.client-modal select { color-scheme: dark; color: var(--fg); }
+:root[data-theme="light"] .client-modal select { color-scheme: light; }
+.client-modal [role="radio"][aria-checked="true"] { border-color: var(--info-line); background: var(--info-soft); color: var(--info); }
+.client-modal button[role="radio"] { transition: scale 220ms ease-out 60ms, background-color 150ms ease-out; }
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .clients-skin .client-card,
+  .clients-skin .client-kpi {
+    position: relative;
+    transition: scale 260ms cubic-bezier(0.32, 0.72, 0, 1),
+      height 320ms cubic-bezier(0.32, 0.72, 0, 1),
+      border-color 220ms ease-out, flex-grow 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .clients-skin .client-card[data-hover-priority] {
+    scale: 1.012;
+    z-index: 2;
+    border-color: var(--border-strong);
+  }
+  .clients-skin .client-info-card[data-hover-priority] { height: 280px; }
+  .clients-skin .client-info-grid:has(> [data-hover-priority]) > .client-card:not([data-hover-priority]) {
+    scale: 0.98;
+    height: 220px;
+  }
+  .clients-skin .client-list-item,
+  .clients-skin .client-observation,
+  .clients-skin .client-job-row {
+    position: relative;
+    transition: scale 220ms cubic-bezier(0.32, 0.72, 0, 1),
+      opacity 220ms ease-out, box-shadow 220ms ease-out, background-color 150ms ease-out;
+  }
+  .clients-skin .client-list-item:is([data-hover-priority], :focus-visible) {
+    scale: 1.035;
+    z-index: 2;
+    background: var(--hover);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  }
+  .clients-skin .client-row-list:has(.client-list-item:is([data-hover-priority], :focus-visible)) .client-list-item:not([data-hover-priority]):not(:focus-visible) { opacity: 0.25; }
+  .clients-skin .client-observation:is([data-hover-priority], :has(:focus-visible)) {
+    scale: 1.025;
+    z-index: 2;
+    background: var(--hover);
+    box-shadow: 0 6px 16px rgb(0 0 0 / 15%);
+  }
+  .clients-skin ul:has(.client-observation[data-hover-priority]) .client-observation:not([data-hover-priority]) { opacity: 0.25; }
+  .clients-skin .client-job-row:is([data-hover-priority], :has(:focus-visible)) {
+    scale: 1.012;
+    z-index: 1;
+    background: var(--hover);
+    box-shadow: 0 6px 16px rgb(0 0 0 / 12%);
+  }
+  .clients-skin tbody:has(.client-job-row[data-hover-priority]) .client-job-row:not([data-hover-priority]) { opacity: 0.25; }
+  .clients-skin .client-kpi[data-hover-priority] { scale: 1.025; z-index: 2; }
+  .clients-skin .client-kpis:has(> [data-hover-priority]) > :not([data-hover-priority]) { scale: 0.98; }
+  .clients-skin .client-profile button:not(:disabled),
+  .clients-skin .client-info-card button:not(:disabled),
+  .client-modal button:not(:disabled) {
+    transition: scale 180ms cubic-bezier(0.32, 0.72, 0, 1) 60ms, box-shadow 180ms ease-out;
+  }
+  .clients-skin .client-profile button:not(:disabled):hover,
+  .clients-skin .client-info-card button:not(:disabled):hover,
+  .client-modal button:not(:disabled):hover { scale: 1.06; }
+}
+@media (min-width: 1536px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .clients-skin .clients-detail .client-kpis { display: flex; }
+  .clients-skin .clients-detail .client-kpis > * { flex: 1 1 0; min-width: 0; }
+  .clients-skin .clients-detail .client-kpi[data-hover-priority] { flex-grow: 1.5; }
+}
+@media (max-width: 767px) {
+  .clients-skin .clients-directory { min-height: calc(100dvh - 120px); }
+  .clients-skin .client-profile { padding: 18px; }
+  .clients-skin .client-profile h2 { font-size: 26px; }
+  .clients-skin .client-profile > div:first-child { gap: 12px; }
+  .clients-skin .client-profile > div:last-child { width: 100%; }
+  .clients-skin .client-kpi { padding: 14px; gap: 10px; flex-wrap: wrap; }
+  .clients-skin .client-kpi > span:last-child > span:first-child { font-size: 22px; }
+  .clients-skin .client-info-card { height: 250px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .clients-skin, .clients-skin *, .client-modal, .client-modal * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Preferencias: formulario neutro, secciones estables y opciones con respuesta propia. */
+.payment-skin.client-prefs-modal {
+  max-width: 640px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--payment-shadow);
+  --info: var(--fg-2);
+  --info-line: var(--border-strong);
+  --info-soft: var(--hover);
+}
+.client-prefs-modal > header { padding: 22px 24px 18px; }
+.client-prefs-modal > header h2 { font-size: 22px; font-weight: 600; }
+.client-prefs-modal > header p { margin-top: 8px; overflow-wrap: anywhere; }
+.client-prefs-modal > .scroll-thin { padding: 20px 24px; }
+.client-prefs-modal > footer { padding: 16px 24px; gap: 10px; }
+.client-prefs-modal .prefs-heading-icon {
+  display: grid; place-items: center; width: 38px; height: 38px;
+  border: 1px solid var(--line); border-radius: 11px;
+  background: var(--hover); color: var(--fg-2); flex-shrink: 0;
+}
+.prefs-sections { display: flex; flex-direction: column; gap: 16px; }
+.prefs-section {
+  position: relative; min-width: 0; padding: 18px;
+  border: 1px solid var(--line); border-radius: 16px;
+  background: color-mix(in srgb, var(--hover) 25%, var(--surface));
+  box-shadow: 0 2px 8px rgb(0 0 0 / 8%);
+}
+.prefs-section-title { display: flex; align-items: center; gap: 9px; margin-bottom: 16px; font-size: 14px; font-weight: 600; }
+.prefs-section-title > span { display: grid; place-items: center; width: 27px; height: 25px; border-radius: 7px; background: var(--hover); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.prefs-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.prefs-suggestion { padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; color: var(--muted); background: var(--surface); }
+.client-prefs-modal input:focus,
+.client-prefs-modal textarea:focus { border-color: var(--border-strong); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fg) 8%, transparent); }
+.client-prefs-modal button[aria-pressed="true"] { background: var(--hover); border-color: var(--border-strong); color: var(--fg); }
+.prefs-context-table { width: 100%; margin-top: 16px; border-top: 1px solid var(--line); border-collapse: collapse; font-size: 12px; }
+.prefs-context-table th { padding: 9px 10px 9px 0; text-align: left; font-weight: 500; color: var(--fg-2); }
+.prefs-context-table th span { display: block; margin-top: 4px; font-size: 11px; font-weight: 400; color: var(--muted); }
+.prefs-context-table td { padding: 9px 0 9px 10px; text-align: right; vertical-align: top; color: var(--muted); overflow-wrap: anywhere; }
+.prefs-footnote { margin: 0 2px; font-size: 12px; line-height: 1.6; color: var(--muted); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .prefs-section { transition: scale 220ms ease-out 60ms, border-color 220ms ease-out, box-shadow 220ms ease-out; }
+  .prefs-section:hover { border-color: var(--border-strong); box-shadow: var(--payment-shadow); }
+  .prefs-section:hover:not(:focus-within) { scale: 1.012; z-index: 1; }
+  .prefs-suggestion:hover { background: var(--hover); color: var(--fg); }
+}
+@media (max-width: 639px) {
+  .client-prefs-modal > header, .client-prefs-modal > .scroll-thin, .client-prefs-modal > footer { padding-left: 16px; padding-right: 16px; }
+  .prefs-section { padding: 14px; }
+  .client-prefs-modal > footer > button:last-child { flex: 1; }
+}
+
+.clients-skin .client-tabs .sdk-segmented-item {
+  flex: 1 1 auto;
+  padding-inline: 8px;
+  font-size: 12px;
+  gap: 4px;
+}

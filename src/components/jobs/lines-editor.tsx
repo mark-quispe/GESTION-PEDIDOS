@@ -74,11 +74,24 @@ export function LinesEditor({
 
   return (
     <div className="flex flex-col gap-2">
+      <ItemPicker
+        tarifario={tarifario}
+        factor={factor}
+        cycle={cycle}
+        inJob={inJob}
+        onPick={(t) =>
+          setLines((prev) => {
+            const same = !t.isCustom && prev.find((l) => l.serviceItemId === t.id && !l.jobItemId);
+            if (same) return prev.map((l) => (l === same ? { ...l, quantity: l.quantity + 1 } : l));
+            return [...prev, lineFromItem(t)];
+          })
+        }
+      />
       {lines.length > 0 && (
-        <div className="overflow-hidden rounded-lg border bg-surface">
+        <div className="added-items overflow-hidden rounded-lg border bg-surface">
           {lines.map((l, i) =>
             l.isCustom ? (
-              <div key={l.key} className={cn("enter flex flex-col gap-2.5 px-3 py-3", i > 0 && "border-t border-line")}>
+              <div key={l.key} className={cn("added-item enter flex flex-col gap-2.5 px-3 py-3", i > 0 && "border-t border-line")}>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-[11px] text-muted">OT-01</span>
                   <span className="text-[13px] font-medium">Personalizado</span>
@@ -110,7 +123,7 @@ export function LinesEditor({
                 <p className="text-xs text-faint">Sin factor por ciclo. El recargo por urgencia se suma en el total.</p>
               </div>
             ) : (
-              <div key={l.key} className={cn("enter grid grid-cols-[52px_minmax(0,1fr)_112px_76px_84px] items-center gap-2.5 px-3 py-2", i > 0 && "border-t border-line")}>
+              <div key={l.key} className={cn("added-item enter grid grid-cols-[52px_minmax(0,1fr)_112px_76px_32px] items-center gap-2.5 px-3 py-2", i > 0 && "border-t border-line")}>
                 <span className="font-mono text-[11px] text-muted">{l.code}</span>
                 <span className="min-w-0">
                   <span className={cn("block truncate text-[13.5px]", l.done && "text-faint line-through")}>{l.name}</span>
@@ -130,9 +143,9 @@ export function LinesEditor({
                     title={lines.length === 1 ? "Agrega otro ítem antes de quitar el último" : `Quitar ${l.code} del pedido`}
                     disabled={lines.length === 1}
                     onClick={() => setLines((p) => p.filter((x) => x.key !== l.key))}
-                    className="press inline-flex h-7 items-center justify-center gap-1 rounded-md border border-danger-line px-2 text-xs text-danger hover-fine:enabled:hover:bg-danger-soft disabled:opacity-35"
+                    className="item-remove press inline-flex size-8 items-center justify-center rounded-md border border-danger-line text-danger hover-fine:enabled:hover:bg-danger-soft disabled:opacity-35"
                   >
-                    <Trash2 className="size-3.5" /> Quitar
+                    <Trash2 aria-hidden className="size-4" />
                   </button>
                 )}
               </div>
@@ -140,19 +153,7 @@ export function LinesEditor({
           )}
         </div>
       )}
-      <ItemPicker
-        tarifario={tarifario}
-        factor={factor}
-        cycle={cycle}
-        inJob={inJob}
-        onPick={(t) =>
-          setLines((prev) => {
-            const same = !t.isCustom && prev.find((l) => l.serviceItemId === t.id && !l.jobItemId);
-            if (same) return prev.map((l) => (l === same ? { ...l, quantity: l.quantity + 1 } : l));
-            return [...prev, lineFromItem(t)];
-          })
-        }
-      />
+
       {error && <p className="text-xs text-danger">{error}</p>}
     </div>
   );

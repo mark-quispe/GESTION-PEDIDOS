@@ -1,4 +1,5 @@
 "use client";
+import { Segmented } from "@/components/ui/segmented";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -191,28 +192,14 @@ export function LoadQuotesCard({ load, quotes, badge, className }: { load: Dashb
   const max = Math.max(1, ...load.map((l) => l.open));
   return (
     <section className={cn("enter flex min-h-0 flex-col overflow-hidden rounded-lg border bg-surface", className)}>
-      <h2 className="flex min-h-[45px] shrink-0 items-center justify-between gap-3 border-b py-2 pr-2.5 pl-4">
-        <div role="tablist" aria-label="Carga o cotizaciones" className="flex gap-0.5 rounded-[7px] border bg-bg p-0.5">
-          {(
-            [
-              ["carga", "Carga", null],
-              ["cotizaciones", "Cotizaciones", quotes.length],
-            ] as const
-          ).map(([k, label, n]) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={tab === k}
-              onClick={() => setTab(k)}
-              className={cn("press inline-flex h-[26px] items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium transition-colors duration-150", tab === k ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}
-            >
-              {label}
-              {n ? <span className="font-mono text-[11px] text-warning">{n}</span> : null}
-              {k === "cotizaciones" && !!badge && <span className="inline-grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-mono text-[10px] text-on-primary">{badge}</span>}
-            </button>
-          ))}
-        </div>
+      <h2 className="flex min-h-[45px] shrink-0 flex-wrap items-center justify-between gap-3 border-b py-2 pr-2.5 pl-4">
+        <Segmented className="home-quote-segments" label="Carga o cotizaciones" value={tab} onChange={setTab} size="sm" options={[
+          { value: "carga", label: "Carga" },
+          { value: "cotizaciones", label: <>Cotizaciones
+            {!!quotes.length && <span className="font-mono text-[11px] text-warning">{quotes.length}</span>}
+            {!!badge && <span className="inline-grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-mono text-[10px] text-on-primary">{badge}</span>}
+          </> },
+        ]} />
         <Link href="/trabajos" className="text-xs text-muted hover-fine:hover:text-fg">
           Ver en Trabajos →
         </Link>

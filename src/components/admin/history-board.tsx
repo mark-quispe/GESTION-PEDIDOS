@@ -1,4 +1,5 @@
 "use client";
+import { Segmented } from "@/components/ui/segmented";
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -99,25 +100,11 @@ export function HistoryBoard({ rows }: { rows: HistoryRow[] }) {
         <aside className="flex shrink-0 flex-col gap-[22px] lg:w-[230px]">
           <div>
             <p className="font-mono text-[11px] text-muted">FECHAS</p>
-            <div role="radiogroup" aria-label="Fechas" className="mt-2 inline-flex rounded-[7px] border bg-surface p-[3px]">
-              {(
-                [
-                  ["hoy", "Hoy"],
-                  ["7d", "7 días"],
-                  ["mes", "Mes"],
-                ] as [Range, string][]
-              ).map(([v, l]) => (
-                <button
-                  key={v}
-                  role="radio"
-                  aria-checked={range === v}
-                  onClick={() => setRange(v)}
-                  className={cn("press h-7 rounded-[5px] px-3 text-[13px] font-medium transition-colors", range === v ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}
-                >
-                  {l}
-                </button>
-              ))}
-            </div>
+            <Segmented<Range> label="Fechas" value={range} onChange={setRange} className="mt-2" options={[
+              { value: "hoy", label: "Hoy" },
+              { value: "7d", label: "7 días" },
+              { value: "mes", label: "Mes" },
+            ]} />
           </div>
           <div>
             <p className="font-mono text-[11px] text-muted">QUÉ</p>

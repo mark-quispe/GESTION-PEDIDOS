@@ -1,0 +1,77 @@
+.sdk-segmented-control {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: 12px;
+  background: #252525;
+  color: var(--muted);
+}
+.sdk-segmented-control[data-orientation="vertical"] { flex-direction: column; }
+.sdk-segmented-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  width: var(--segmented-control-indicator-width);
+  height: var(--segmented-control-indicator-height);
+  translate: var(--segmented-control-indicator-left) var(--segmented-control-indicator-top);
+  border-radius: 9px;
+  background: #353535;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 18%);
+  pointer-events: none;
+}
+:root[data-theme="light"] .sdk-segmented-control {
+  background: #edf1f7;
+}
+:root[data-theme="light"] .sdk-segmented-indicator {
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgb(16 24 40 / 8%), 0 1px 2px rgb(16 24 40 / 5%);
+}
+.sdk-segmented-item {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  gap: 6px;
+  height: 40px;
+  min-width: 0;
+  padding: 0 16px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 150ms, box-shadow 150ms;
+}
+.sdk-segmented-item[data-checked] { color: var(--fg); font-weight: 600; }
+.sdk-segmented-item[data-disabled] { opacity: .5; pointer-events: none; }
+.sdk-segmented-item[data-readonly] { cursor: default; }
+.sdk-segmented-item:focus-visible { outline: 2px solid var(--fg-2); outline-offset: 2px; }
+.sdk-segmented-item svg { width: 16px; height: 16px; flex-shrink: 0; pointer-events: none; }
+.sdk-segmented-item[data-icon-only] { flex: 0 0 auto; aspect-ratio: 1; padding: 0; }
+.sdk-segmented-control[data-orientation="vertical"] .sdk-segmented-item { flex: none; justify-content: flex-start; }
+.sdk-segmented-control[data-size="sm"] .sdk-segmented-item { height: 28px; padding-inline: 10px; font-size: 12px; }
+.sdk-segmented-control[data-size="lg"] .sdk-segmented-item { height: 40px; padding-inline: 20px; }
+@media (prefers-reduced-motion: no-preference) {
+  .sdk-segmented-control[data-ready] .sdk-segmented-indicator {
+    transition: translate 300ms cubic-bezier(.23,1,.32,1), width 300ms cubic-bezier(.23,1,.32,1), height 300ms cubic-bezier(.23,1,.32,1);
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  :root .sdk-segmented-item:not([data-readonly]):hover { color: var(--fg); }
+}
+@media (pointer: coarse) {
+  .sdk-segmented-control .sdk-segmented-item { min-height: 40px; }
+}
+@media (forced-colors: active) {
+  .sdk-segmented-control { border: 1px solid ButtonText; }
+  .sdk-segmented-indicator { border: 1px solid Highlight; }
+}

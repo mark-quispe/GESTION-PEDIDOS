@@ -63,7 +63,7 @@ export async function getProduction() {
   ]);
 
   const team: ProdPerson[] = people
-    .filter((u) => u.roles.includes("produccion") || u.roles.includes("admin"))
+
     .map((u) => ({
       key: `u:${u.id}`,
       id: u.id,

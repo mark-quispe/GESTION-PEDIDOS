@@ -1,10 +1,11 @@
 "use client";
+import { Segmented } from "@/components/ui/segmented";
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Search, X } from "lucide-react";
 import type { JobRow } from "@/lib/queries/jobs";
-import { normalizeText, STATUS_SHORT, statusTone, type Tone } from "@/lib/domain";
+import { normalizeText, STATUS_SHORT, type Tone } from "@/lib/domain";
 import { dayKey, dueLabel, todayLima, weekStart, addDays } from "@/lib/dates";
 import { formatMoney, cn } from "@/lib/utils";
 import { Dot, toneText } from "@/components/ui/badge";
@@ -47,7 +48,7 @@ export function filterRows(rows: JobRow[], tab: ListTab, q: string, resp?: strin
 }
 
 export function rowTone(r: JobRow): Tone {
-  return statusTone(r.status, r.late, !r.responsibleId && !r.externoId);
+  return r.urgency === "urgente" ? "danger" : r.urgency === "alta" ? "warning" : "muted";
 }
 
 function StatusCell({ r }: { r: JobRow }) {
@@ -227,26 +228,11 @@ export function ListControls({
           !compact && <Kbd className="hidden md:inline-flex">/</Kbd>
         )}
       </label>
-      <div role="tablist" aria-label="Qué trabajos ver" className="flex gap-0.5">
-        {(
-          [
-            ["curso", `En curso ${count}`],
-            ["finalizados", "Finalizados"],
-            ["todos", "Todos"],
-          ] as const
-        ).map(([k, label]) => (
-          <button
-            key={k}
-            role="tab"
-            type="button"
-            aria-selected={tab === k}
-            onClick={() => setTab(k)}
-            className={cn("press h-[34px] rounded-md px-3 text-[13px] font-medium transition-colors duration-150", tab === k ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Segmented label="Qué trabajos ver" value={tab} onChange={setTab} options={[
+        { value: "curso", label: `En curso ${count}` },
+        { value: "finalizados", label: "Finalizados" },
+        { value: "todos", label: "Todos" },
+      ]} />
     </div>
   );
 }

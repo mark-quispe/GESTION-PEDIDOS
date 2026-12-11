@@ -1,48 +1,41 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { cn } from "@/lib/utils";
+import { SegmentedControl, SegmentedControlItem } from "./ui-sdk-segmented-control";
 
-export type SegmentOption<T extends string> = { value: T; label: ReactNode; disabled?: boolean };
-
-/** Grupo de botones que se excluyen (Carga | Cotizaciones, En curso | Finalizados | Todos…). */
-export function Segmented<T extends string>({
-  value,
-  onChange,
-  options,
-  className,
-  size = "md",
-  label,
-}: {
+export type SegmentOption<T extends string> = {
   value: T;
-  onChange: (v: T) => void;
+  label: ReactNode;
+  disabled?: boolean;
+  id?: string;
+  controls?: string;
+};
+
+export function Segmented<T extends string>({
+  value, onChange, options, className, size = "md", label, orientation = "horizontal",
+}: {
+  value: T | null;
+  onChange: (value: T) => void;
   options: SegmentOption<T>[];
   className?: string;
   size?: "sm" | "md";
   label: string;
+  orientation?: "horizontal" | "vertical";
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cn("inline-flex gap-0.5 rounded-[7px] border bg-bg p-0.5", className)}>
-      {options.map((o) => {
-        const active = o.value === value;
-        return (
-          <button
-            key={o.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            disabled={o.disabled}
-            onClick={() => onChange(o.value)}
-            className={cn(
-              "press inline-flex items-center justify-center gap-1.5 rounded-[5px] px-2.5 font-medium whitespace-nowrap transition-colors duration-150",
-              size === "sm" ? "h-[26px] text-[12.5px]" : "h-8 text-[13px]",
-              active ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg",
-            )}
-          >
-            {o.label}
-          </button>
-        );
-      })}
-    </div>
+    <SegmentedControl<T>
+      aria-label={label}
+      orientation={orientation}
+      value={value}
+      onValueChange={(next) => { if (next !== null) onChange(next); }}
+      size={size === "sm" ? "sm" : "default"}
+      className={className}
+    >
+      {options.map((option) => (
+        <SegmentedControlItem key={option.value} value={option.value} disabled={option.disabled} id={option.id} aria-controls={option.controls}>
+          {() => option.label}
+        </SegmentedControlItem>
+      ))}
+    </SegmentedControl>
   );
 }

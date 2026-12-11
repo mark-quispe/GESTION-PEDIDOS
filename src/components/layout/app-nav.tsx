@@ -4,7 +4,7 @@ import "./nav-skin.css";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type ComponentType } from "react";
+import { useEffect, useRef, useState, useTransition, type ComponentType } from "react";
 import {
   CalendarDays,
   ChartColumn,
@@ -15,13 +15,11 @@ import {
   History,
   LayoutDashboard,
   LogOut,
-  Settings,
   Shapes,
   Trash2,
   UserCog,
   Users,
   Wallet,
-  Wrench,
   X,
 } from "lucide-react";
 import { logout, setViewAsEmployee } from "@/actions/session";
@@ -46,13 +44,12 @@ const STAFF_EXTRA: Item[] = [{ href: "/servicios", label: "Servicios", icon: Sha
 const ADMIN: Item[] = [
   { href: "/pagos", label: "Pagos", icon: Wallet },
   { href: "/estadisticas", label: "Estadísticas", icon: ChartColumn },
-  { href: "/usuarios", label: "Usuarios", icon: UserCog },
-  { href: "/produccion", label: "Producción", icon: Wrench },
+  { href: "/equipo", label: "Equipo", icon: UserCog },
+
   { href: "/servicios", label: "Servicios", icon: Shapes },
   { href: "/datos", label: "Datos", icon: Database },
   { href: "/eliminados", label: "Eliminados", icon: Trash2 },
   { href: "/historial", label: "Historial", icon: History },
-  { href: "/configuracion", label: "Configuración", icon: Settings },
 ];
 
 export type SystemStatus = {
@@ -102,8 +99,8 @@ function SystemCard({ status }: { status: SystemStatus }) {
           {status.label}
         </span>
       </header>
-      <Row label="Drive" value={status.drive} bad={!status.driveOk} href="/configuracion" />
-      <Row label="Respaldo diario" value={status.backup} bad={!status.backupOk} href="/configuracion/respaldo" />
+      <Row label="Drive" value={status.drive} bad={!status.driveOk} href="/datos?tab=drive" />
+      <Row label="Respaldo diario" value={status.backup} bad={!status.backupOk} href="/datos?tab=respaldo" />
       <div className="flex items-baseline justify-between gap-2 text-xs">
         <span className="text-muted">Contingencia</span>
         {status.contingency.href ? (
@@ -155,6 +152,36 @@ function useEyeShortcut(enabled: boolean, viewAsEmployee: boolean) {
 }
 
 export function Sidebar({ user, studioName, system }: { user: NavUser; studioName: string; system: SystemStatus | null }) {
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const root = navRef.current;
+    if (!root) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let active: Element | null = null;
+    let candidate: Element | null = null;
+    const schedule = (target: EventTarget | null) => {
+      const element = target instanceof Element ? target.closest("a.row, button") : null;
+      const next = element && root.contains(element) ? element : null;
+      if (candidate === next) return;
+      candidate = next;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        active?.removeAttribute("data-hover-priority");
+        next?.setAttribute("data-hover-priority", "");
+        active = next;
+      }, 60);
+    };
+    const over = (event: PointerEvent) => { if (event.pointerType === "mouse") schedule(event.target); };
+    const out = (event: PointerEvent) => { if (event.pointerType === "mouse") schedule(event.relatedTarget); };
+    root.addEventListener("pointerover", over);
+    root.addEventListener("pointerout", out);
+    return () => {
+      clearTimeout(timer);
+      active?.removeAttribute("data-hover-priority");
+      root.removeEventListener("pointerover", over);
+      root.removeEventListener("pointerout", out);
+    };
+  }, []);
   const pathname = usePathname();
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -168,7 +195,7 @@ export function Sidebar({ user, studioName, system }: { user: NavUser; studioNam
     });
 
   return (
-    <nav aria-label="Principal" className="nav-skin sticky top-0 hidden h-dvh w-[232px] shrink-0 flex-col border-r bg-side px-3.5 py-5 md:flex">
+    <nav ref={navRef} aria-label="Principal" className="nav-skin sticky top-0 hidden h-dvh w-[232px] shrink-0 flex-col border-r bg-side px-3.5 py-5 md:flex">
       <BrandTile name={studioName} className="mb-3.5 border-b px-1 pb-[18px]" />
       <div className="scroll-thin -mx-1 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1 pb-3">
       {showAdmin && <p className="mb-1 px-3 font-mono text-[11px] text-muted">Operación</p>}
@@ -183,8 +210,7 @@ export function Sidebar({ user, studioName, system }: { user: NavUser; studioNam
             <NavLink key={it.href} item={it} active={isActive(pathname, it.href)} />
           ))}
         </>
-      )}
-      </div>
+      )}      </div>
       <div className="flex flex-col gap-3 border-t pt-3.5">
         {showAdmin && system && <SystemCard status={system} />}
         <ThemeToggle className="self-start" />

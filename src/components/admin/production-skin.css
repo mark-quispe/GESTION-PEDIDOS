@@ -1,0 +1,52 @@
+:root[data-theme="light"] body:has(.production-board) { --bg: #f4f5f7; --grid: #eceef1; }
+:root[data-theme] .production-board { background: transparent; box-shadow: none; }
+.production-board > header { border: 0; background: transparent; padding-bottom: 0; margin-bottom: 0; }
+.production-board .production-hours h3 { font-size: 18px; font-weight: 600; }
+.production-board .production-hours > div > div:has(> .min-w-\[88px\]) { flex-wrap: wrap; gap: 12px; }
+:root[data-theme] .production-sheet { background: var(--bg); color: var(--fg); }
+.production-sheet > header { margin-bottom: 0; }
+.production-sheet input { max-width: 100%; }
+.production-sheet .bg-surface { border-radius: 16px; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .production-board :is(.production-person, .production-hours) {
+    position: relative;
+    transition: scale 240ms cubic-bezier(.32,.72,0,1), box-shadow 220ms, border-color 220ms;
+  }
+  .production-board .production-person[data-hover-priority] {
+    scale: 1.025;
+    z-index: 2;
+    border-color: var(--border-strong);
+  }
+  .production-board .production-hours[data-hover-priority] { border-color: var(--border-strong); }
+  .production-board .production-control[data-hover-priority] { scale: 1.06; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .production-board *, .production-sheet * { animation: none !important; transition: none !important; }
+}
+.production-person:focus-visible { outline: 2px solid var(--fg-2); outline-offset: 4px; }
+
+.production-team .production-table th {
+  background: var(--hover);
+  color: var(--muted);
+  padding: 12px 16px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.production-table th:first-child { border-radius: 14px 0 0 14px; }
+.production-table th:last-child { border-radius: 0 14px 14px 0; }
+.production-team .production-table td { padding: 16px; border-bottom: 1px solid var(--line); }
+.production-team .production-table tr.production-person { scale: 1; }
+.production-team .production-table tr[data-hover-priority] td { background: var(--hover); }
+.production-team .production-table tr:last-child td { border-bottom: 0; }
+
+.production-person-dialog .production-detail-row {
+  transition: background-color 150ms ease-out;
+}
+.production-person-dialog .production-detail-row:is(:hover, :focus-visible) {
+  background: var(--hover);
+}
+@media (max-width: 639px) {
+  .production-person-dialog > header,
+  .production-person-dialog > footer,
+  .production-person-dialog > .scroll-thin { padding: 16px; }
+}

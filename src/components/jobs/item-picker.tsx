@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Plus, Search, Sparkles } from "lucide-react";
 import type { TarifaItem } from "@/lib/queries/catalog";
 import { lineAmount, normalizeText } from "@/lib/domain";
-import { cn } from "@/lib/utils";
+import { cn, formatMoney } from "@/lib/utils";
 import { Kbd } from "@/components/jobs/bits";
 
 /**
@@ -31,6 +31,7 @@ export function ItemPicker({
   const first = tarifario.some((t) => t.isCustom) ? 1 : 0;
   const [hi, setHi] = useState(first);
   const input = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const custom = tarifario.find((t) => t.isCustom);
@@ -88,10 +89,13 @@ export function ItemPicker({
     listRef.current?.querySelector(`[data-i="${hi}"]`)?.scrollIntoView({ block: "nearest" });
   }, [hi]);
 
-  // Se queda la búsqueda: otro Enter suma una unidad más del mismo ítem.
+  // Cada selección cierra y limpia el buscador para mostrar el ítem agregado.
   const pick = (t: TarifaItem) => {
     onPick(t);
-    input.current?.select();
+    setQ("");
+    setHi(first);
+    setOpen(false);
+    requestAnimationFrame(() => addButton.current?.focus());
   };
 
   // Cerrado: botón «Agregar ítem» y buscador del tarifario lado a lado (Mark, 27/11). Escribir abre la lista.
@@ -99,6 +103,7 @@ export function ItemPicker({
     return (
       <div className="flex items-center gap-3">
         <button
+          ref={addButton}
           type="button"
           onClick={() => setOpen(true)}
           className="press inline-flex h-11 shrink-0 items-center gap-2 rounded-lg border bg-line/60 px-4 text-[15px] font-medium hover-fine:hover:border-border-strong"
@@ -128,8 +133,8 @@ export function ItemPicker({
     );
 
   return (
-    <div ref={box} className="modal overflow-hidden rounded-lg border bg-bg" data-state="open" data-esc-local>
-      <label className="flex h-11 items-center gap-3 border-b px-4">
+    <div ref={box} className="item-picker relative" data-esc-local>
+      <label className="flex h-11 items-center gap-3 rounded-lg border bg-bg/60 px-4 focus-within:border-info">
         <Search className="size-[18px] text-muted" />
         <input
           ref={input}
@@ -158,14 +163,15 @@ export function ItemPicker({
           aria-label="Buscar en el tarifario"
           className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint"
         />
-        <button type="button" onClick={() => setOpen(false)} className="font-mono text-[11px] text-faint">
-          esc
+        <button type="button" aria-label="Cerrar tarifario" onClick={() => setOpen(false)} className="text-muted">
+          <ChevronDown className="size-5 rotate-180" />
         </button>
       </label>
+      <div className="tarifario-panel pop-in absolute top-[calc(100%+6px)] right-0 left-0 z-30 overflow-hidden rounded-xl border bg-surface shadow-[0_16px_40px_rgba(0,0,0,0.3)]">
       <p className="px-3 pt-2 pb-1 font-mono text-[11px] text-faint">
         {q ? `«${q}» · ${results.length} ítems` : "Tarifario"}
       </p>
-      <div ref={listRef} role="listbox" aria-label="Ítems del tarifario" className="scroll-thin max-h-64 overflow-y-auto pb-1">
+      <div ref={listRef} role="listbox" aria-label="Ítems del tarifario" className="tarifario-options scroll-thin max-h-64 overflow-y-auto pb-1">
         {all.map((t, i) => {
           const n = inJob.get(t.id) ?? 0;
           const active = i === hi;
@@ -201,17 +207,18 @@ export function ItemPicker({
               aria-selected={active}
               onMouseEnter={() => setHi(i)}
               onClick={() => pick(t)}
-              className={cn("grid w-full grid-cols-[52px_minmax(0,1fr)_38px_92px_70px] items-center gap-2 px-3 py-[7px] text-left", active && "bg-hover")}
+              className={cn("flex w-full items-center gap-3 px-3.5 py-2.5 text-left", active && "bg-hover")}
             >
-              <span className="font-mono text-[11px] text-muted">{t.code}</span>
-              <span className="truncate text-[13px]">
-                {t.name}
-                {n > 0 && <span className="text-faint"> · ya está ×{n}</span>}
+              <span className="w-[60px] shrink-0 font-mono text-[12.5px] text-muted">{t.code}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm">{t.name}</span>
+                <span className="block truncate text-xs text-muted">
+                  {t.pricingMode === "ciclo" ? "Por ciclo" : "Precio fijo"} · {t.unit}
+                  {n > 0 && ` · ya está ×${n}`}
+                </span>
               </span>
-              <span className="font-mono text-[10.5px] text-faint">{t.pricingMode === "ciclo" ? "×C" : "FIJO"}</span>
-              <span className="truncate text-[11.5px] text-faint">{t.unit}</span>
-              <span className="text-right font-mono text-[12.5px]">
-                {lineAmount({ basePrice: t.basePrice, quantity: 1, pricingMode: t.pricingMode }, factor).toFixed(2)}
+              <span className="shrink-0 text-right text-xs text-muted tabular-nums">
+                {formatMoney(lineAmount({ basePrice: t.basePrice, quantity: 1, pricingMode: t.pricingMode }, factor))}
               </span>
             </button>
           );
@@ -224,6 +231,7 @@ export function ItemPicker({
         </span>
         <span className="ml-auto">{cycle ? `precio ya con el ciclo ${cycle}` : "elige el ciclo para ver el precio con su factor"}</span>
       </p>
+      </div>
     </div>
   );
 }

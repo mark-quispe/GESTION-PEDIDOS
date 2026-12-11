@@ -3,6 +3,13 @@
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 @custom-variant hover-fine (@media (hover: hover) and (pointer: fine));
+@custom-variant hover {
+  @media (hover: hover) {
+    &:where(:root *):hover {
+      @slot;
+    }
+  }
+}
 
 /*
  * Design final: Dark Minimalist en grises (#121212 #1d1d1d #292929 #363636 #a3a3a3 #ededed).
@@ -461,10 +468,6 @@
   }
 }
 
-/* Subrayado de la pestaña activa: aparece desde el centro. */
-.tab-underline {
-  animation: tab-in 220ms var(--ease-out);
-}
 @keyframes tab-in {
   from {
     transform: scaleX(0.4);
@@ -515,7 +518,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tab-underline,
   .step-pop,
   .check-mark,
   .pop-in {
@@ -547,76 +549,39 @@
     animation: none;
   }
 }
-/* Agenda: en los sin tomar, Tomar se despliega al pasar el mouse (siempre visible en táctil). */
-.agenda-pool .agenda-act {
-  max-height: 0;
-  overflow: hidden;
-  opacity: 0;
-  transform: translateY(-3px);
-  pointer-events: none;
-  transition:
-    max-height 180ms var(--ease-out),
-    margin-top 180ms ease-out,
-    opacity 150ms ease-out,
-    transform 180ms var(--ease-out);
-}
-.agenda-pool:hover .agenda-act,
-.agenda-pool:focus-within .agenda-act {
-  max-height: 40px;
-  margin-top: 6px;
-  opacity: 1;
-  transform: none;
-  pointer-events: auto;
-}
-@media (hover: none) {
-  .agenda-pool .agenda-act {
-    max-height: 40px;
-    margin-top: 6px;
-    opacity: 1;
-    transform: none;
-    pointer-events: auto;
-  }
-}
 
-
-/* Casilla que falta llenar: se ilumina en ámbar al intentar guardar (Mark, 28/11). */
+/* Campo pendiente: sacudida breve y contorno discreto. */
 @keyframes field-flash {
-  0%,
-  45% {
-    box-shadow:
-      0 0 0 2px var(--warning),
-      0 0 0 6px color-mix(in srgb, var(--warning) 22%, transparent);
-  }
-  100% {
-    box-shadow:
-      0 0 0 2px transparent,
-      0 0 0 6px transparent;
-  }
+  0%, 100% { translate: 0 0; }
+  20% { translate: -7px 0; }
+  38% { translate: 6px 0; }
+  54% { translate: -4px 0; }
+  70% { translate: 3px 0; }
+  85% { translate: -1px 0; }
 }
 .field-flash {
-  animation: field-flash 2s cubic-bezier(0.23, 1, 0.32, 1);
+  animation: field-flash 560ms ease-out;
+  outline: 1px solid color-mix(in srgb, var(--danger) 55%, var(--border));
+  outline-offset: 4px;
+  border-radius: 12px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .field-flash {
-    animation: none;
-    box-shadow: 0 0 0 2px var(--warning);
-  }
+  .field-flash { animation: none; }
 }
-
 /* «Enviado al cliente» palpita en Terminado: hay un trabajo listo por enviar (Mark, 28/11). */
 @keyframes send-pulse {
   0%,
   100% {
     transform: scale(1);
     box-shadow:
-      0 0 0 0 color-mix(in srgb, var(--warning) 85%, transparent),
-      0 0 0 0 color-mix(in srgb, var(--warning) 40%, transparent);
+      0 0 0 0 color-mix(in srgb, var(--border-strong) 55%, transparent),
+      0 0 0 0 color-mix(in srgb, var(--border-strong) 20%, transparent);
   }
   45% {
     transform: scale(1.07);
     box-shadow:
-      0 0 0 6px color-mix(in srgb, var(--warning) 45%, transparent),
-      0 0 26px 8px color-mix(in srgb, var(--warning) 35%, transparent);
+      0 0 0 6px color-mix(in srgb, var(--border-strong) 25%, transparent),
+      0 0 26px 8px color-mix(in srgb, var(--border-strong) 15%, transparent);
   }
   80% {
     transform: scale(1);
@@ -626,13 +591,73 @@
   }
 }
 .send-pulse {
-  outline: 2px solid var(--warning);
+  outline: 2px solid var(--border-strong);
   outline-offset: 2px;
   animation: send-pulse 1.4s cubic-bezier(0.23, 1, 0.32, 1) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .send-pulse {
     animation: none;
-    box-shadow: 0 0 0 2px var(--warning);
+    box-shadow: 0 0 0 2px var(--border-strong);
   }
+}
+
+/* Prueba Fog para acciones de Inicio, Clientes, Agenda y Trabajos. */
+:root[data-theme] :is(.fog-button, .fog-actions > button:last-child) {
+  background-color: #b4c1d1;
+  color: #111418;
+  border-color: #a6b4c6;
+}
+:root[data-theme] .fog-actions > button:last-child kbd {
+  background: rgb(17 20 24 / 9%);
+  color: #384453;
+  border-color: rgb(17 20 24 / 15%);
+}
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme] :is(.fog-button, .fog-actions > button:last-child):is(:hover, [data-hover-priority]) {
+    background-color: #c3cedc;
+    color: #111418;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .notice-shake[data-state="open"] {
+    animation: notice-shake 560ms ease-out both;
+  }
+}
+@keyframes notice-shake {
+  0% { opacity: 0; transform: translateX(0) scale(.97); }
+  20% { opacity: 1; transform: translateX(-7px) scale(1); }
+  38% { transform: translateX(6px); }
+  54% { transform: translateX(-4px); }
+  70% { transform: translateX(3px); }
+  85% { transform: translateX(-1px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+
+/* Los estados se leen por texto e icono. El color se reserva para urgencia. */
+:is(.home-skin, .agenda-skin, .jobs-skin) :is(.text-danger, .text-warning, .text-success, .text-info):not(.urgency-label):not(.urgency-label *):not(.summary-color):not(.summary-color *) {
+  color: var(--fg-2);
+}
+:is(.home-skin, .agenda-skin, .jobs-skin) :is([class*="bg-danger/"], [class*="bg-warning/"], [class*="bg-success/"], [class*="bg-info/"], .bg-danger-soft, .bg-warning-soft, .bg-success-soft, .bg-info-soft):not(.urgency-label):not(.urgency-label *):not(.summary-color):not(.summary-color *) {
+  background-color: var(--line);
+}
+:is(.home-skin, .agenda-skin, .jobs-skin) :is(.border-danger-line, .border-warning-line, .border-success-line, .border-info-line):not(.urgency-label):not(.urgency-label *):not(.summary-color):not(.summary-color *) {
+  border-color: var(--border);
+}
+
+/* Excepción aprobada: los accesos de filtros conservan su color de estado. */
+:root[data-theme] .jobs-skin .jobs-quick-filters .text-info { color: var(--info); }
+:root[data-theme] .jobs-skin .jobs-quick-filters .text-warning { color: var(--warning); }
+:root[data-theme] .jobs-skin .jobs-quick-filters .text-danger { color: var(--danger); }
+:root[data-theme] .jobs-skin .jobs-quick-filters .text-success { color: var(--success); }
+
+:root[data-theme] .jobs-skin .jobs-kpis :is(.text-info) { color: var(--info); }
+:root[data-theme] .jobs-skin .jobs-kpis :is(.text-warning) { color: var(--warning); }
+:root[data-theme] .jobs-skin .jobs-kpis :is(.text-danger) { color: var(--danger); }
+:root[data-theme] .jobs-skin .jobs-kpis :is(.text-success) { color: var(--success); }
+
+/* Tras desplazar, las listas conservan legibilidad hasta mover el mouse. */
+:root[data-hover-muted] :is(.row, .jobs-item, .jobs-group, .file-item, .client-list-item, .client-job-row, .agenda-card, .agenda-side-row, .pay-row, .pay-event, .sdk-segmented-item) {
+  opacity: 1 !important;
 }

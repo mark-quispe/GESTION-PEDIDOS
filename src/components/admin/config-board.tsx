@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type ReactNode } from "react";
+import { useContext, useRef, useState, useTransition, type ReactNode } from "react";
 import { AlertTriangle, ExternalLink, HardDrive, ImageUp, X } from "lucide-react";
 import { toast } from "sonner";
 import { disconnectDrive, setDriveRoot } from "@/actions/drive";
@@ -12,7 +12,9 @@ import type { DriveState } from "@/lib/drive";
 import { initials } from "@/lib/domain";
 import { dayKey, timeLima, todayLima } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { useEntryStagger } from "@/lib/use-entry-stagger";
 import { Switch } from "@/components/ui/switch";
+import { DrivePickerContext } from "./data-drive-dialog";
 import { openPicker } from "@/components/admin/google-picker";
 
 export type ConfigTab = "drive" | "estudio" | "respaldo" | "avisos";
@@ -32,12 +34,6 @@ type Studio = { studioName: string; whatsapp: string; contactEmail: string; acad
 type Backup = { enabled: boolean; lastAt: string | null; lastOk: boolean | null; lastCode: string | null };
 type Alerts = { quoteDays: number; pendingDays: number; driveFullGb: number; quoteOn: boolean; pendingOn: boolean; driveOn: boolean; backupFailed: boolean };
 
-const TABS: { v: ConfigTab; label: string }[] = [
-  { v: "drive", label: "Google Drive" },
-  { v: "estudio", label: "Estudio" },
-  { v: "respaldo", label: "Respaldo" },
-  { v: "avisos", label: "Avisos" },
-];
 const FLASH: Record<string, [string, "ok" | "error"]> = {
   conectado: ["Drive conectado. Ahora elige la carpeta raíz.", "ok"],
   cancelado: ["Cancelaste el permiso de Google.", "error"],
@@ -53,7 +49,7 @@ const dmy = (iso: string) => {
 };
 
 function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cn("enter flex flex-col rounded-lg border bg-surface px-[22px] py-5", className)}>{children}</section>;
+  return <section className={cn("design-card data-config-card flex flex-col bg-surface px-[22px] py-5", className)}>{children}</section>;
 }
 function Head({ title, sub, aside }: { title: string; sub: string; aside?: ReactNode }) {
   return (
@@ -76,7 +72,7 @@ function KV({ k, v, mono }: { k: string; v: ReactNode; mono?: boolean }) {
 }
 function Row({ title, sub, children }: { title: string; sub: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-t border-line py-3.5">
+    <div className="data-config-row flex items-center justify-between gap-4 border-t border-line py-3.5">
       <div>
         <p className="text-sm">{title}</p>
         <p className="mt-0.5 text-xs text-faint">{sub}</p>
@@ -103,50 +99,30 @@ function StatusPill({ tone, children }: { tone: "success" | "danger" | "muted"; 
   );
 }
 
-/** Configuración, igual al Design final: submenú Drive · Estudio · Respaldo · Avisos (RF-56). */
+/** Ajustes del estudio integrados en Datos; Drive también se monta en su ventana. */
 export function ConfigBoard({ tab, flash, meEmail, drive, studio, backup, alerts }: { tab: ConfigTab; flash: string | null; meEmail: string; drive: Drive; studio: Studio; backup: Backup; alerts: Alerts }) {
+  const root = useRef<HTMLDivElement>(null);
+  useEntryStagger(root, ".data-config-card", ".data-config-card");
   const msg = flash ? FLASH[flash] : null;
-  return (
-    <div className="flex flex-col gap-[18px] [&_*]:leading-[normal]">
-      <header>
-        <p className="font-mono text-[11px] text-muted">12 · Configuración</p>
-        <h1 className="mt-2 mb-1 text-[32px] font-medium tracking-[-0.025em]">Configuración</h1>
-        <p className="text-sm text-muted">Ajustes del estudio. Solo el administrador entra aquí.</p>
-      </header>
-      <div className="flex flex-col gap-7 md:flex-row">
-        <nav className="flex shrink-0 gap-0.5 overflow-x-auto md:w-[200px] md:flex-col">
-          {TABS.map((t) => (
-            <Link
-              key={t.v}
-              href={`/configuracion?tab=${t.v}`}
-              scroll={false}
-              className={cn("row flex items-center justify-between rounded-md px-3 py-[9px] text-sm whitespace-nowrap", tab === t.v ? "bg-line text-fg" : "text-muted")}
-            >
-              {t.label}
-              {t.v === "drive" && drive.state === "desconectado" && <span className="size-1.5 rounded-full bg-danger" />}
-            </Link>
-          ))}
-        </nav>
-        <div key={tab} className="flex min-w-0 flex-1 flex-col gap-4 md:max-w-[880px]">
-          {msg && <p className={cn("enter rounded-md border px-4 py-2.5 text-[13px]", msg[1] === "ok" ? "border-success-line text-success" : "border-danger-line text-danger")}>{msg[0]}</p>}
-          {tab === "drive" && <DriveTab drive={drive} meEmail={meEmail} />}
-          {tab === "estudio" && <StudioTab init={studio} />}
-          {tab === "respaldo" && <BackupTab backup={backup} drive={drive} />}
-          {tab === "avisos" && <AlertsTab init={alerts} />}
-        </div>
-      </div>
-    </div>
-  );
+  return <div ref={root} key={tab} className="data-config flex min-w-0 flex-col gap-5 [&_*]:leading-[normal]">
+    {msg && <p role="status" className={cn("rounded-lg border px-4 py-3 text-sm", msg[1] === "ok" ? "border-success-line text-success" : "border-danger-line text-danger")}>{msg[0]}</p>}
+    {tab === "drive" && <DriveTab drive={drive} meEmail={meEmail} />}
+    {tab === "estudio" && <StudioTab init={studio} />}
+    {tab === "respaldo" && <BackupTab backup={backup} drive={drive} />}
+    {tab === "avisos" && <AlertsTab init={alerts} />}
+  </div>;
 }
 
 /* ---------- Google Drive ---------- */
 
 function DriveTab({ drive, meEmail }: { drive: Drive; meEmail: string }) {
+  const setPickerOpen = useContext(DrivePickerContext);
   const router = useRouter();
   const [pending, start] = useTransition();
   const chooseFolder = () =>
     start(async () => {
       try {
+        setPickerOpen?.(true);
         const doc = await openPicker("folder", "Elige la carpeta raíz del estudio");
         if (!doc) return;
         const r = await setDriveRoot(doc.id);
@@ -155,6 +131,8 @@ function DriveTab({ drive, meEmail }: { drive: Drive; meEmail: string }) {
         router.refresh();
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "No se pudo abrir el selector de Google.");
+      } finally {
+        setPickerOpen?.(false);
       }
     });
   const icon = (

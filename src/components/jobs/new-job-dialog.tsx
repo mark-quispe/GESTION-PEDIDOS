@@ -1,5 +1,8 @@
 "use client";
 
+import "./payment-skin.css";
+import "./new-job-skin.css";
+
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import * as D from "@radix-ui/react-dialog";
@@ -289,14 +292,14 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
   const raw = [
     !!(client || (newClient?.name.trim() && newClient.whatsapp.replace(/\D/g, "").length >= 9)),
     !!(cycle && title.trim() && lines.length),
-    statusTouched && (status === "cotizacion" || (advanceValue + 0.004 >= round2(total / 2) && (who !== "externo" || !!externoId))),
+    !!lines.length && statusTouched && (status === "cotizacion" || (advanceValue + 0.004 >= round2(total / 2) && (who !== "externo" || !!externoId))),
     files.length > 0,
   ];
   const stepsDone = raw.map((d, i) => d && raw.slice(0, i).every(Boolean));
   const firstOpen = stepsDone.slice(0, 3).findIndex((d) => !d);
   const curStep = firstOpen === -1 ? 3 : firstOpen;
   const goSection = (i: number) => document.getElementById(`nj-sec-${i}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  const pick = (on: boolean) => (on ? "border-warning bg-warning/10 text-fg" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong");
+  const pick = (on: boolean) => (on ? "border-info-line bg-info-soft text-info" : "bg-bg/40 text-fg-2 hover-fine:hover:border-border-strong");
   const halfShort = status === "confirmado" && advanceValue + 0.004 < round2(total / 2);
   const dmy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
   const quick: [ReactNode, string, ReactNode][] = [
@@ -340,17 +343,17 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
       <D.Portal>
         <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
         <D.Content
-          aria-describedby={undefined}
-          className="modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[1240px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+          className="payment-skin new-job-skin modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[1240px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
         >
           <header className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-6 py-4">
             <div className="flex items-center gap-4">
-              <span className="grid size-[52px] shrink-0 place-items-center rounded-xl border bg-surface">
-                <ClipboardList className="size-6 text-fg-2" strokeWidth={1.6} />
+              <span className="new-job-heading-icon grid size-[52px] shrink-0 place-items-center rounded-2xl border border-info-line bg-info-soft">
+                <ClipboardList className="size-6 text-info" strokeWidth={1.6} />
               </span>
               <div>
                 <p className="font-mono text-[12px] text-muted">02 · Trabajos · nuevo</p>
                 <D.Title className="mt-1 text-[24px] font-semibold tracking-[-0.02em]">{cont ? (cont.retake ? "Nuevo pedido desde este" : "Continuar en nuevo trabajo") : "Registrar pedido"}</D.Title>
+                <D.Description className="sr-only">Selecciona el cliente, detalla el pedido y configura su entrega y cobro.</D.Description>
               </div>
             </div>
             <ol aria-label="Pasos" className="hidden flex-1 items-start justify-center md:flex">
@@ -369,6 +372,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                     <button
                       type="button"
                       aria-label={`Ir a ${s}`}
+                      aria-current={cur ? "step" : undefined}
                       onClick={() => goSection(i)}
                       className={cn(
                         "press relative z-[1] grid size-7 place-items-center rounded-full text-[13px] font-semibold tabular-nums transition-[background-color,border-color,color,transform] duration-300",
@@ -388,8 +392,8 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
             </D.Close>
           </header>
 
-          <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_340px]">
-            <div className="scroll-thin flex min-h-0 flex-col gap-4 overflow-y-auto p-5 [&>*]:shrink-0">
+          <div className="new-job-layout grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <div className="new-job-main scroll-thin flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-5 [&>*]:shrink-0">
               {cont && (
                 <div className="flex items-start gap-3 rounded-xl border bg-surface px-4 py-3 text-[14px]">
                   <Link2 className="mt-0.5 size-4 shrink-0 text-fg-2" />
@@ -434,7 +438,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                 )}
               </Section>
 
-              <Section id={1} n="02" title="Pedido">
+              <Section id={1} n="02" title="Pedido" blurred={curStep < 1}>
                 <div>
                   <p className="mb-2 flex items-center justify-between text-[14px] text-fg-2">
                     <span>
@@ -463,12 +467,13 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                     <Textarea value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Vivienda de 2 niveles: plano cero, 2 cortes, 2 elevaciones…" className="min-h-[68px]" />
                   </Field>
                 </div>
-              </Section>
-
-              <Section id={2} n="03" title="Lo que se cobra">
                 <div data-field="items" className="-m-1.5 rounded-xl p-1.5">
                   <LinesEditor lines={lines} setLines={setLines} tarifario={data.tarifario} factor={factor} cycle={cycle} error={errors.items} />
                 </div>
+              </Section>
+
+              <Section id={2} n="03" title="COBRO" blurred={curStep < 2}>
+
                 <div className="flex flex-wrap items-center gap-4">
                   <span className="text-[14px] text-fg-2">
                     Adicional por complejidad <span className="text-[13px] text-faint">opcional</span>
@@ -478,7 +483,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                 <div className="grid gap-4 md:grid-cols-[auto_auto_minmax(0,1fr)] md:items-end">
                   <div>
                     <p className="mb-2 text-[14px] text-fg-2">Fecha de entrega</p>
-                    <DatePicker value={dueDay} onChange={setDueDay} min={todayLima()} today={todayLima()} label="Fecha de entrega" />
+                    <DatePicker value={dueDay} onChange={setDueDay} min={todayLima()} today={todayLima()} label="Fecha de entrega" className="payment-date" />
                   </div>
                   <div>
                     <p className="mb-2 text-[14px] text-fg-2">Hora</p>
@@ -503,6 +508,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                           type="button"
                           role="radio"
                           aria-checked={urgency === u}
+                          data-urgency={u}
                           onClick={() => changeUrgency(u)}
                           className={cn("press flex h-11 flex-col items-center justify-center rounded-lg border transition-colors", pick(urgency === u))}
                         >
@@ -513,7 +519,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-4 rounded-xl border bg-bg/40 px-4 py-3.5">
+                <div className="new-job-total flex items-center gap-4 rounded-xl border border-warning-line bg-warning-soft px-4 py-3.5">
                   <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-warning/15 text-warning">
                     <Coins className="size-5" strokeWidth={1.8} />
                   </span>
@@ -529,7 +535,8 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                 <div className="grid gap-2 sm:grid-cols-[150px_1fr_1fr] sm:items-center">
                   <span className="text-[14px] text-fg-2">Estado inicial</span>
                   {(["cotizacion", "confirmado"] as const).map((v) => (
-                    <button key={v} type="button" aria-pressed={status === v} onClick={() => (setStatus(v), setStatusTouched(true))} className={cn("press h-11 rounded-lg border text-[15px] font-medium transition-colors", pick(status === v))}>
+                    <button key={v} type="button" data-status={v} aria-pressed={status === v} onClick={() => (setStatus(v), setStatusTouched(true))} className={cn("new-job-status press inline-flex h-11 items-center justify-center gap-2 rounded-lg border text-[15px] font-medium transition-colors", pick(status === v))}>
+                      {v === "confirmado" && status === v && <Check aria-hidden className="status-check size-4" strokeWidth={2.5} />}
                       {v === "cotizacion" ? "Cotización" : "Confirmado"}
                     </button>
                   ))}
@@ -575,7 +582,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                                   type="button"
                                   aria-pressed={on}
                                   onClick={() => (setAdvanceTouched(true), setAdvance(v))}
-                                  className={cn("press h-11 rounded-lg border px-4 text-[15px] font-semibold transition-colors", pick(on))}
+                                  className={cn("advance-shortcut press h-11 rounded-lg border px-4 text-[15px] font-semibold transition-colors", pick(on))}
                                 >
                                   {l}
                                 </button>
@@ -592,7 +599,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                       </div>
                       <div>
                         <p className="mb-2 text-[14px] text-fg-2">Medio de pago</p>
-                        <div role="radiogroup" aria-label="Medio de pago" className="flex flex-wrap gap-1.5">
+                        <div role="radiogroup" aria-label="Medio de pago" className="payment-methods flex flex-wrap gap-1.5">
                           {METHODS.map((m) => (
                             <button
                               key={m}
@@ -656,7 +663,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                 )}
               </Section>
 
-              <Section id={3} n="04" title="Lo que mandó el cliente" aside={<span className="text-[13px] font-normal text-faint">opcional</span>}>
+              <Section id={3} n="04" title="ARCHIVOS ADJUNTOS" blurred={curStep < 3} aside={<span className="text-[13px] font-normal text-faint">opcional</span>}>
                 {files.length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {files.map((f, i) => (
@@ -677,7 +684,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                     const fs = [...e.dataTransfer.files];
                     if (fs.length) setFiles((p) => [...p, ...fs]);
                   }}
-                  className="flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-border-strong bg-bg/30 px-4 py-3.5"
+                  className="file-drop-zone flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-border-strong bg-bg/30 px-4 py-3.5"
                 >
                   <UploadCloud className="size-6 shrink-0 text-muted" strokeWidth={1.6} />
                   <span className="min-w-0 flex-1">
@@ -704,7 +711,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
               </Section>
             </div>
 
-            <aside className="scroll-thin flex min-h-0 flex-col gap-3.5 overflow-y-auto border-t border-line p-5 lg:border-t-0 lg:border-l">
+            <aside className="new-job-summary scroll-thin flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto border-t border-line p-5 lg:border-t-0 lg:border-l">
               <SideCard icon={<Tag />} title="Código">
                 <p className="font-mono text-[22px]">
                   {prefixPreview}
@@ -731,7 +738,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                   ))}
                 </dl>
               </SideCard>
-              <div className="mt-auto flex flex-wrap gap-2 pt-2">
+              <div className="new-job-actions mt-auto flex flex-wrap gap-2 pt-2">
                 <Button size="md" onClick={() => setSummary(summaryData)} disabled={lines.length === 0}>
                   <FileText /> Resumen
                 </Button>
@@ -866,9 +873,9 @@ function PastJobs({ jobs, linked, onLink, onUnlink }: { jobs: ClientContext["fin
 
 const FIELD_ORDER = ["clientId", "newClient", "cycle", "title", "items", "dueDate", "externoId"];
 
-function Section({ id, n, title, aside, children }: { id: number; n: string; title: string; aside?: ReactNode; children: ReactNode }) {
+function Section({ id, n, title, aside, children, blurred = false }: { id: number; n: string; title: string; aside?: ReactNode; children: ReactNode; blurred?: boolean }) {
   return (
-    <section id={`nj-sec-${id}`} className="flex scroll-mt-4 flex-col gap-4 rounded-xl border bg-surface p-4">
+    <section id={`nj-sec-${id}`} data-step-blurred={blurred} className="payment-block new-job-section flex min-w-0 scroll-mt-4 flex-col gap-4 rounded-xl border bg-surface p-4">
       <h3 className="flex items-center gap-3 text-[18px] font-semibold">
         <span className="rounded-md bg-line px-2 py-0.5 font-mono text-[13px] text-fg-2">{n}</span>
         <span className="flex-1">{title}</span>
@@ -881,7 +888,7 @@ function Section({ id, n, title, aside, children }: { id: number; n: string; tit
 
 function SideCard({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
-    <div className="rounded-xl border bg-surface px-4 py-3.5">
+    <div className="payment-block new-job-card rounded-xl border bg-surface px-4 py-3.5">
       <p className="mb-2.5 flex items-center gap-3 text-[15px] font-medium">
         <span className="text-fg-2 [&>svg]:size-5">{icon}</span>
         {title}

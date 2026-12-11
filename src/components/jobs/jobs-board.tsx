@@ -1,15 +1,18 @@
 "use client";
+import { cloneElement, type ReactElement, type CSSProperties } from "react";
 
 import "./jobs-skin.css";
 
+import { CategoryGlyph } from "./category-glyph";
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
-import { Hourglass, AlertCircle, Ban, CalendarDays, Check, ChevronDown, ChevronRight, ChevronsUp, CircleCheck, CircleDashed, Clock3, Coins, Diamond, FileText, Flag, LayoutGrid, Layers, ListFilter, Search, UserRound, X, Zap } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { History, Hourglass, AlertCircle, Ban, CalendarDays, Check, ChevronDown, ChevronRight, CircleCheck, CircleDashed, Clock3, Coins, FileText, Flag, LayoutGrid, Layers, Search, UserRound, X } from "lucide-react";
 import type { JobRow } from "@/lib/queries/jobs";
-import { METHOD_LABEL, METHODS, normalizeText, STATUS_LABEL, STATUS_SHORT, URGENCY_LABEL } from "@/lib/domain";
-import type { JobStatus, PaymentMethod, Urgency } from "@/db/schema";
+import { normalizeText, STATUS_SHORT, URGENCY_LABEL } from "@/lib/domain";
+import type { Urgency } from "@/db/schema";
 import { addDays, dayKey, dueLabel, todayLima, weekStart } from "@/lib/dates";
 import { cn, formatMoney } from "@/lib/utils";
+import { DeliveryCalendar } from "@/components/jobs/delivery-calendar";
 import { Avatar, TakeButton } from "@/components/jobs/bits";
 import { JobActionButtons } from "@/components/jobs/job-buttons";
 import { useSearchKey } from "@/components/jobs/job-list";
@@ -20,6 +23,7 @@ type Filter = "todos" | "curso" | "cotizados" | "cobrar" | "tomar" | "atrasados"
 const isClosed = (r: JobRow) => r.status === "finalizado" || r.status === "cancelado";
 const isPool = (r: JobRow) => !r.responsibleId && !r.externoId && ["confirmado", "en_proceso", "correcciones"].includes(r.status);
 
+const filterColor = (key: string) => key === "tomar" || key === "cobrar" ? "var(--warning)" : key === "atrasados" ? "var(--danger)" : key === "terminados" || key === "finalizados" ? "var(--success)" : key === "mios" || key === "aprobar" || key === "curso" ? "var(--info)" : "var(--muted)";
 const FILTERS: { k: Filter; label: string; icon: ReactNode; test: (r: JobRow, meId?: string) => boolean; hidden?: boolean; sub?: string }[] = [
   { k: "todos", label: "Todos", icon: <LayoutGrid className="size-[18px]" />, test: () => true },
   { k: "mios", label: "Mis trabajos", icon: <UserRound className="size-[18px] text-info" />, test: (r, meId) => r.responsibleId === meId },
@@ -52,24 +56,15 @@ function groups(rows: JobRow[]): Group[] {
 
 /* ---------- Celdas ---------- */
 
-function dotClass(r: JobRow) {
-  if (r.late) return "bg-danger";
-  if (isPool(r) || r.status === "cotizacion" || r.status === "correcciones") return "bg-warning";
-  if (r.status === "en_proceso" || r.status === "en_revision") return "bg-info";
-  if (r.status === "terminado") return "bg-fg";
-  if (r.status === "finalizado") return "bg-success";
-  return "bg-faint";
-}
-
 function Estado({ r }: { r: JobRow }) {
   const st = r.status;
   const look =
     st === "en_proceso" || st === "en_revision"
-      ? { cls: "border-info-line bg-info-soft text-info", icon: <CircleDashed className="size-4" strokeWidth={2} /> }
+      ? { cls: "border-border bg-line text-muted", icon: <CircleDashed className="size-4" strokeWidth={2} /> }
       : st === "terminado" || st === "finalizado"
-        ? { cls: "border-success-line bg-success-soft text-success", icon: <CircleCheck className="size-4" strokeWidth={2} /> }
+        ? { cls: "border-border bg-line text-muted", icon: <CircleCheck className="size-4" strokeWidth={2} /> }
         : st === "cotizacion" || st === "correcciones"
-          ? { cls: "border-warning-line bg-warning-soft text-warning", icon: <FileText className="size-4" strokeWidth={2} /> }
+          ? { cls: "border-border bg-line text-muted", icon: <FileText className="size-4" strokeWidth={2} /> }
           : st === "cancelado"
             ? { cls: "text-faint", icon: <Ban className="size-4" strokeWidth={2} /> }
             : { cls: "text-fg-2", icon: <CircleCheck className="size-4" strokeWidth={2} /> };
@@ -79,7 +74,8 @@ function Estado({ r }: { r: JobRow }) {
         {look.icon}
         <span className="truncate" title={STATUS_SHORT[st]}>{st === "terminado" ? "Terminado" : STATUS_SHORT[st]}</span>
       </span>
-      {isPool(r) && r.itemsDone > 0 && r.itemsDone < r.itemsTotal && <span className="pl-1 text-xs text-warning">falta {r.itemsTotal - r.itemsDone} de {r.itemsTotal}</span>}
+      {st === "terminado" && <span className="pl-1 text-[10px] font-semibold tracking-wide text-muted">LISTO PARA ENVIAR</span>}
+      {isPool(r) && r.itemsDone > 0 && r.itemsDone < r.itemsTotal && <span className="pl-1 text-xs text-muted">falta {r.itemsTotal - r.itemsDone} de {r.itemsTotal}</span>}
     </span>
   );
 }
@@ -88,74 +84,31 @@ function Asignado({ r, canTake }: { r: JobRow; canTake: boolean }) {
   const name = r.externoName ?? r.responsibleName;
   if (name)
     return (
-      <span className="inline-flex min-w-0 items-center gap-2.5 text-sm text-fg-2">
-        <Avatar name={name} ext={!!r.externoName} className="size-7 text-[10px]" />
-        <span className="truncate max-2xl:md:hidden" title={name}>{r.externoName ? `${name.split(" ")[0]} · externo` : name}</span>
+      <span className="flex w-full min-w-0 items-start gap-2.5 text-sm text-fg-2">
+        <Avatar name={name} ext={!!r.externoName} className="size-7 shrink-0 text-[10px]" />
+        <span className="min-w-0 flex-1 whitespace-normal break-words [overflow-wrap:anywhere]" title={name}>{r.externoName ? `${name.split(" ")[0]} · externo` : name}</span>
       </span>
     );
   if (isPool(r))
     return (
-      <span className="reveal inline-flex items-center gap-2.5">
-        <span className="inline-flex items-center gap-2 text-sm whitespace-nowrap text-warning">
+      canTake ? <TakeButton jobId={r.id} inline redirectTo={`/trabajos/${r.code}`} /> :
+        <span className="inline-flex items-center gap-2 text-sm whitespace-nowrap text-muted">
           <UserRound className="size-[18px]" strokeWidth={1.8} />
           <span className="max-2xl:md:hidden">Por tomar</span>
         </span>
-        {canTake && (
-          <span className="act">
-            <TakeButton jobId={r.id} />
-          </span>
-        )}
-      </span>
     );
   return <span className="text-sm text-faint">—</span>;
 }
 
-function Pago({ r }: { r: JobRow }) {
-  if (r.status === "cancelado") return <span className="text-sm text-faint">—</span>;
-  if (r.status !== "cotizacion" && r.pending <= 0.004)
-    return (
-      <span className="inline-flex h-7 items-center gap-1.5 rounded-full border border-success-line bg-success-soft px-2.5 text-[13px] text-success">
-        <CircleCheck className="size-4" strokeWidth={2} />
-        Pagado
-      </span>
-    );
+export function Prioridad({ u, className }: { u: Urgency; className?: string; full?: boolean }) {
   return (
-    <span className={cn("inline-flex items-center gap-2 text-sm font-semibold whitespace-nowrap tabular-nums", r.status === "cotizacion" && "font-normal text-muted")}>
-      <Coins className="size-[18px] text-muted" strokeWidth={1.8} />
-      {formatMoney(r.status === "cotizacion" ? r.total : r.pending)}
+    <span title={URGENCY_LABEL[u]} className={cn("urgency-label inline-flex items-center gap-2 text-[13px] font-medium whitespace-nowrap text-fg-2", className)}>
+      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", u === "urgente" ? "bg-danger" : u === "alta" ? "bg-warning" : "bg-muted")} />
+      {URGENCY_LABEL[u]}
     </span>
   );
 }
 
-function Entrega({ r }: { r: JobRow }) {
-  const today = dayKey(r.dueAt) === todayLima();
-  return (
-    <span className={cn("inline-flex items-center gap-2 text-sm whitespace-nowrap", today && !r.late && !isClosed(r) ? "text-warning" : "text-fg-2")}>
-      <CalendarDays className="size-[18px] text-muted" strokeWidth={1.8} />
-      {isClosed(r) ? dueLabel(r.finishedAt ?? r.dueAt) : dueLabel(r.dueAt)}
-    </span>
-  );
-}
-
-/* ---------- Prioridad (columna y filtro, pedido de Mark 27/11) ---------- */
-
-const PRIO: Record<Urgency, { cls: string; icon: ReactNode }> = {
-  urgente: { cls: "bg-danger/20 text-danger border-transparent", icon: <Zap className="size-4" strokeWidth={2.2} /> },
-  alta: { cls: "bg-warning/20 text-warning border-transparent", icon: <ChevronsUp className="size-4" strokeWidth={2.2} /> },
-  normal: { cls: "bg-line text-fg-2 border-transparent", icon: <Diamond className="size-3.5" strokeWidth={2.2} /> },
-};
-
-export function Prioridad({ u, className, full }: { u: Urgency; className?: string; full?: boolean }) {
-  return (
-    <span title={URGENCY_LABEL[u]} className={cn("inline-flex h-7 items-center gap-1.5 rounded-full border px-2 text-[13px] font-medium whitespace-nowrap 2xl:px-2.5", full && "px-2.5", PRIO[u].cls, className)}>
-      {PRIO[u].icon}
-      <span className={full ? undefined : "hidden 2xl:inline"}>{URGENCY_LABEL[u]}</span>
-    </span>
-  );
-}
-
-type Entrega = "atrasado" | "hoy" | "manana" | "semana" | "despues";
-const ENTREGA_LABEL: Record<Entrega, string> = { atrasado: "Atrasados", hoy: "Hoy", manana: "Mañana", semana: "Esta semana", despues: "Más adelante" };
 
 type Opt = { value: string; label: string };
 
@@ -200,7 +153,6 @@ function Drop({ label, options, value, onChange }: { label: string; options: Opt
   );
 }
 
-const GRID = "md:grid-cols-[10px_minmax(0,1.7fr)_40px_minmax(0,1fr)_36px_118px_96px_14px] 2xl:grid-cols-[10px_minmax(0,1.8fr)_110px_minmax(0,1fr)_minmax(0,1fr)_130px_110px_14px]";
 
 /* ---------- Pantalla ---------- */
 
@@ -224,74 +176,78 @@ function UpcomingRange({ rows, thisWeek = false }: { rows: JobRow[]; thisWeek?: 
 
 /** Trabajos (RF-12), con la distribución que pidió Mark el 27/11. */
 export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmin, initialFilter, meId }: { rows: JobRow[]; canTake: boolean; last: LastViewed; initialQ?: string; respName?: string | null; isAdmin: boolean; initialFilter?: string; meId: string }) {
+  const [entering, setEntering] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setEntering(false), 1800);
+    return () => clearTimeout(timer);
+  }, []);
+  const boardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const board = boardRef.current;
+    if (!board) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let active: Element[] = [];
+    let candidate: Element[] = [];
+    const schedule = (target: EventTarget | null) => {
+      const next: Element[] = [];
+      let element = target instanceof Element ? target : null;
+      while (element && element !== board && board.contains(element)) {
+        if (element.matches("section, a, button, label")) next.push(element);
+        element = element.parentElement;
+      }
+      if (next.length === candidate.length && next.every((item, i) => item === candidate[i])) return;
+      candidate = next;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        active.forEach((item) => item.removeAttribute("data-hover-priority"));
+        next.forEach((item) => item.setAttribute("data-hover-priority", ""));
+        active = next;
+      }, 60);
+    };
+    const enter = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") schedule(event.target);
+    };
+    const leave = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") schedule(event.relatedTarget);
+    };
+    board.addEventListener("pointerover", enter);
+    board.addEventListener("pointerout", leave);
+    return () => {
+      clearTimeout(timer);
+      active.forEach((item) => item.removeAttribute("data-hover-priority"));
+      board.removeEventListener("pointerover", enter);
+      board.removeEventListener("pointerout", leave);
+    };
+  }, []);
   // Los resúmenes del Inicio llegan con ?f=… y la lista abre ya filtrada (Mark, 28/11).
   const [filter, setFilter] = useState<Filter>(() => (FILTERS.some((f) => f.k === initialFilter) ? (initialFilter as Filter) : "todos"));
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
   const [q, setQ] = useState(initialQ);
-  const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
+  const [expandedGroups, setExpandedGroups] = useState<string[]>(initialFilter && initialFilter !== "todos" ? ["late", "next", "closed"] : []);
+  const collapseTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  useEffect(() => () => {
+    Object.values(collapseTimers.current).forEach(clearTimeout);
+  }, []);
   const search = useSearchKey();
   const count = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.k, rows.filter((r) => f.test(r, meId)).length])) as Record<Filter, number>, [rows, meId]);
   const [prio, setPrio] = useState<Urgency[]>([]);
-  const [estados, setEstados] = useState<JobStatus[]>([]);
-  const [medios, setMedios] = useState<PaymentMethod[]>([]);
   const [resp, setResp] = useState<string[]>([]);
-  const [cursos, setCursos] = useState<string[]>([]);
-  const [entregas, setEntregas] = useState<Entrega[]>([]);
-  const [showDrops, setShowDrops] = useState(false);
   const term = normalizeText(q);
   const test = (r: JobRow) => FILTERS.find((f) => f.k === filter)!.test(r, meId);
-  const today0 = todayLima();
-  const endOfWeek = addDays(weekStart(today0), 6);
-  // Mismo criterio que los grupos de la lista (Mark, 28/11): «Esta semana» incluye hoy y mañana,
-  // y lo ya entregado de días pasados no cae en ningún rango hacia adelante.
-  const entregaIs = (e: Entrega, r: JobRow) => {
-    const k = dayKey(r.dueAt);
-    if (e === "atrasado") return r.late;
-    if (r.late) return false;
-    if (e === "hoy") return k === today0;
-    if (e === "manana") return k === addDays(today0, 1);
-    if (e === "semana") return k >= today0 && k <= endOfWeek;
-    return k > endOfWeek;
-  };
   const visible = rows.filter(
     (r) =>
       test(r) &&
       (!term || normalizeText(`${r.code} ${r.clientName} ${r.course ?? ""} ${r.title} ${r.clientPhone}`).includes(term)) &&
       (!prio.length || prio.includes(r.urgency)) &&
-      (!estados.length || estados.includes(r.status)) &&
-      (!medios.length || r.methods.some((m) => medios.includes(m))) &&
-      (!resp.length || resp.includes(r.externoId ?? r.responsibleId ?? "pozo")) &&
-      (!cursos.length || cursos.includes(r.course ?? "")) &&
-      (!entregas.length || entregas.some((e) => entregaIs(e, r))),
+      (!isAdmin || !resp.length || resp.includes(r.externoId ?? r.responsibleId ?? "pozo")),
   );
-  const activeCount = [prio, estados, medios, resp, cursos, entregas].filter((x) => x.length).length;
-  const clearAll = () => {
-    setPrio([]);
-    setEstados([]);
-    setMedios([]);
-    setResp([]);
-    setCursos([]);
-    setEntregas([]);
-  };
   const people = [...new Map(rows.filter((r) => r.responsibleId || r.externoId).map((r) => [(r.externoId ?? r.responsibleId)!, r.externoName ? `${r.externoName} · externo` : r.responsibleName!])).entries()]
     .map(([value, label]) => ({ value, label }))
     .sort((a, b) => a.label.localeCompare(b.label));
-  const courseOpts = [...new Set(rows.map((r) => r.course).filter(Boolean) as string[])].sort().map((c) => ({ value: c, label: c }));
-  const chips: { label: string; tone?: Urgency; clear: () => void }[] = [
-    ...(prio.length ? [{ label: `Prioridad: ${prio.map((u) => URGENCY_LABEL[u]).join(", ")}`, tone: prio.length === 1 ? prio[0] : undefined, clear: () => setPrio([]) }] : []),
-    ...(estados.length ? [{ label: `Estado: ${estados.map((e) => STATUS_SHORT[e]).join(", ")}`, clear: () => setEstados([]) }] : []),
-    ...(medios.length ? [{ label: `Medio: ${medios.map((m) => METHOD_LABEL[m]).join(", ")}`, clear: () => setMedios([]) }] : []),
-    ...(resp.length ? [{ label: `Responsable: ${resp.map((x) => (x === "pozo" ? "Por tomar" : (people.find((p) => p.value === x)?.label ?? ""))).join(", ")}`, clear: () => setResp([]) }] : []),
-    ...(cursos.length ? [{ label: `Curso: ${cursos.join(", ")}`, clear: () => setCursos([]) }] : []),
-    ...(entregas.length ? [{ label: `Entrega: ${entregas.map((e) => ENTREGA_LABEL[e]).join(", ")}`, clear: () => setEntregas([]) }] : []),
-  ];
   const gs = groups(visible);
+  const selectedJob = visible.find((job) => job.id === selectedId) ?? visible[0] ?? null;
 
-  const today = todayLima();
-  const upcoming = rows
-    .filter((r) => !isClosed(r) && r.status !== "cotizacion" && !r.late && dayKey(r.dueAt) <= addDays(today, 1))
-    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
-  const toCollect = rows.filter((r) => r.status !== "cancelado" && r.status !== "cotizacion" && r.pending > 0.004).sort((a, b) => b.pending - a.pending);
-  const toCollectTotal = toCollect.reduce((a, r) => a + r.pending, 0);
 
   const kpis: { k: Filter; label: string; icon: ReactNode }[] = [
     { k: "curso", label: "En curso", icon: <Layers className="size-6 text-muted" strokeWidth={1.6} /> },
@@ -301,7 +257,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
   ];
 
   return (
-    <div className="jobs-skin grid gap-5 xl:grid-cols-[minmax(0,1fr)_310px] 2xl:grid-cols-[minmax(0,1fr)_350px] [&_*]:leading-[normal]">
+    <div ref={boardRef} data-entering={entering || undefined} className="jobs-skin jobs-master grid gap-5 [&_*]:leading-[normal]">
       <div className="flex min-w-0 flex-col gap-4">
         <header>
           <p className="font-mono text-[11px] text-muted">02 · Trabajos</p>
@@ -309,36 +265,33 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
           <p className="mt-1.5 text-[15px] text-muted">Todos los trabajos del estudio, organizados por estado y entrega.</p>
         </header>
 
-        {last && (
-          <Link href={`/trabajos/${last.code}`} className="press flex items-center justify-between gap-3 rounded-lg border bg-surface px-4 py-3 xl:hidden">
-            <span className="min-w-0">
-              <span className="block text-[15px] font-medium">Seguir donde te quedaste</span>
-              <span className="mt-0.5 block truncate text-[13px] text-muted">
-                {last.code} · {last.title}
-              </span>
-            </span>
-            <ChevronRight className="size-4 shrink-0 text-muted" />
-          </Link>
-        )}
-
-        <div className="jobs-kpis grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        <div className="jobs-kpis grid grid-cols-2 gap-3.5 lg:grid-cols-5">
           {kpis.map((k, i) => (
             <button
               key={k.k}
-              onClick={() => setFilter(filter === k.k ? "todos" : k.k)}
+              onClick={() => {
+                Object.values(collapseTimers.current).forEach(clearTimeout);
+                setExpandedGroups(filter === k.k ? [] : ["late", "next", "closed"]);
+                setFilter(filter === k.k ? "todos" : k.k);
+              }}
               aria-pressed={filter === k.k}
               style={{ "--i": i } as React.CSSProperties}
               className={cn("enter press flex h-[50px] items-center gap-3.5 rounded-lg border bg-surface px-4 text-left transition-colors hover-fine:hover:border-border-strong", filter === k.k && "border-muted bg-line/60")}
             >
-              {k.icon}
+              {cloneElement(k.icon as ReactElement<{ style?: CSSProperties }>, { style: { color: filterColor(k.k) } })}
               <span className="flex-1 text-[15px]">{k.label}</span>
-              <span className="number-pop text-[22px] font-medium tabular-nums">{count[k.k]}</span>
+              <span style={{ color: filterColor(k.k) }} className={cn("number-pop text-[22px] font-medium tabular-nums", k.k === "atrasados" ? "text-danger" : k.k === "tomar" ? "text-warning" : k.k === "terminados" ? "text-success" : "text-fg")}>{count[k.k]}</span>
             </button>
           ))}
+          {last ? <Link href={`/trabajos/${last.code}`} title={last.title} className="enter press flex h-[50px] min-w-0 items-center gap-3 rounded-lg border bg-surface px-4 text-left">
+            <History className="size-5 shrink-0 text-muted" />
+            <span className="min-w-0 flex-1"><span className="block text-sm font-medium">Último trabajo</span><span className="block truncate text-xs text-muted">{last.code} · {last.title}</span></span>
+            <ChevronRight className="size-4 shrink-0 text-muted" />
+          </Link> : <div className="flex h-[50px] items-center gap-3 rounded-lg border bg-surface px-4 text-sm text-muted"><History className="size-5" />Sin trabajo reciente</div>}
         </div>
 
         <div className="jobs-actions flex flex-wrap items-center gap-3">
-          <JobActionButtons />
+          <JobActionButtons fog className="fog-actions" />
           <label className="flex h-[38px] min-w-[220px] flex-1 items-center gap-2.5 rounded-md border bg-surface px-3 text-muted focus-within:border-muted">
             <Search className="size-4 shrink-0" strokeWidth={1.8} />
             <input
@@ -359,49 +312,23 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
           </label>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setShowDrops((v) => !v)}
-            aria-expanded={showDrops}
-            className={cn("press inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-[14px] font-medium", activeCount ? "border-muted bg-line" : "bg-surface")}
-          >
-            <ListFilter className="size-[18px]" /> Filtros
-            {activeCount > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-border px-1 text-xs">{activeCount}</span>}
-          </button>
-          {chips.map((c) => (
-            <span key={c.label} className={cn("pop-in inline-flex h-10 items-center gap-2 rounded-lg border pr-2 pl-3.5 text-[14px]", c.tone ? PRIO[c.tone].cls : "border-muted bg-line")}>
-              <span className="max-w-[260px] truncate">{c.label}</span>
-              <button type="button" aria-label={`Quitar ${c.label}`} onClick={c.clear} className="grid size-6 place-items-center rounded opacity-80 hover-fine:hover:opacity-100">
-                <X className="size-4" />
-              </button>
-            </span>
-          ))}
-          {showDrops && (
-            <>
-              <Drop label="Estado" value={estados} onChange={(v) => setEstados(v as JobStatus[])} options={(Object.keys(STATUS_LABEL) as JobStatus[]).filter((k) => rows.some((r) => r.status === k)).map((k) => ({ value: k, label: STATUS_SHORT[k] }))} />
-              <Drop label="Medio" value={medios} onChange={(v) => setMedios(v as PaymentMethod[])} options={METHODS.map((m) => ({ value: m, label: METHOD_LABEL[m] }))} />
-              <Drop label="Responsable" value={resp} onChange={setResp} options={[{ value: "pozo", label: "Por tomar" }, ...people]} />
-              <Drop label="Curso" value={cursos} onChange={setCursos} options={courseOpts} />
-              <Drop label="Entrega" value={entregas} onChange={(v) => setEntregas(v as Entrega[])} options={(Object.keys(ENTREGA_LABEL) as Entrega[]).map((k) => ({ value: k, label: ENTREGA_LABEL[k] }))} />
-            </>
-          )}
-          {activeCount > 0 && (
-            <button type="button" onClick={clearAll} className="ml-auto text-[14px] text-muted hover-fine:hover:text-fg">
-              Limpiar filtros
-            </button>
-          )}
-        </div>
-
+        {isAdmin && <div className="flex items-center gap-3">
+          <Drop label="Responsable" value={resp} onChange={setResp} options={[{ value: "pozo", label: "Por tomar" }, ...people]} />
+          {!!resp.length && <button type="button" onClick={() => setResp([])} className="text-sm text-muted">Limpiar responsable</button>}
+        </div>}
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] xl:hidden">
           {FILTERS.filter((f) => !f.hidden || f.k === filter).map((f) => (
             <button
               key={f.k}
-              onClick={() => setFilter(f.k)}
+              onClick={() => {
+                Object.values(collapseTimers.current).forEach(clearTimeout);
+                setExpandedGroups(f.k === "todos" ? [] : ["late", "next", "closed"]);
+                setFilter(f.k);
+              }}
               aria-pressed={filter === f.k}
               className={cn("press inline-flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 text-sm", filter === f.k ? "border-muted bg-line text-fg" : "bg-surface text-fg-2")}
             >
-              {f.icon}
+              {cloneElement(f.icon as ReactElement<{ style?: CSSProperties }>, { style: { color: filterColor(f.k) } })}
               {f.label}
               {f.sub && <span className="text-[11.5px] font-normal text-muted">{f.sub}</span>}
               <span className="text-muted tabular-nums">{count[f.k]}</span>
@@ -415,9 +342,29 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
           </Link>
         )}
 
+        <div className="jobs-master-layout grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"><div className="flex min-w-0 flex-col gap-4">
         {gs.length === 0 && <p className="rounded-lg border border-dashed px-5 py-12 text-center text-sm text-faint">{q ? `Nada coincide con «${q}».` : "No hay trabajos aquí."}</p>}
         {gs.map((g, gi) => (
-          <section key={g.key} className="jobs-group enter overflow-hidden rounded-xl border bg-surface/85" style={{ "--i": gi + 4 } as React.CSSProperties}>
+          <section
+            key={g.key}
+            onMouseEnter={() => {
+              if (g.key === "late" || g.key === "next") {
+                clearTimeout(collapseTimers.current[g.key]);
+                setExpandedGroups((v) => v.includes(g.key) ? v : [...v, g.key]);
+              }
+            }}
+            onMouseLeave={() => {
+              if (filter !== "todos") return;
+              if (g.key === "late" || g.key === "next") {
+                clearTimeout(collapseTimers.current[g.key]);
+                collapseTimers.current[g.key] = setTimeout(() => {
+                  setExpandedGroups((v) => v.filter((key) => key !== g.key));
+                }, 500);
+              }
+            }}
+            className="jobs-group enter overflow-hidden rounded-xl border bg-surface/85"
+            style={{ "--i": gi + 4 } as React.CSSProperties}
+          >
             <h2 className={cn("flex items-center gap-3 px-5 pt-3.5 pb-2 text-[18px] font-semibold", g.danger ? "text-danger" : "text-fg")}>
               {g.key === "closed" || g.key === "next" || g.key === "late" ? (
                 <button
@@ -436,93 +383,80 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
                 </button>
               ) : <><span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">{g.label}{g.key === "week" && <UpcomingRange rows={g.rows} thisWeek />}</span><span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[13px] font-medium", g.danger ? "bg-danger-soft text-danger" : "bg-line text-fg-2")}>{g.rows.length}</span></>}
             </h2>
-            <div id={`jobs-group-${g.key}`} hidden={(g.key === "closed" || g.key === "next" || g.key === "late") && !expandedGroups.includes(g.key)}>
-            <div className={cn("hidden gap-x-4 border-b border-line px-5 pb-2 text-[13px] text-muted md:grid 2xl:gap-x-5", GRID)}>
-              <span />
-              <span>Trabajo</span>
-              <span className="max-2xl:invisible">Prioridad</span>
-              <span>Estado</span>
-              <span className="max-2xl:invisible">Asignado</span>
-              <span>Pago</span>
-              <span>Entrega</span>
-              <span />
-            </div>
+            <div
+              id={`jobs-group-${g.key}`}
+              className="jobs-group-content"
+              data-collapsed={(g.key === "closed" || g.key === "next" || g.key === "late") && !expandedGroups.includes(g.key)}
+              inert={(g.key === "closed" || g.key === "next" || g.key === "late") && !expandedGroups.includes(g.key)}
+            >
+            <div className="min-h-0 overflow-hidden">
             <div className="jobs-rows">
-            {g.rows.map((r) => (
-              <Link
-                key={r.id}
-                href={`/trabajos/${r.code}`}
-                className={cn("jobs-item row grid grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-2.5 last:border-b-0 md:gap-x-4 md:gap-y-0 md:px-5 2xl:gap-x-5", GRID)}
-              >
-                <span className={cn("size-2.5 rounded-full", dotClass(r))} />
-                <span className="min-w-0">
-                  <span className="block truncate text-[15px] font-medium">{r.title}</span>
-                  <span className="block truncate text-[13px] text-muted">
-                    {r.code} · {r.clientName}
-                  </span>
-                </span>
-                <span className="text-right md:hidden">
-                  <Pago r={r} />
-                </span>
-                <span className="hidden md:block">
-                  <Prioridad u={r.urgency} />
-                </span>
-                <span className="hidden min-w-0 md:block">
-                  <Estado r={r} />
-                </span>
-                <span className="col-span-2 col-start-2 flex min-w-0 items-center justify-between gap-2 md:col-span-1 md:col-start-auto md:block">
-                  <Asignado r={r} canTake={canTake} />
-                  <span className="md:hidden">
-                    <Entrega r={r} />
-                  </span>
-                </span>
-                <span className="hidden md:block">
-                  <Pago r={r} />
-                </span>
-                <span className="hidden md:block">
-                  <Entrega r={r} />
-                </span>
-                <ChevronRight className="hidden size-4 text-muted md:block" />
-              </Link>
-            ))}
+            {g.rows.map((r, ri) => (
+              <button type="button" key={r.id} onClick={() => setSelectedId(r.id)} aria-pressed={selectedJob?.id === r.id}
+                style={{ "--job-entry-delay": `${Math.min(ri * 85, 900)}ms` } as React.CSSProperties}
+                className={cn("jobs-item row grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-line px-5 py-4 text-left last:border-b-0 sm:grid-cols-[minmax(0,1fr)_110px_90px]", selectedJob?.id === r.id && "border-border-strong bg-hover")}>
+                <span className="min-w-0"><span className="block truncate text-[15px] font-semibold">{r.title}</span><span className="mt-1 block text-[13px] text-muted">{r.code} · {r.clientName}</span></span>
+                <span className="hidden sm:block"><Prioridad u={r.urgency} /></span>
+                <span className="text-right text-[13px] text-muted">{dueLabel(r.dueAt)}</span>
+              </button>
+            ))}            </div>
             </div>
             </div>
           </section>
         ))}
-      </div>
-
-      <aside className="flex min-w-0 flex-col gap-4 xl:pt-[52px]">
-        {last && (
-          <Link href={`/trabajos/${last.code}`} className="enter press group hidden items-center xl:flex justify-between gap-3 rounded-lg border bg-surface px-4 py-3.5 hover-fine:hover:border-border-strong">
-            <span className="min-w-0">
-              <span className="block text-[16px] font-medium">Seguir donde te quedaste</span>
-              <span className="mt-1 block truncate text-sm text-muted">
-                {last.code} · {last.title}
-              </span>
-            </span>
-            <ChevronRight className="size-4 shrink-0 text-muted transition-transform duration-200 ease-(--ease-out) group-hover:translate-x-0.5" />
-          </Link>
-        )}
-
-        <section className="enter hidden rounded-lg border bg-surface p-2.5 xl:block" style={{ "--i": 1 } as React.CSSProperties}>
+          </div>
+          <div className="jobs-preview min-w-0 self-start rounded-2xl border bg-surface p-6 xl:sticky xl:top-5">
+            {selectedJob ? <>
+              <div className="flex items-center gap-5"><span className="grid size-20 shrink-0 place-items-center rounded-2xl border bg-bg/40 text-fg-2 [&>svg]:size-10"><CategoryGlyph code={selectedJob.code.split("-")[0].replace(/\d+$/, "")} /></span><div className="min-w-0">              <p className="mb-3 text-sm font-medium text-muted">{selectedJob.code} · {selectedJob.clientName}</p>
+              <h2 className="text-[28px] leading-tight font-semibold tracking-tight">{selectedJob.title}</h2>
+</div></div>
+              <div className="preview-overview mt-7 grid grid-cols-2 gap-3 2xl:grid-cols-4">
+                <div><h3>ESTADO</h3><Estado r={selectedJob} /></div>
+                <div><h3>PRIORIDAD</h3><Prioridad full u={selectedJob.urgency} /></div>
+                <div><h3>PAGO</h3><span className="inline-flex items-center gap-1.5 rounded-full bg-line px-2.5 py-1 text-[13px] text-fg-2">{selectedJob.pending <= .004 && <CircleCheck className="size-4" />}{selectedJob.pending <= .004 ? "Pagado" : "Pendiente"}</span></div>
+                <div><h3>ASIGNADO</h3><Asignado r={selectedJob} canTake={canTake} /></div>
+              </div>
+              <div className="preview-metrics mt-5 grid gap-3 sm:grid-cols-3">
+                <div><h3><Coins className="size-4" />PAGO TOTAL</h3><p className="mt-3 text-[22px] font-semibold tabular-nums">{formatMoney(selectedJob.total)}</p><p className="mt-1 text-xs text-muted">{selectedJob.total > 0 ? Math.min(100, Math.round(selectedJob.paid / selectedJob.total * 100)) : 100}% pagado</p></div>
+                <div><h3><CalendarDays className="size-4" />ENTREGA</h3><p className="mt-3 text-base font-semibold">{dueLabel(selectedJob.dueAt)}</p><p className="mt-1 text-sm text-muted">{new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(selectedJob.dueAt))}</p></div>
+                <div><h3><Layers className="size-4" />AVANCE</h3><p className="mt-3 text-sm">{selectedJob.itemsDone} de {selectedJob.itemsTotal} ítems</p><div className="mt-3 h-2 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Ítems completados" aria-valuemin={0} aria-valuemax={selectedJob.itemsTotal || 1} aria-valuenow={selectedJob.itemsDone}><div className="h-full rounded-full bg-[#4bbcab]" style={{ width: `${selectedJob.itemsTotal ? selectedJob.itemsDone / selectedJob.itemsTotal * 100 : 0}%` }} /></div></div>
+              </div>
+              <div className="preview-items mt-6 border-t border-line pt-5">
+                <h3 className="mb-3 text-base font-semibold">ÍTEMS DEL TRABAJO</h3>
+                <div className="scroll-thin max-h-[280px] overflow-y-auto">
+                  {selectedJob.previewItems?.map((item) => <div key={item.id} className="flex items-start gap-3 border-b border-line py-3 last:border-b-0">
+                    <span className="mt-0.5 text-muted">{item.doneAt ? <CircleCheck className="size-5" /> : <CircleDashed className="size-5" />}</span>
+                    <span className="min-w-0 flex-1 text-sm font-medium">{item.name}</span>
+                    <span className="text-right text-xs text-muted">{item.doneAt ? "Completado · " + new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", day: "numeric", month: "short" }).format(new Date(item.doneAt)) : "Pendiente"}</span>
+                  </div>)}
+                  {!selectedJob.previewItems?.length && <p className="py-3 text-sm text-muted">Sin ítems registrados.</p>}
+                </div>
+              </div>              <div className="mt-5 flex flex-wrap gap-3 border-t border-line pt-5"><Link href={`/trabajos/${selectedJob.code}`} className="fog-button inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium">Abrir trabajo <ChevronRight className="size-4" /></Link></div>
+            </> : <p className="text-sm text-muted">Selecciona un trabajo para ver su resumen.</p>}
+          </div>
+      <aside className="jobs-quick-sidebar flex min-w-0 flex-col gap-4 self-start">
+        <section className="jobs-quick-filters enter rounded-lg border bg-surface p-2.5" style={{ "--i": 1 } as React.CSSProperties}>
           <h3 className="px-1.5 pt-1 pb-2.5 text-[16px] font-medium">Filtros rápidos</h3>
           {FILTERS.filter((f) => !f.hidden || f.k === filter).map((f) => (
             <button
               key={f.k}
-              onClick={() => setFilter(f.k)}
+              onClick={() => {
+                Object.values(collapseTimers.current).forEach(clearTimeout);
+                setExpandedGroups(f.k === "todos" ? [] : ["late", "next", "closed"]);
+                setFilter(f.k);
+              }}
               aria-pressed={filter === f.k}
               className={cn("row flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left text-[15px]", filter === f.k ? "bg-line text-fg" : "text-fg-2")}
             >
-              {f.icon}
+              {cloneElement(f.icon as ReactElement<{ style?: CSSProperties }>, { style: { color: filterColor(f.k) } })}
               <span className="flex-1">
                 {f.label}
                 {f.sub && <span className="ml-1.5 text-[12px] text-muted">{f.sub}</span>}
               </span>
-              <span className={cn("text-sm tabular-nums", filter === f.k ? "font-medium text-fg" : "text-muted")}>{count[f.k]}</span>
+              <span style={{ color: filterColor(f.k) }} className={cn("text-sm tabular-nums", filter === f.k ? "font-medium text-fg" : "text-muted")}>{count[f.k]}</span>
             </button>
           ))}
         </section>
-
         <section className="enter rounded-lg border bg-surface px-4 pt-3 pb-4" style={{ "--i": 2 } as React.CSSProperties}>
           <h3 className="pb-3 text-[16px] font-medium">Prioridad</h3>
           <div className="grid grid-cols-3 gap-2">
@@ -536,56 +470,22 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
                   aria-pressed={on}
                   onClick={() => setPrio((p) => (on ? p.filter((x) => x !== u) : [...p, u]))}
                   title={`${n} ${n === 1 ? "trabajo" : "trabajos"}`}
-                  className={cn("press inline-flex h-9 items-center justify-center gap-1.5 rounded-full border px-2 text-[13.5px] font-medium whitespace-nowrap transition-[box-shadow,opacity]", PRIO[u].cls, on ? "ring-2 ring-current ring-offset-2 ring-offset-surface" : prio.length && "opacity-60")}
+                  className={cn("urgency-label press inline-flex h-9 items-center justify-center gap-2 rounded-lg border px-3 text-[13px] font-medium whitespace-nowrap transition-colors", on ? "border-border-strong bg-hover" : "border-transparent text-muted")}
                 >
-                  {PRIO[u].icon}
-                  {URGENCY_LABEL[u]}
+                  <Prioridad u={u} />
                 </button>
               );
             })}
           </div>
         </section>
 
-        <section className="enter overflow-hidden rounded-lg border bg-surface" style={{ "--i": 2 } as React.CSSProperties}>
-          <h3 className="flex justify-between border-b border-line px-4 py-3 text-[16px] font-medium">
-            Entregas próximas <span className="text-sm font-normal text-muted">{upcoming.length}</span>
-          </h3>
-          {upcoming.length === 0 && <p className="px-4 py-5 text-center text-[13px] text-faint">Nada para hoy ni mañana.</p>}
-          <div className="flex flex-col px-4 py-1">
-            {upcoming.slice(0, 6).map((r) => (
-              <Link key={r.id} href={`/trabajos/${r.code}`} className="row -mx-1.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-line px-1.5 py-2 last:border-b-0">
-                <span className={cn("min-w-0 border-l-[3px] pl-3", dayKey(r.dueAt) === today ? "border-l-warning" : "border-l-border-strong")}>
-                  <span className="block truncate text-sm font-medium">{r.title}</span>
-                  <span className="block truncate text-xs text-muted">
-                    {r.code} · {r.clientName}
-                  </span>
-                </span>
-                <span className={cn("text-[13px]", dayKey(r.dueAt) === today ? "text-warning" : "text-muted")}>{dueLabel(r.dueAt)}</span>
-              </Link>
-            ))}
-          </div>
-        </section>
-
-        <section className="enter overflow-hidden rounded-lg border bg-surface" style={{ "--i": 3 } as React.CSSProperties}>
-          <h3 className="flex justify-between border-b border-line px-4 py-3 text-[16px] font-medium">
-            Pendientes por cobrar <span className="text-sm font-normal text-muted tabular-nums">{isAdmin ? formatMoney(toCollectTotal) : toCollect.length}</span>
-          </h3>
-          {toCollect.length === 0 && <p className="px-4 py-5 text-center text-[13px] text-faint">Todo cobrado.</p>}
-          <div className="flex flex-col px-4 py-1">
-            {toCollect.slice(0, 6).map((r) => (
-              <Link key={r.id} href={`/trabajos/${r.code}`} className="row -mx-1.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-line px-1.5 py-2 last:border-b-0">
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium">{r.title}</span>
-                  <span className="block truncate text-xs text-muted">
-                    {r.code} · {r.clientName}
-                  </span>
-                </span>
-                <span className="text-sm font-semibold tabular-nums">{formatMoney(r.pending)}</span>
-              </Link>
-            ))}
-          </div>
-        </section>
+        <DeliveryCalendar rows={rows} />
       </aside>
+        </div>
+      </div>
+
+
+
     </div>
   );
 }

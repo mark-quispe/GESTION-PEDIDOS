@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +37,7 @@ export function DatePicker({
   value,
   onChange,
   min,
+  max,
   today,
   label = "Fecha",
   className,
@@ -46,6 +47,7 @@ export function DatePicker({
   value: string;
   onChange: (v: string) => void;
   min?: string;
+  max?: string;
   today: string;
   label?: string;
   className?: string;
@@ -81,9 +83,10 @@ export function DatePicker({
   }
   const move = (n: number) => setView((v) => ({ y: v.y + Math.floor((v.m + n) / 12), m: (v.m + n + 12) % 12 }));
   const pick = (k: string) => {
-    if (min && k < min) return;
+    if ((min && k < min) || (max && k > max)) return;
     onChange(k);
     setOpen(false);
+    ref.current?.querySelector<HTMLButtonElement>(".date-picker-trigger")?.focus();
   };
 
   return (
@@ -93,13 +96,13 @@ export function DatePicker({
         aria-label={label}
         aria-expanded={open}
         onClick={() => (setView({ y: Number(value.slice(0, 4)), m: Number(value.slice(5, 7)) - 1 }), setOpen((v) => !v))}
-        className={cn("press inline-flex h-11 w-52 items-center justify-between gap-3 rounded-lg border bg-bg/60 px-4 text-[16px] tabular-nums", open && "border-muted")}
+        className={cn("date-picker-trigger press inline-flex h-11 w-52 items-center justify-between gap-3 rounded-lg border bg-bg/60 px-4 text-[16px] tabular-nums", open && "border-muted")}
       >
         {dmy(value)}
         <CalendarDays className="size-5 text-muted" strokeWidth={1.6} />
       </button>
       {open && (
-        <div role="dialog" aria-label={label} className="pop-in absolute top-[calc(100%+8px)] left-0 z-30 w-[300px] origin-top-left rounded-xl border bg-surface p-3 shadow-[0_20px_50px_rgba(0,0,0,0.55)]">
+        <div role="dialog" aria-label={label} className="date-picker-panel pop-in absolute top-[calc(100%+8px)] left-0 z-30 w-[300px] origin-top-left rounded-xl border bg-surface p-3 shadow-[0_20px_50px_rgba(0,0,0,0.55)]">
           <div className="mb-2 flex items-center justify-between">
             <button type="button" aria-label="Mes anterior" onClick={() => move(-1)} className="press grid size-8 place-items-center rounded-md text-muted hover-fine:hover:bg-line hover-fine:hover:text-fg">
               <ChevronLeft className="size-4" />
@@ -107,7 +110,7 @@ export function DatePicker({
             <span className="text-[15px] font-semibold">
               {MONTHS[view.m]} de {view.y}
             </span>
-            <button type="button" aria-label="Mes siguiente" onClick={() => move(1)} className="press grid size-8 place-items-center rounded-md text-muted hover-fine:hover:bg-line hover-fine:hover:text-fg">
+            <button type="button" aria-label="Mes siguiente" disabled={!!max && iso(view.y, view.m, 1).slice(0, 7) >= max.slice(0, 7)} onClick={() => move(1)} className="press grid size-8 place-items-center rounded-md text-muted hover-fine:hover:bg-line hover-fine:hover:text-fg disabled:cursor-not-allowed disabled:opacity-30">
               <ChevronRight className="size-4" />
             </button>
           </div>
@@ -119,12 +122,15 @@ export function DatePicker({
             ))}
             {cells.map((c) => {
               const sel = c.key === value;
-              const off = !!min && c.key < min;
+              const off = (!!min && c.key < min) || (!!max && c.key > max);
               return (
                 <button
                   key={c.key}
                   type="button"
                   disabled={off}
+                  aria-label={dmy(c.key)}
+                  aria-pressed={sel}
+                  aria-current={c.key === today ? "date" : undefined}
                   onClick={() => pick(c.key)}
                   className={cn(
                     "m-0.5 grid h-9 place-items-center rounded-md text-[14px] tabular-nums transition-colors",
@@ -142,7 +148,7 @@ export function DatePicker({
             <span className="inline-flex h-9 flex-1 items-center gap-2 rounded-md border bg-bg/60 px-3 text-[14px] tabular-nums">
               <CalendarDays className="size-4 text-muted" strokeWidth={1.6} /> {dmy(value)}
             </span>
-            <button type="button" onClick={() => pick(today)} className="press h-9 rounded-md border px-3 text-[14px] hover-fine:hover:border-border-strong">
+            <button type="button" disabled={(!!min && today < min) || (!!max && today > max)} onClick={() => pick(today)} className="press h-9 rounded-md border px-3 text-[14px] hover-fine:hover:border-border-strong disabled:opacity-40">
               Hoy
             </button>
           </div>
@@ -153,12 +159,44 @@ export function DatePicker({
 }
 
 /** Desplegable oscuro con la misma estética que el calendario. */
-export function Dropdown({ value, onChange, options, placeholder, label, icon, className }: { value: string; onChange: (v: string) => void; options: { value: string; label: string; hint?: string }[]; placeholder: string; label: string; icon?: ReactNode; className?: string }) {
+export function Dropdown({ value, onChange, options, placeholder, label, icon, className, escapeClipping = false }: { value: string; onChange: (v: string) => void; options: { value: string; label: string; hint?: string }[]; placeholder: string; label: string; icon?: ReactNode; className?: string; escapeClipping?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = usePop(open, () => setOpen(false));
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open || !escapeClipping || !panel.current || !ref.current) return;
+    const menu = panel.current;
+    const trigger = ref.current.querySelector("button")!.getBoundingClientRect();
+    Object.assign(menu.style, { inset: "auto", minWidth: "0", width: "max-content", maxWidth: "min(320px, calc(100vw - 24px))" });
+    menu.showPopover();
+    const width = Math.min(Math.max(menu.scrollWidth, trigger.width), window.innerWidth - 24);
+    const below = window.innerHeight - trigger.bottom - 16;
+    const above = trigger.top - 16;
+    const upwards = below < Math.min(menu.scrollHeight, 256) && above > below;
+    Object.assign(menu.style, {
+      width: `${width}px`,
+      minWidth: '0',
+      right: 'auto',
+      maxHeight: `${Math.max(0, Math.min(256, upwards ? above : below))}px`,
+      left: `${Math.max(12, Math.min(trigger.left, window.innerWidth - width - 12))}px`,
+      top: upwards ? 'auto' : `${trigger.bottom + 8}px`,
+      bottom: upwards ? `${window.innerHeight - trigger.top + 8}px` : 'auto',
+    });
+    const close = (event: Event) => {
+      if (event.type === 'scroll' && menu.contains(event.target as Node)) return;
+      setOpen(false);
+    };
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+      menu.hidePopover();
+    };
+  }, [open, escapeClipping, ref]);
   const cur = options.find((o) => o.value === value);
   return (
-    <div ref={ref} className={cn("relative", className)}>
+    <div ref={ref} className={cn("single-dropdown relative", className)}>
       <button
         type="button"
         aria-label={label}
@@ -171,7 +209,7 @@ export function Dropdown({ value, onChange, options, placeholder, label, icon, c
         <ChevronDown className={cn("size-5 text-muted transition-transform duration-200", open && "rotate-180")} />
       </button>
       {open && (
-        <div role="listbox" aria-label={label} className="pop-in absolute top-[calc(100%+8px)] right-0 left-0 z-30 max-h-64 origin-top overflow-y-auto rounded-xl border bg-surface p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.55)]">
+        <div ref={panel} popover={escapeClipping ? "manual" : undefined} style={escapeClipping ? { position: "fixed", margin: 0, color: "inherit" } : undefined} role="listbox" aria-label={label} className="pop-in absolute top-[calc(100%+8px)] right-0 left-0 z-30 max-h-64 origin-top overflow-y-auto rounded-xl border bg-surface p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.55)]">
           {options.length === 0 && <p className="px-3 py-2.5 text-[14px] text-faint">No hay opciones.</p>}
           {options.map((o) => {
             const on = o.value === value;
@@ -205,7 +243,7 @@ export function MultiDropdown({ values, onChange, options, label, className }: {
   const toggle = (v: string) => onChange(values.includes(v) ? values.filter((x) => x !== v) : [...values, v]);
   const one = values.length === 1 ? options.find((o) => o.value === values[0])?.label : null;
   return (
-    <div ref={ref} className={cn("relative", className)}>
+    <div ref={ref} className={cn("multi-dropdown relative", className)}>
       <button
         type="button"
         aria-label={label}

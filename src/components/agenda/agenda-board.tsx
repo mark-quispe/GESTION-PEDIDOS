@@ -1,14 +1,24 @@
 "use client";
 
+import "../jobs/payment-skin.css";
+import "./agenda-skin.css";
+
+import { urgencyBar } from "@/lib/urgency-style";
+import { useEntryStagger } from "@/lib/use-entry-stagger";
+import { DeliveryTimetable } from "./delivery-timetable";
+import * as D from "@radix-ui/react-dialog";
+import { JobDialogSurface } from "@/components/jobs/job-dialog-surface";
+import { X } from "lucide-react";
+import { CalendarViewControl } from "./calendar-view-control";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useOptimistic, useTransition, useRef, useState, type ReactNode } from "react";
 import { AlarmClock, CalendarDays, Check, ChevronLeft, ChevronRight, CircleCheck, Clock3, Filter, Layers } from "lucide-react";
 import type { JobRow } from "@/lib/queries/jobs";
 import { initials } from "@/lib/domain";
-import { addDays, dayKey, dayLabel, dueLabel, monthLong, timeLima } from "@/lib/dates";
+import { addDays, dayKey, dayLabel, monthLong } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { TakeButton } from "@/components/jobs/bits";
+
 
 type Person = {
   id: string;
@@ -33,7 +43,7 @@ const fRangeLong = (a: string, b: string) =>
     : `${Number(a.slice(8))} de ${MONTHS[Number(a.slice(5, 7)) - 1]} – ${Number(b.slice(8))} de ${MONTHS[Number(b.slice(5, 7)) - 1]}`;
 
 /** Color de la barrita: el estado del trabajo (rediseño 28/11). */
-const tone = (r: JobRow) => (r.status === "finalizado" ? "bg-success" : r.late ? "bg-danger" : !r.responsibleId && !r.externoId ? "bg-warning" : "bg-info");
+const tone = (row: JobRow) => urgencyBar(row.urgency);
 
 /**
  * Agenda (RF-41), rediseño de Mark del 28/11: KPIs arriba, tablero «Esta semana»
@@ -47,7 +57,6 @@ export function AgendaBoard({
   center,
   rows,
   late,
-  upcoming,
   kpis,
   people,
   canTake,
@@ -69,10 +78,44 @@ export function AgendaBoard({
   hint: { name: string; rest: string } | null;
 }) {
   const router = useRouter();
+  const [lateOpen, setLateOpen] = useState(false);
   const [who, setWho] = useState<string | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [expanded, setExpanded] = useState<string | null>(null);
+
   const filterRef = useRef<HTMLDivElement>(null);
+  const [activeView, setActiveView] = useOptimistic(view);
+  const [, startViewTransition] = useTransition();
+  const boardRef = useRef<HTMLDivElement>(null);
+  useEntryStagger(boardRef, ".agenda-kpi, .agenda-calendar, .agenda-side-panel, .agenda-card, .agenda-side-row", ".agenda-kpis, .agenda-calendar, .agenda-side-panel, .agenda-day");
+  useEffect(() => {
+    const root = boardRef.current;
+    if (!root) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let active: Element | null = null;
+    let candidate: Element | null = null;
+    const schedule = (target: EventTarget | null) => {
+      const next = target instanceof Element ? target.closest(".agenda-kpi, .agenda-card, .agenda-side-row, .agenda-production button") : null;
+      const contained = next && root.contains(next) ? next : null;
+      if (candidate === contained) return;
+      candidate = contained;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        active?.removeAttribute("data-hover-priority");
+        contained?.setAttribute("data-hover-priority", "");
+        active = contained;
+      }, 60);
+    };
+    const over = (event: PointerEvent) => { if (event.pointerType === "mouse") schedule(event.target); };
+    const out = (event: PointerEvent) => { if (event.pointerType === "mouse") schedule(event.relatedTarget); };
+    root.addEventListener("pointerover", over);
+    root.addEventListener("pointerout", out);
+    return () => {
+      clearTimeout(timer);
+      active?.removeAttribute("data-hover-priority");
+      root.removeEventListener("pointerover", over);
+      root.removeEventListener("pointerout", out);
+    };
+  }, []);
   const mes = view === "mes";
   const go = (d: string, v: "semana" | "mes" = view) => {
     const q = new URLSearchParams();
@@ -95,13 +138,6 @@ export function AgendaBoard({
       window.removeEventListener("keydown", key);
     };
   }, [filterOpen]);
-
-  // Primero lo sin tomar, luego el resto por hora.
-  const sortDay = (list: JobRow[]) => {
-    const pool = list.filter((r) => !r.responsibleId && !r.externoId && r.status !== "finalizado");
-    const rest = list.filter((r) => !pool.includes(r));
-    return [...pool.sort((a, b) => a.dueAt.localeCompare(b.dueAt)), ...rest.sort((a, b) => a.dueAt.localeCompare(b.dueAt))];
-  };
 
   const navBtn = "press grid size-11 place-items-center rounded-lg border bg-surface text-muted hover-fine:hover:text-fg";
   const monthName = monthLong(`${center.slice(0, 7)}-15T17:00:00Z`);
@@ -132,7 +168,7 @@ export function AgendaBoard({
       n: kpis.finalizados,
       icon: <CircleCheck className="size-6" strokeWidth={1.7} />,
       ring: "bg-success/15 text-success",
-      num: "text-fg",
+      num: "text-success",
     },
     {
       label: "Atrasados",
@@ -144,14 +180,14 @@ export function AgendaBoard({
   ];
 
   return (
-    <div className="flex flex-col gap-5 [&_*]:leading-[normal]">
+    <div ref={boardRef} className="payment-skin agenda-skin flex flex-col gap-5 [&_*]:leading-[normal]">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="font-mono text-[11px] text-muted">04 · Agenda</p>
           <h1 className="mt-2 flex items-center gap-3.5 text-[32px] font-semibold tracking-[-0.025em]">
             <CalendarDays className="size-8 text-fg-2" strokeWidth={1.6} /> Agenda
           </h1>
-          <p className="mt-1.5 text-[15px] text-muted">Qué entrega cada responsable: lo ya entregado, lo de hoy y lo que viene.</p>
+          <p className="mt-1.5 text-[15px] text-muted">{mes ? `${monthName} ${center.slice(0, 4)}` : fRangeLong(days[0], days[6])} · Entregas y producción</p>
         </div>
         <div className="flex items-center gap-2.5">
           <button type="button" aria-label={mes ? "Mes anterior" : "Semana anterior"} onClick={() => go(mes ? `${addDays(`${center.slice(0, 7)}-01`, -1).slice(0, 7)}-15` : addDays(center, -7))} className={navBtn}>
@@ -167,18 +203,20 @@ export function AgendaBoard({
         </div>
       </header>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="agenda-layout grid gap-5">
         <div className="flex min-w-0 flex-col gap-5">
-          <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
-            {kpiList.map((k, i) => (
-              <div key={k.label} style={{ "--i": i } as React.CSSProperties} className="enter flex items-center gap-4 rounded-xl border bg-surface px-5 py-4">
+          <div className="summary-color agenda-kpis grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+            {kpiList.map((k, i) => {
+              const Card = k.label === "Atrasados" ? "button" : "div";
+              return (
+              <Card key={k.label} onClick={k.label === "Atrasados" ? () => setLateOpen(true) : undefined} type={k.label === "Atrasados" ? "button" : undefined} style={{ "--i": i } as React.CSSProperties} className="agenda-kpi text-left enter flex items-center gap-4 rounded-xl border bg-surface px-5 py-4">
                 <span className={cn("grid size-12 shrink-0 place-items-center rounded-full", k.ring)}>{k.icon}</span>
                 <span>
                   <span className="block text-[15px] text-fg-2">{k.label}</span>
                   <span className={cn("number-pop mt-1 block text-[26px] font-semibold tabular-nums", k.num)}>{k.n}</span>
                 </span>
-              </div>
-            ))}
+              </Card>
+            ); })}
           </div>
 
           {hint && (
@@ -190,27 +228,20 @@ export function AgendaBoard({
             </div>
           )}
 
-          <section className="enter flex flex-col rounded-xl border bg-surface" style={{ "--i": 2 } as React.CSSProperties}>
+          <section className="agenda-calendar enter flex min-w-0 flex-col rounded-xl border bg-surface" style={{ "--i": 2 } as React.CSSProperties}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
               <div>
                 <h2 className="text-[22px] font-semibold tracking-[-0.01em]">{mes ? `${monthName[0].toUpperCase()}${monthName.slice(1)} ${center.slice(0, 4)}` : thisWeek ? "Esta semana" : "Semana"}</h2>
                 <p className="mt-1 text-[15px] text-muted">{mes ? `${rows.length} entrega${rows.length === 1 ? "" : "s"} en el mes` : fRangeLong(days[0], days[6])}</p>
               </div>
               <div className="flex items-center gap-2.5">
-                <div className="flex rounded-lg border bg-bg/40 p-1" role="tablist" aria-label="Vista">
-                  {(["semana", "mes"] as const).map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      role="tab"
-                      aria-selected={view === v}
-                      onClick={() => view !== v && go(center, v)}
-                      className={cn("press h-9 rounded-md px-5 text-[15px] font-medium transition-colors", view === v ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}
-                    >
-                      {v === "semana" ? "Semana" : "Mes"}
-                    </button>
-                  ))}
-                </div>
+                <button type="button" onClick={() => setLateOpen(true)} className="summary-color inline-flex h-11 items-center gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 text-sm font-medium text-danger"><AlarmClock className="size-4" />Atrasados · {late.length}</button>
+                <CalendarViewControl value={activeView} onChange={(next) => {
+                  startViewTransition(() => {
+                    setActiveView(next);
+                    go(center, next);
+                  });
+                }} />
                 {isAdmin && (
                   <div ref={filterRef} className="relative">
                     <button
@@ -226,6 +257,19 @@ export function AgendaBoard({
                     {filterOpen && (
                       <div
                         role="listbox"
+                        tabIndex={-1}
+                        ref={(node) => node?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus()}
+                        onKeyDown={(event) => {
+                          const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+                          const index = options.indexOf(document.activeElement as HTMLButtonElement);
+                          let next: number | undefined;
+                          if (event.key === "ArrowDown") next = (index + 1) % options.length;
+                          if (event.key === "ArrowUp") next = (index - 1 + options.length) % options.length;
+                          if (event.key === "Home") next = 0;
+                          if (event.key === "End") next = options.length - 1;
+                          if (next !== undefined) { event.preventDefault(); options[next]?.focus(); }
+                          if (event.key === "Escape") filterRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+                        }}
                         aria-label="Responsable"
                         className="pop-in absolute top-[calc(100%+8px)] right-0 z-30 w-64 origin-top-right rounded-xl border bg-surface p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.55)]"
                       >
@@ -247,14 +291,14 @@ export function AgendaBoard({
                               role="option"
                               aria-selected={on}
                               onClick={() => (setWho(p.id), setFilterOpen(false))}
-                              className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[15px] transition-colors", on ? "bg-warning/10" : "hover-fine:hover:bg-line")}
+                              className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[15px] transition-colors", on ? "bg-hover" : "hover-fine:hover:bg-line")}
                             >
                               <span className="min-w-0 flex-1 truncate">
                                 {p.name}
                                 {p.ext && <span className="ml-1.5 text-[12px] text-faint">externo</span>}
                               </span>
                               {p.open >= 0 && <span className="text-[13px] text-muted tabular-nums">{p.open}</span>}
-                              {on && <Check className="size-4 text-warning" strokeWidth={2.6} />}
+                              {on && <Check className="size-4 text-fg" strokeWidth={2.6} />}
                             </button>
                           );
                         })}
@@ -277,99 +321,54 @@ export function AgendaBoard({
             {mes ? (
               <MonthGrid days={days} today={today} center={center} rows={rows} mine={mine} onDay={(d) => go(d, "semana")} />
             ) : (
-              <div className="scroll-thin overflow-x-auto px-5 pt-5 pb-4">
-                <div className="grid min-w-[900px] grid-cols-7 gap-2.5">
-                  {days.map((d) => {
-                    const list = sortDay(rows.filter((r) => dayKey(r.dueAt) === d));
-                    const isToday = d === today;
-                    const open = expanded === d;
-                    const shown = open ? list : list.slice(0, 3);
-                    return (
-                      <div key={d} className={cn("flex min-h-[340px] flex-col gap-2 rounded-xl border p-2.5 transition-colors", isToday ? "border-muted bg-line/50 shadow-[0_0_0_1px_var(--border-strong)]" : "bg-bg/30")}>
-                        <div className="px-1.5 pt-1 pb-2">
-                          <p className={cn("text-[16px] font-medium", isToday ? "text-fg" : d < today ? "text-muted" : "text-fg-2")}>{dayLabel(d)}</p>
-                          {isToday && <p className="mt-1 text-[14px] text-muted">Hoy</p>}
-                        </div>
-                        {shown.map((r) => (
-                          <JobCard key={r.id} r={r} dim={!mine(r)} canTake={canTake} />
-                        ))}
-                        {list.length > 3 && (
-                          <button type="button" onClick={() => setExpanded(open ? null : d)} className="press self-start rounded-md px-2 py-1 text-[14px] text-muted hover-fine:hover:text-fg">
-                            {open ? "Ver menos" : `+${list.length - 3} más`}
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              <div className="p-4"><DeliveryTimetable days={days} rows={rows.filter(mine)} today={today} canTake={canTake} /></div>
             )}
 
             <div className="flex flex-wrap gap-x-6 gap-y-2 px-6 pb-5 text-[14px] text-muted">
               {[
-                ["bg-info", "En curso"],
-                ["bg-warning", "Por tomar"],
-                ["bg-danger", "Atrasado"],
-                ["bg-success", "Finalizado"],
+                ["bg-muted", "Normal"],
+                ["bg-warning", "Alta"],
+                ["bg-danger", "Urgente"],
+
               ].map(([c, l]) => (
                 <span key={l} className="inline-flex items-center gap-2">
                   <span className={cn("size-2.5 rounded-full", c)} />
                   {l}
                 </span>
               ))}
-              {canTake && <span className="text-faint">· Pasa el mouse sobre uno por tomar para tomarlo</span>}
+              {canTake && <span className="text-faint">· Selecciona una entrega para abrir el trabajo y tomarlo</span>}
             </div>
           </section>
 
           <ProductionStrip people={people} who={who} setWho={setWho} canFilter={isAdmin} />
         </div>
 
-        <aside className="flex flex-col gap-5">
-          <SidePanel icon={<AlarmClock className="size-6 text-danger" strokeWidth={1.7} />} title="Atrasados" count={late.length} countTone="bg-danger/20 text-danger" empty="Nada atrasado. Bien ahí.">
-            {late.map((r) => (
-              <SideRow key={r.id} r={r} dim={!mine(r)} bar="bg-danger">
-                <span className="shrink-0 rounded-full border border-danger-line px-2.5 py-1 text-[13px] text-danger tabular-nums">
-                  +{r.lateDays} día{r.lateDays === 1 ? "" : "s"}
-                </span>
-              </SideRow>
-            ))}
-          </SidePanel>
-          <SidePanel icon={<CalendarDays className="size-6 text-fg-2" strokeWidth={1.7} />} title="Próximos" count={upcoming.length} countTone="bg-line text-fg-2" empty="No hay entregas pendientes.">
-            {upcoming.map((r) => {
-              const isToday = dayKey(r.dueAt) === today;
-              return (
-                <SideRow key={r.id} r={r} dim={!mine(r)} bar={tone(r)}>
-                  {isToday ? (
-                    <span className="shrink-0 rounded-full border border-warning-line bg-warning/10 px-2.5 py-1 text-[13px] text-warning tabular-nums">Hoy {timeLima(r.dueAt)}</span>
-                  ) : (
-                    <span className="shrink-0 text-[14px] text-fg-2">{dueLabel(r.dueAt)}</span>
-                  )}
-                </SideRow>
-              );
-            })}
-          </SidePanel>
-        </aside>
+        <D.Root open={lateOpen} onOpenChange={setLateOpen}>
+          <D.Portal>
+            <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
+            <JobDialogSurface aria-describedby="agenda-late-description" className="modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-32px)] w-[calc(100vw-24px)] max-w-[640px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden border focus:outline-none">
+              <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-5">
+                <div>
+                  <D.Title className="flex items-center gap-3 text-xl font-semibold"><AlarmClock className="size-5 text-danger" />ATRASADOS <span className="text-danger tabular-nums">{late.length}</span></D.Title>
+                  <D.Description id="agenda-late-description" className="mt-2 text-sm text-muted">Trabajos pendientes cuya fecha de entrega ya pasó.</D.Description>
+                </div>
+                <D.Close aria-label="Cerrar" className="grid size-9 place-items-center rounded-lg text-muted hover:bg-hover"><X className="size-4" /></D.Close>
+              </header>
+              <div className="scroll-thin min-h-0 overflow-y-auto px-5 py-4">
+                {!late.length && <p className="py-8 text-center text-sm text-muted">No hay trabajos atrasados.</p>}
+                {late.map((job) => <SideRow key={job.id} r={job} dim={!mine(job)} bar={urgencyBar(job.urgency)}><span className="shrink-0 rounded-full border border-danger-line px-2.5 py-1 text-xs text-danger">+{job.lateDays} día{job.lateDays === 1 ? "" : "s"}</span></SideRow>)}
+              </div>
+            </JobDialogSurface>
+          </D.Portal>
+        </D.Root>
       </div>
     </div>
   );
 }
 
-function SidePanel({ icon, title, count, countTone, empty, children }: { icon: ReactNode; title: string; count: number; countTone: string; empty: string; children: ReactNode }) {
-  return (
-    <section className="enter rounded-xl border bg-surface" style={{ "--i": 3 } as React.CSSProperties}>
-      <h2 className="flex items-center gap-3 border-b border-line px-5 py-4 text-[19px] font-semibold">
-        {icon}
-        {title}
-        <span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[14px] font-semibold tabular-nums", countTone)}>{count}</span>
-      </h2>
-      <div className="flex flex-col divide-y divide-line px-4 py-1.5">{count === 0 ? <p className="py-4 text-[14px] text-faint">{empty}</p> : children}</div>
-    </section>
-  );
-}
-
 function SideRow({ r, bar, dim, children }: { r: JobRow; bar: string; dim: boolean; children: ReactNode }) {
   return (
-    <Link href={`/trabajos/${r.code}`} className={cn("row flex items-center gap-3 py-3 transition-opacity", dim && "opacity-35")}>
+    <Link href={`/trabajos/${r.code}`} className={cn("agenda-side-row flex items-center gap-3 py-3 transition-opacity", dim && "opacity-35")}>
       <span className={cn("w-[3px] self-stretch rounded-full", bar)} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2 text-[15px]">
@@ -380,46 +379,6 @@ function SideRow({ r, bar, dim, children }: { r: JobRow; bar: string; dim: boole
         <span className="mt-1 block truncate text-[14px] text-muted">{r.title}</span>
       </span>
       {children}
-    </Link>
-  );
-}
-
-function JobCard({ r, dim, canTake }: { r: JobRow; dim: boolean; canTake: boolean }) {
-  const done = r.status === "finalizado";
-  const unassigned = !r.responsibleId && !r.externoId && !done;
-  const who = r.responsibleName ?? r.externoName;
-  const partial = r.itemsDone > 0 && r.itemsDone < r.itemsTotal && !done;
-  return (
-    <Link
-      href={`/trabajos/${r.code}`}
-      title={`${r.code} · ${r.title}`}
-      className={cn(
-        "agenda-card row relative block rounded-lg border bg-surface py-2 pr-2 pl-3.5 transition-[opacity,border-color] duration-200 hover-fine:hover:border-border-strong",
-        unassigned && "agenda-pool",
-        done && "opacity-70",
-        dim && "opacity-30",
-      )}
-    >
-      <span className={cn("absolute top-2 bottom-2 left-1.5 w-[3px] rounded-full", tone(r))} />
-      <span className="flex items-start justify-between gap-1.5">
-        <span className={cn("line-clamp-2 text-[14.5px] font-medium break-words", done && "text-fg-2")}>{r.clientName}</span>
-        {who && (
-          <span title={who} className={cn("grid size-5 shrink-0 place-items-center rounded-full border bg-line text-[8.5px] font-semibold text-fg", r.externoId && "border-dashed")}>
-            {initials(who)}
-          </span>
-        )}
-      </span>
-      <span className="mt-1 block text-[13.5px] text-muted tabular-nums">{done && r.finishedAt ? `✓ ${timeLima(r.finishedAt)}` : timeLima(r.dueAt)}</span>
-      {partial && (
-        <span className="mt-0.5 block text-[13px] text-warning tabular-nums">
-          {r.itemsDone} de {r.itemsTotal}
-        </span>
-      )}
-      {unassigned && canTake && (
-        <span className="agenda-act block">
-          <TakeButton jobId={r.id} size="sm" />
-        </span>
-      )}
     </Link>
   );
 }
@@ -472,7 +431,7 @@ function MonthGrid({ days, today, center, rows, mine, onDay }: { days: string[];
 /** Tira de Producción (RF-41): quién tiene qué; clic para resaltar solo sus trabajos. */
 function ProductionStrip({ people, who, setWho, canFilter }: { people: Person[]; who: string | null; setWho: (v: string | null) => void; canFilter: boolean }) {
   return (
-    <section aria-label="Producción" className="flex flex-col gap-2.5">
+    <section aria-label="Producción" className="agenda-production flex flex-col gap-2.5">
       <p className="flex flex-wrap justify-between gap-2 text-[13px] text-muted">
         <span>Producción · quién tiene qué</span>
         {canFilter && <span>Clic en una persona para ver solo sus trabajos</span>}

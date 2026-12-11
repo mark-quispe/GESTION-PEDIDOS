@@ -1,20 +1,29 @@
 "use client";
+import "../jobs/payment-skin.css";
+import "./services-skin.css";
+import { JobDialogSurface } from "@/components/jobs/job-dialog-surface";
+import { useEntryStagger } from "@/lib/use-entry-stagger";
+import { useHoverPriority } from "@/lib/use-hover-priority";
+import { ServiceNumberField } from "./service-number-field";
+import { ServiceCatalogRow } from "./service-catalog-row";
+import { ServicePagination } from "./service-pagination";
+import { Segmented } from "@/components/ui/segmented";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type ReactNode } from "react";
-import { CirclePause, CirclePlay, RotateCcw, ArrowDown, ArrowRight, ArrowUp, Box, Check, Info, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Clock, Coins, Download, LayoutGrid, Layers, Lock, MoreHorizontal, Pencil, Plus, Search, SlidersHorizontal, Tag, Trash2, X, Zap, BarChart3 } from "lucide-react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
+import { CirclePause, CirclePlay, ArrowDown, ArrowUp, Box, Check, Info, ChevronDown,  Clock, Coins, Download, LayoutGrid, Layers, Lock, MoreHorizontal, Pencil, Plus, Search, SlidersHorizontal, Tag, Trash2, X, BarChart3 } from "lucide-react";
 import { toast } from "sonner";
 import { useCancelConfirm } from "@/lib/use-cancel-confirm";
 import * as D from "@radix-ui/react-dialog";
 import { flashField } from "@/lib/flash-field";
-import { pauseServiceItems, resumeServiceItems, createCategory, createServiceItem, deactivateServiceItem, deleteCategory, renameCategory, setCycleFactor, setItemPrice, setUrgency, updateServiceItem } from "@/actions/services";
+import { pauseServiceItems, resumeServiceItems, createCategory, deleteCategory, createServiceItem, deactivateServiceItem, renameCategory, setCycleFactor, setUrgency } from "@/actions/services";
 import type { Urgency } from "@/db/schema";
 import type { CustomRequest, ServiceCategory, ServiceRow, ServicesData } from "@/lib/queries/services";
 import { jobCode, normalizeText, URGENCY_LABEL } from "@/lib/domain";
 import { cn } from "@/lib/utils";
-import { FixedBox, StepBox } from "@/components/ui/step-box";
-import { DialogRoot } from "@/components/ui/dialog";
-import { Prioridad } from "@/components/jobs/jobs-board";
+import { StepBox } from "@/components/ui/step-box";
+import { DialogContent, DialogRoot } from "@/components/ui/dialog";
+
 import { DatePicker, Dropdown, MultiDropdown } from "@/components/ui/date-picker";
 
 const COLS = "grid-cols-[64px_minmax(0,1fr)_92px_92px_64px_118px]";
@@ -38,15 +47,13 @@ function useSave() {
 
 /** Color de cada categoría para su etiqueta (como en el rediseño): se reparte por orden. */
 const CAT_TONES = [
-  "bg-info/15 text-info",
-  "bg-warning/15 text-warning",
-  "bg-success/15 text-success",
-  "bg-[#8b5cf6]/15 text-[#b49cff]",
-  "bg-danger/15 text-danger",
-  "bg-line text-fg-2",
+  "service-category-tone service-category-blue",
+  "service-category-tone service-category-gold",
+  "service-category-tone service-category-green",
+  "service-category-tone service-category-slate",
+  "service-category-tone service-category-coral",
+  "service-category-tone service-category-lilac",
 ];
-
-type Editing = ServiceRow & { cat: ServiceCategory };
 
 /**
  * Servicios = tarifario (RF-08, RF-57, RF-68). Rediseño de Mark del 28/11: KPIs, recargos y factores arriba,
@@ -54,11 +61,12 @@ type Editing = ServiceRow & { cat: ServiceCategory };
  * y a la derecha las categorías. Empleado y Producción lo ven en solo lectura.
  */
 export function ServicesBoard({ data, admin, n }: { data: ServicesData; admin: boolean; n: string }) {
+  const root = useRef<HTMLDivElement>(null);
+  useEntryStagger(root, ".services-kpi, section, aside.enter, .row", ".services-kpis, section, aside");
+  useHoverPriority(root, ".services-kpi, .row, .service-category, .services-control");
   const { save } = useSave();
-  // Primero la vista por categoría y luego el catálogo completo (Mark, 28/11).
-  const [view, setView] = useState<"catalogo" | "categoria">("categoria");
-  const [catId, setCatId] = useState(data.categories.find((c) => c.code === "PL")?.id ?? data.categories[0]?.id);
-  const [creating, setCreating] = useState<null | { name?: string; price?: number; categoryId?: string; edit?: Editing }>(null);
+  const [catId, setCatId] = useState<string>("todos");
+  const [creating, setCreating] = useState<null | { name?: string; price?: number; categoryId?: string }>(null);
   const [actions, setActions] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const regular = data.categories.filter((c) => !c.isCustom);
@@ -89,24 +97,21 @@ export function ServicesBoard({ data, admin, n }: { data: ServicesData; admin: b
     { label: "Detenidos", value: String(all.filter((i) => i.paused).length), icon: <CirclePause />, tile: "bg-warning/15 text-warning" },
     { label: "Categorías", value: String(regular.length), icon: <Tag />, tile: "bg-warning/15 text-warning" },
     { label: "Tiempo prom. (aprox.)", value: `${hrs(avgHours)} h`, icon: <Clock />, tile: "bg-info/15 text-info" },
-    { label: "Precio base prom.", value: `S/ ${money2(avgPrice)}`, icon: <Coins />, tile: "bg-success/15 text-success" },
+    { label: "PRECIO PROMEDIO", value: `S/ ${money2(avgPrice)}`, icon: <Coins />, tile: "bg-success/15 text-success" },
   ];
 
   return (
-    <div className="flex flex-col gap-5 [&_*]:leading-[normal]">
+    <div ref={root} data-role={admin ? "admin" : "empleado"} className="services-board payment-skin flex min-w-0 flex-col gap-5 [&_*]:leading-[normal]">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="font-mono text-[11px] text-muted">{n} · Servicios</p>
-          <h1 className="mt-2 flex items-center gap-3.5 text-[32px] font-semibold tracking-[-0.025em]">
+          <h1 className="mt-2 flex items-center gap-3.5 text-[30px] font-semibold tracking-[-0.025em]">
             <Layers className="size-8 text-fg-2" strokeWidth={1.6} /> Servicios
           </h1>
           <p className="mt-1.5 text-[15px] text-muted">{admin ? "El tarifario del estudio. Cada trabajo se arma con estos ítems; el prefijo del ítem principal da el código." : "El tarifario del estudio, para cotizar."}</p>
         </div>
         {admin ? (
           <div className="flex flex-wrap items-center gap-2.5">
-            <button onClick={() => setCreating({ categoryId: cat?.isCustom ? regular[0]?.id : cat?.id })} className="press inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-4 text-[15px] font-medium text-on-primary">
-              <Plus className="size-4" /> Nuevo servicio
-            </button>
             <div className="relative">
               <button type="button" aria-expanded={actions} onClick={() => setActions((v) => !v)} className="press inline-flex h-11 items-center gap-2 rounded-lg border bg-surface px-4 text-[15px] font-medium">
                 <MoreHorizontal className="size-4" /> Acciones <ChevronDown className={cn("size-4 text-muted transition-transform", actions && "rotate-180")} />
@@ -147,9 +152,9 @@ export function ServicesBoard({ data, admin, n }: { data: ServicesData; admin: b
         )}
       </header>
 
-      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="services-kpis grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-5">
         {kpis.map((k, i) => (
-          <div key={k.label} style={{ "--i": i } as React.CSSProperties} className="enter flex items-center gap-4 rounded-xl border bg-surface px-5 py-3.5">
+          <div key={k.label} style={{ "--i": i } as React.CSSProperties} className="services-kpi flex min-w-0 items-center gap-4 rounded-xl border bg-surface px-5 py-3.5">
             <span className={cn("grid size-11 shrink-0 place-items-center rounded-full [&>svg]:size-5", k.tile)}>{k.icon}</span>
             <span>
               <span className="block text-[13.5px] text-muted">{k.label}</span>
@@ -159,40 +164,11 @@ export function ServicesBoard({ data, admin, n }: { data: ServicesData; admin: b
         ))}
       </div>
 
-      <div id="tarifario-parametros" className="grid scroll-mt-4 gap-3.5">
+      <div id="tarifario-parametros" className="services-parameters grid scroll-mt-4 items-start gap-5">
         <UrgencyRibbon data={data} admin={admin} save={save} />
         <CycleRibbon data={data} admin={admin} save={save} />
       </div>
 
-      <div role="tablist" aria-label="Vista" className="flex gap-1 border-b border-line">
-        {(
-          [
-            ["categoria", "Vista por categoría", <LayoutGrid key="i" />],
-            ["catalogo", "Catálogo", <ClipboardList key="i" />],
-          ] as const
-        ).map(([k, l, icon]) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={view === k}
-            onClick={() => setView(k)}
-            className={cn("press -mb-px inline-flex h-11 items-center gap-2.5 border-b-2 px-4 text-[15px] transition-colors [&>svg]:size-[18px]", view === k ? "border-fg bg-surface font-medium text-fg" : "border-transparent text-muted hover-fine:hover:text-fg")}
-          >
-            {icon}
-            {l}
-          </button>
-        ))}
-      </div>
-
-      {view === "catalogo" ? (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-          <Catalog rows={all} categories={regular} admin={admin} save={save} tone={tone} selected={selected} setSelected={setSelected} onEdit={(it) => setCreating({ edit: it, categoryId: it.cat.id })} />
-          <aside className="flex flex-col gap-4">
-            <CategoryPanel categories={regular} admin={admin} save={save} tone={tone} onAll={() => setView("categoria")} />
-          </aside>
-        </div>
-      ) : (
         <CategoryView
           data={data}
           admin={admin}
@@ -202,14 +178,12 @@ export function ServicesBoard({ data, admin, n }: { data: ServicesData; admin: b
           tone={tone}
           selected={selected}
           setSelected={setSelected}
-          onEdit={(it) => setCreating({ edit: it, categoryId: it.cat.id })}
           onAdd={(c) => setCreating({ name: c.text, price: c.price, categoryId: regular[0]?.id })}
         />
-      )}
 
       {admin && (
         <DialogRoot open={!!creating} onOpenChange={(v) => !v && setCreating(null)}>
-          {creating && <NewItemSheet key={JSON.stringify({ ...creating, edit: creating.edit?.id })} init={creating} categories={regular} factor7={data.cycleFactors["7"] ?? 1.4} onDone={() => setCreating(null)} />}
+          {creating && <NewItemSheet key={JSON.stringify(creating)} init={creating} categories={regular} factor7={data.cycleFactors["7"] ?? 1.4} onDone={() => setCreating(null)} />}
         </DialogRoot>
       )}
     </div>
@@ -228,7 +202,7 @@ function Catalog({
   tone,
   selected,
   setSelected,
-  onEdit,
+  onDeleteCategory,
   only,
 }: {
   /** Vista por categoría: la tabla muestra solo esa categoría. */
@@ -240,18 +214,19 @@ function Catalog({
   tone: (c: ServiceCategory) => string;
   selected: string[];
   setSelected: (v: string[]) => void;
-  onEdit: (r: Row) => void;
+  onDeleteCategory?: (category: ServiceCategory) => void;
 }) {
   const [q, setQ] = useState("");
+  const [addingItem, setAddingItem] = useState(false);
+  const [categoryName, setCategoryName] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   // Filtros con varias opciones a la vez (Mark, 28/11).
   const [fCat, setFCat] = useState<string[]>([]);
   const [fUnit, setFUnit] = useState<string[]>([]);
   const [fMode, setFMode] = useState<string[]>([]);
   const [asc, setAsc] = useState(true);
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
-  const [confirmDel, setConfirmDel] = useState<string | null>(null);
-  useCancelConfirm(confirmDel, () => setConfirmDel(null));
+  const size = 10;
   const [bulkAsk, setBulkAsk] = useState(false);
   const [pausing, setPausing] = useState<string[] | null>(null);
   const [fState, setFState] = useState<string[]>([]);
@@ -279,20 +254,21 @@ function Catalog({
   const toggle = (id: string) => setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
   const reset = () => (setFCat([]), setFUnit([]), setFMode([]), setFState([]), setQ(""), setPage(1));
   const dirty = active > 0 || !!q;
-  const pageNums = Array.from({ length: pages }, (_, i) => i + 1).filter((p) => p === 1 || p === pages || Math.abs(p - cur) <= 1);
-  const cols = admin ? "grid-cols-[28px_64px_minmax(200px,1fr)_150px_150px_110px_100px_130px_76px]" : "grid-cols-[64px_minmax(200px,1fr)_150px_150px_100px_90px_110px]";
+  const cols = admin ? "grid-cols-[28px_64px_minmax(240px,1fr)_72px_130px_132px_112px_136px_76px]" : "grid-cols-[64px_minmax(260px,1fr)_80px_120px_100px_90px_130px]";
 
   return (
     <div className="flex min-w-0 flex-col gap-3.5">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <span className={cn("inline-flex h-11 items-center gap-2 rounded-lg border bg-surface px-3.5 text-[15px] font-medium", active && "border-muted")}>
+      <div className="services-toolbar flex items-center gap-2.5">
+        
+        <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)} className={cn("inline-flex h-11 items-center gap-2 rounded-lg border bg-surface px-3.5 text-[15px] font-medium", active && "border-muted")}>
           <SlidersHorizontal className="size-4" /> Filtros
           {active > 0 && <span className="grid size-5 place-items-center rounded-full bg-line text-[12px]">{active}</span>}
-        </span>
-        {!only && <MultiDropdown className="w-48" label="Categoría" values={fCat} onChange={(v) => (setFCat(v), setPage(1))} options={categories.map((c) => ({ value: c.id, label: `${c.code} · ${c.name}` }))} />}
-        <MultiDropdown className="w-48" label="Tipo de cobro" values={fUnit} onChange={(v) => (setFUnit(v), setPage(1))} options={units.map((u) => ({ value: u, label: u }))} />
+        </button>
+      <div className="services-inline-filters" data-open={filtersOpen} inert={!filtersOpen} aria-hidden={!filtersOpen} aria-label="Filtros de servicios">
+        {!only && <MultiDropdown className="w-full" label="Categoría" values={fCat} onChange={(v) => (setFCat(v), setPage(1))} options={categories.map((c) => ({ value: c.id, label: `${c.code} · ${c.name}` }))} />}
+        <MultiDropdown className="w-full" label="Tipo de cobro" values={fUnit} onChange={(v) => (setFUnit(v), setPage(1))} options={units.map((u) => ({ value: u, label: u }))} />
         <MultiDropdown
-          className="w-40"
+          className="w-full"
           label="Ciclo"
           values={fMode}
           onChange={(v) => (setFMode(v), setPage(1))}
@@ -302,7 +278,7 @@ function Catalog({
           ]}
         />
         <MultiDropdown
-          className="w-40"
+          className="w-full"
           label="Estado"
           values={fState}
           onChange={(v) => (setFState(v), setPage(1))}
@@ -311,21 +287,18 @@ function Catalog({
             { value: "detenido", label: "Detenidos" },
           ]}
         />
-        {/* Limpiar filtros y búsqueda (Mark, 28/11): siempre a la vista; se apaga si no hay nada que limpiar. */}
-        <button type="button" onClick={reset} disabled={!dirty} className="press inline-flex h-11 items-center gap-2.5 rounded-lg border bg-surface px-3.5 text-[14.5px] text-fg transition-colors hover-fine:hover:border-border-strong disabled:text-muted disabled:opacity-50">
-          <RotateCcw className="size-4" /> Limpiar filtros
-          {/* Cuántas opciones hay marcadas (más la búsqueda). */}
-          {dirty && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-[#8b5cf6]/30 px-1.5 text-[12.5px] font-semibold text-[#c4b5fd] tabular-nums">{fCat.length + fUnit.length + fMode.length + fState.length + (q ? 1 : 0)}</span>}
-        </button>
+        {dirty && <button type="button" onClick={reset} aria-label="Limpiar filtros y búsqueda" title="Limpiar filtros" className="grid size-11 shrink-0 place-items-center rounded-lg border bg-surface text-muted"><X className="size-4" /></button>}
+      </div>
         <label className="flex h-11 min-w-[240px] flex-1 items-center gap-2.5 rounded-lg border bg-surface px-3.5 text-muted focus-within:border-muted">
           <Search className="size-4 shrink-0" />
           <input value={q} onChange={(e) => (setQ(e.target.value), setPage(1))} placeholder="Buscar servicio (código, nombre o descripción)…" aria-label="Buscar servicio" className="min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-muted" />
         </label>
       </div>
 
+
       {/* Al marcar servicios aparece esta barra para quitarlos todos juntos (Mark, 28/11). */}
       {admin && selected.length > 0 && (
-        <div className="enter flex flex-wrap items-center gap-3 rounded-xl border border-warning-line bg-warning/[0.08] px-4 py-2.5">
+        <div className="services-selection-bar enter flex flex-wrap items-center gap-3 rounded-xl border border-warning-line bg-warning/[0.08] px-4 py-2.5">
           <span className="grid h-7 min-w-7 place-items-center rounded-full bg-warning px-2 text-[13px] font-semibold text-bg tabular-nums">{selected.length}</span>
           <span className="flex-1 text-[14.5px]">
             {selected.length === 1 ? "servicio seleccionado" : "servicios seleccionados"}
@@ -355,16 +328,32 @@ function Catalog({
       )}
 
       <section className="overflow-hidden rounded-xl border bg-surface">
-        <h2 className="flex items-center gap-3 px-5 py-3.5 text-[19px] font-semibold">
-          {only ? (
-            <>
-              <span className={cn("rounded-md px-2 py-0.5 font-mono text-[14px]", tone(only))}>{only.code}</span> {only.name}
-            </>
-          ) : (
-            "Servicios"
-          )}{" "}
-          <span className="rounded-lg bg-info/20 px-2.5 py-0.5 text-[17px] font-bold text-info tabular-nums">{list.length}</span>
-        </h2>
+        <form className="flex items-center justify-between gap-3 px-5 py-3.5" onSubmit={(event) => {
+          event.preventDefault();
+          if (!admin || !only || categoryName === null) return;
+          save(async () => {
+            const result = await renameCategory(only.id, categoryName.trim());
+            if (result.ok) setCategoryName(null);
+            return result;
+          }, "Categoría renombrada.");
+        }}>
+          <h2 className="flex min-w-0 flex-1 flex-wrap items-center gap-3 text-[19px] font-semibold">
+            {only ? <>
+              <span className={cn("shrink-0 rounded-md px-2 py-0.5 font-mono text-[14px]", tone(only))}>{only.code}</span>
+              {admin && categoryName !== null ? <input aria-label="Nombre de la categoría" autoFocus required minLength={3} maxLength={60} value={categoryName} onChange={(e) => setCategoryName(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setCategoryName(null); } }} style={{ width: `${Math.max(categoryName.length, 12)}ch` }} className="service-category-name-input h-11 min-w-0 max-w-full flex-shrink rounded-lg border border-border-strong bg-bg px-3 text-[19px] font-semibold text-fg outline-none" /> : only.name}
+            </> : "Servicios"}
+            <span className="shrink-0 rounded-lg bg-info/20 px-2.5 py-0.5 text-[17px] font-bold text-info tabular-nums">{list.length}</span>
+          </h2>
+          {admin && only && !only.isCustom && <div className="flex shrink-0 items-center gap-2">
+            {categoryName !== null ? <>
+              <button key="save-category-name" type="submit" aria-label="Guardar nombre" title="Guardar nombre" className="service-category-action service-category-edit press grid size-11 place-items-center rounded-xl border"><Check className="size-5" /></button>
+              <button key="cancel-category-name" type="button" aria-label="Cancelar edición" title="Cancelar edición" onClick={() => setCategoryName(null)} className="service-category-action service-category-edit press grid size-11 place-items-center rounded-xl border"><X className="size-5" /></button>
+            </> : <>
+              <button key="edit-category-name" type="button" onClick={(event) => { event.preventDefault(); setCategoryName(only.name); }} aria-label={`Editar categoría ${only.name}`} title="Renombrar categoría" className="service-category-action service-category-edit press grid size-11 place-items-center rounded-xl border"><Pencil className="size-5" strokeWidth={2} /></button>
+              {onDeleteCategory && <button key="delete-category" type="button" onClick={() => onDeleteCategory(only)} aria-label={`Borrar categoría ${only.name}`} title="Borrar categoría" className="service-category-action service-category-delete press grid size-11 place-items-center rounded-xl border"><Trash2 className="size-5" strokeWidth={2} /></button>}
+            </>}
+          </div>}
+        </form>
         <div className="overflow-x-auto">
           <div className="min-w-[980px]">
             <div className={cn("grid h-10 items-center gap-3 border-y border-line px-5 text-[13px] text-muted", cols)}>
@@ -381,121 +370,17 @@ function Catalog({
               {admin && <span />}
             </div>
             {shown.length === 0 && <p className="px-5 py-10 text-center text-[14px] text-muted">{q ? `Nada en el tarifario con «${q}». Si se pide, va como Personalizado.` : "No hay servicios con estos filtros."}</p>}
-            {shown.map((r) => (
-              <div key={r.id} className={cn("row grid min-h-[56px] items-center gap-3 border-b border-line px-5 py-2", cols, selected.includes(r.id) && "bg-warning/[0.05]", r.paused && "[&>*:not(:first-child)]:opacity-55")}>
-                {admin && <input type="checkbox" aria-label={`Elegir ${r.code}`} checked={selected.includes(r.id)} onChange={() => toggle(r.id)} className="size-4 accent-[var(--warning)]" />}
-                <span className="font-mono text-[13px] text-muted">{r.code}</span>
-                <span className="min-w-0">
-                  <span className="block truncate text-[14.5px] font-medium" title={r.name}>
-                    {r.name}
-                  </span>
-                  {r.paused ? (
-                    <span className="mt-1 flex items-center gap-2 text-[12.5px] !opacity-100" title={r.paused.reason ?? undefined}>
-                      <span className="inline-flex items-center gap-1 rounded-md bg-warning/15 px-1.5 py-0.5 text-warning">
-                        <CirclePause className="size-3.5" /> Detenido{r.paused.until ? ` hasta ${r.paused.until.slice(8, 10)}/${r.paused.until.slice(5, 7)}` : ""}
-                      </span>
-                      {r.paused.reason && <span className="truncate text-muted">{r.paused.reason}</span>}
-                      {admin && (
-                        <button type="button" onClick={() => save(() => resumeServiceItems([r.id]), `${r.code} reanudado.`)} className="press rounded-md px-1.5 py-0.5 font-medium text-success hover-fine:hover:bg-success/10">
-                          Reanudar
-                        </button>
-                      )}
-                    </span>
-                  ) : (
-                    r.includes && <span className="mt-0.5 block truncate text-[12.5px] text-muted">{r.includes}</span>
-                  )}
-                </span>
-                <span className={cn("inline-flex w-fit max-w-full items-center gap-1.5 truncate rounded-md px-2 py-1 text-[12.5px]", tone(r.cat))}>
-                  <b className="font-mono font-semibold">{r.cat.code}</b> <span className="truncate">{r.cat.name}</span>
-                </span>
-                {admin ? (
-                  <Dropdown
-                    className="[&>button]:h-9 [&>button]:px-3 [&>button]:text-[13.5px]"
-                    label={`Se cobra ${r.code}`}
-                    value={r.unit}
-                    onChange={(v) => save(() => updateServiceItem(r.id, { unit: v }), `${r.code}: se cobra ${v}.`)}
-                    placeholder={r.unit}
-                    options={[...new Set([...UNITS, ...units, r.unit])].map((u) => ({ value: u, label: u }))}
-                  />
-                ) : (
-                  <span className="text-[13.5px] text-fg-2">{r.unit}</span>
-                )}
-                {admin ? (
-                  <StepBox emphasis="info" label={`Horas ${r.code}`} value={r.hours ?? 0} step={0.5} unit="h" height={36} minWidth={52} arrowWidth={22} decimals={1} onCommit={(v) => save(() => updateServiceItem(r.id, { hours: v || null }), `${r.code}: ${hrs(v)} h aprox.`)} />
-                ) : (
-                  <span className="w-fit rounded-lg bg-info/15 px-3 py-1 text-[18px] font-bold text-fg tabular-nums">{r.hours == null ? "—" : `${hrs(r.hours)} h`}</span>
-                )}
-                {admin ? (
-                  <Dropdown
-                    className="[&>button]:h-9 [&>button]:px-3 [&>button]:text-[13.5px]"
-                    label={`Ciclo ${r.code}`}
-                    value={r.pricingMode}
-                    onChange={(v) => save(() => updateServiceItem(r.id, { pricingMode: v as "ciclo" | "fijo" }), `${r.code}: ${v === "ciclo" ? "sube con el ciclo" : "precio fijo"}.`)}
-                    placeholder=""
-                    options={[
-                      { value: "ciclo", label: "×C", hint: "sube con el ciclo" },
-                      { value: "fijo", label: "Fijo", hint: "mismo precio" },
-                    ]}
-                  />
-                ) : (
-                  <CycleChip mode={r.pricingMode} />
-                )}
-                {admin ? (
-                  <StepBox emphasis="money" label={`Precio base ${r.code}`} value={r.basePrice} step={1} prefix="S/" height={36} minWidth={66} arrowWidth={22} onCommit={(v) => save(() => setItemPrice(r.id, v), `${r.code}: S/ ${money(v)}.`)} />
-                ) : (
-                  <span className="w-fit rounded-lg border border-success-line bg-success/15 px-3 py-1 text-[18px] font-bold whitespace-nowrap text-success tabular-nums">S/ {money2(r.basePrice)}</span>
-                )}
-                {admin && (
-                  <span className="flex justify-end gap-1">
-                    <button type="button" aria-label={`Editar ${r.code}`} title="Editar" onClick={() => onEdit(r)} className="press grid size-8 place-items-center rounded-md text-muted hover-fine:hover:bg-line hover-fine:hover:text-fg">
-                      <Pencil className="size-4" />
-                    </button>
-                    {confirmDel === r.id ? (
-                      <button type="button" onClick={() => (setConfirmDel(null), save(() => deactivateServiceItem(r.id), `${r.code} salió del tarifario.`))} data-confirm className="press h-8 rounded-md bg-danger/15 px-2 text-[12px] font-medium text-danger">
-                        ¿Quitar?
-                      </button>
-                    ) : (
-                      <button type="button" aria-label={`Quitar ${r.code}`} title="Quitar del tarifario" onClick={() => setConfirmDel(r.id)} className="press grid size-8 place-items-center rounded-md text-danger/80 hover-fine:hover:bg-danger/10 hover-fine:hover:text-danger">
-                        <Trash2 className="size-4" />
-                      </button>
-                    )}
-                  </span>
-                )}
-              </div>
-            ))}
+            {admin && only && addingItem && <InlineServiceItem category={only} cols={cols} onCancel={() => setAddingItem(false)} />}
+            {shown.map((r) => <ServiceCatalogRow key={r.id} item={r} admin={admin} cols={cols} tone={tone(r.cat)} units={[...new Set([...UNITS, ...units])]} selected={selected.includes(r.id)} onToggle={() => toggle(r.id)} save={save} />)}
           </div>
         </div>
+        {admin && only && !addingItem && <button type="button" onClick={() => setAddingItem(true)} className="press m-4 inline-flex h-10 items-center gap-2 rounded-lg border px-4 text-[14px] font-medium"><Plus className="size-4" /> Agregar ítem</button>}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-[14px] text-muted">
           <span>
             Mostrando {list.length ? (cur - 1) * size + 1 : 0} – {Math.min(cur * size, list.length)} de {list.length} servicios
           </span>
-          <span className="flex items-center gap-1.5">
-            <button type="button" aria-label="Página anterior" disabled={cur === 1} onClick={() => setPage(cur - 1)} className="press grid size-9 place-items-center rounded-lg border disabled:opacity-40">
-              <ChevronLeft className="size-4" />
-            </button>
-            {pageNums.map((p, i) => (
-              <span key={p} className="flex items-center gap-1.5">
-                {i > 0 && p - pageNums[i - 1] > 1 && <span className="px-1">…</span>}
-                <button type="button" onClick={() => setPage(p)} aria-current={p === cur ? "page" : undefined} className={cn("press grid size-9 place-items-center rounded-lg text-[14px] tabular-nums", p === cur ? "bg-fg font-semibold text-bg" : "hover-fine:hover:bg-line")}>
-                  {p}
-                </button>
-              </span>
-            ))}
-            <button type="button" aria-label="Página siguiente" disabled={cur === pages} onClick={() => setPage(cur + 1)} className="press grid size-9 place-items-center rounded-lg border disabled:opacity-40">
-              <ChevronRight className="size-4" />
-            </button>
-          </span>
-          <span className="flex items-center gap-2">
-            Filas por página
-            <Dropdown
-              className="w-20 [&>button]:h-9 [&>button]:px-3"
-              label="Filas por página"
-              value={String(size)}
-              onChange={(v) => (setSize(Number(v)), setPage(1))}
-              placeholder=""
-              options={["10", "25", "50", "100"].map((x) => ({ value: x, label: x }))}
-            />
-          </span>
+          <ServicePagination count={pages} page={cur} onPageChange={setPage} />
+
         </div>
       </section>
       <DialogRoot open={!!pausing} onOpenChange={(v) => !v && setPausing(null)}>
@@ -529,9 +414,9 @@ function PauseDialog({ items, onCancel, onConfirm }: { items: Row[]; onCancel: (
   return (
     <D.Portal>
       <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-      <D.Content
+      <JobDialogSurface
         aria-describedby={undefined}
-        className="modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[640px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+        className="services-dialog modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[640px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
       >
         <header className="flex items-center justify-between gap-4 border-b border-line px-6 py-5">
           <div className="flex items-center gap-4">
@@ -590,100 +475,12 @@ function PauseDialog({ items, onCancel, onConfirm }: { items: Row[]; onCancel: (
             <CirclePause className="size-5" /> Detener
           </button>
         </footer>
-      </D.Content>
+      </JobDialogSurface>
     </D.Portal>
   );
 }
 
 /** Panel de categorías del lado derecho: cuántos ítems, renombrar, borrar (si está vacía) y crear. */
-function CategoryPanel({ categories, admin, save, tone, onAll }: { categories: ServiceCategory[]; admin: boolean; save: Save; tone: (c: ServiceCategory) => string; onAll: () => void }) {
-  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
-  const [adding, setAdding] = useState<{ code: string; name: string } | null>(null);
-  const [confirmDel, setConfirmDel] = useState<string | null>(null);
-  useCancelConfirm(confirmDel, () => setConfirmDel(null));
-  const [showAll, setShowAll] = useState(false);
-  const list = showAll ? categories : categories.slice(0, 6);
-  const input = "h-9 min-w-0 rounded-md border bg-bg/60 px-2.5 text-[14px] outline-none focus:border-muted";
-  return (
-    <section className="overflow-hidden rounded-xl border bg-surface">
-      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
-        <h2 className="flex items-center gap-3 text-[18px] font-semibold">
-          <Layers className="size-5 text-fg-2" strokeWidth={1.7} /> Categorías
-          <span className="rounded-lg bg-info/20 px-2.5 py-0.5 text-[16px] font-bold text-info tabular-nums">{categories.length}</span>
-        </h2>
-        {admin && (
-          <button type="button" onClick={() => setAdding({ code: "", name: "" })} className="press inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-[14px] font-medium text-on-primary">
-            <Plus className="size-4" /> Nueva
-          </button>
-        )}
-      </div>
-      <DialogRoot open={!!adding} onOpenChange={(v) => !v && setAdding(null)}>
-        {adding && <NewCategoryDialog taken={categories.map((c) => c.code)} onCancel={() => setAdding(null)} onCreate={(v) => (save(() => createCategory(v), `Categoría ${v.code} creada.`), setAdding(null))} />}
-      </DialogRoot>
-      <ul className="flex flex-col px-2.5 py-2">
-        {list.map((c) => (
-          <li key={c.id} className="row flex items-center gap-3 rounded-lg px-2.5 py-2">
-            <span className={cn("grid h-8 w-12 shrink-0 place-items-center rounded-md font-mono text-[12.5px] font-semibold", tone(c))}>{c.code}</span>
-            {renaming?.id === c.id ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  save(() => renameCategory(c.id, renaming.name), "Categoría renombrada.");
-                  setRenaming(null);
-                }}
-                className="flex min-w-0 flex-1 gap-1.5"
-              >
-                <input autoFocus value={renaming.name} onChange={(e) => setRenaming({ id: c.id, name: e.target.value })} onKeyDown={(e) => e.key === "Escape" && setRenaming(null)} className={cn(input, "flex-1")} />
-                <button type="submit" className="press h-9 rounded-md bg-warning px-2.5 text-[13px] font-semibold text-bg">
-                  Guardar
-                </button>
-              </form>
-            ) : (
-              <>
-                <span className="min-w-0 flex-1 truncate text-[14.5px]">{c.name}</span>
-                <span className="rounded-lg bg-line px-2.5 py-1 text-[14px] font-bold text-fg tabular-nums">{c.items.length} ítems</span>
-                {admin && (
-                  <>
-                    <button type="button" aria-label={`Renombrar ${c.code}`} title="Renombrar" onClick={() => setRenaming({ id: c.id, name: c.name })} className="press grid size-8 place-items-center rounded-md text-muted hover-fine:hover:bg-line hover-fine:hover:text-fg">
-                      <Pencil className="size-4" />
-                    </button>
-                    {confirmDel === c.id ? (
-                      <button type="button" onClick={() => (setConfirmDel(null), save(() => deleteCategory(c.id), `Categoría ${c.code} borrada.`))} data-confirm className="press h-8 rounded-md bg-danger/15 px-2 text-[12px] font-medium text-danger">
-                        ¿Borrar?
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        aria-label={`Borrar ${c.code}`}
-                        title={c.items.length ? "Solo se borran categorías vacías" : "Borrar categoría"}
-                        disabled={c.items.length > 0}
-                        onClick={() => setConfirmDel(c.id)}
-                        className="press grid size-8 place-items-center rounded-md text-danger/80 hover-fine:hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-30"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-      <div className="flex justify-between gap-3 border-t border-line px-5 py-3 text-[14px]">
-        {categories.length > 6 && (
-          <button type="button" onClick={() => setShowAll((v) => !v)} className="text-muted hover-fine:hover:text-fg">
-            {showAll ? "Ver menos" : `Ver las ${categories.length}`}
-          </button>
-        )}
-        <button type="button" onClick={onAll} className="ml-auto inline-flex items-center gap-1.5 text-fg-2 hover-fine:hover:text-fg">
-          Vista por categoría <ArrowRight className="size-4" />
-        </button>
-      </div>
-    </section>
-  );
-}
-
 /** Nueva categoría como ventana flotante (Mark, 28/11). */
 function NewCategoryDialog({ taken, onCancel, onCreate }: { taken: string[]; onCancel: () => void; onCreate: (v: { code: string; name: string }) => void }) {
   const [code, setCode] = useState("");
@@ -696,17 +493,17 @@ function NewCategoryDialog({ taken, onCancel, onCreate }: { taken: string[]; onC
     if (name.trim().length < 3) return flashField("catName", "Escribe el nombre de la categoría");
     onCreate({ code: clean, name: name.trim() });
   };
-  const field = "h-12 w-full rounded-lg border bg-bg/60 px-4 text-[16px] outline-none placeholder:text-faint focus:border-muted";
+  const field = "h-12 w-full rounded-lg border bg-bg/60 px-4 text-[16px] outline-none placeholder:text-faint focus:border-muted category-input";
   return (
     <D.Portal>
       <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-      <D.Content
+      <JobDialogSurface
         aria-describedby={undefined}
-        className="modal fixed top-1/2 left-1/2 z-50 flex w-[calc(100vw-24px)] max-w-[560px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+        className="services-dialog category-dialog modal fixed top-1/2 left-1/2 z-50 flex w-[calc(100vw-24px)] max-w-[600px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
       >
         <header className="flex items-center justify-between gap-4 border-b border-line px-6 py-5">
           <div className="flex items-center gap-4">
-            <span className="grid size-[52px] shrink-0 place-items-center rounded-xl border bg-warning/10 text-warning">
+            <span className="grid size-[52px] shrink-0 place-items-center rounded-xl border bg-hover text-fg-2">
               <Layers className="size-6" strokeWidth={1.7} />
             </span>
             <div>
@@ -720,20 +517,20 @@ function NewCategoryDialog({ taken, onCancel, onCreate }: { taken: string[]; onC
         </header>
         <form onSubmit={(e) => (e.preventDefault(), submit())} className="flex flex-col gap-5 px-6 py-5">
           <div className="grid gap-4 sm:grid-cols-[150px_minmax(0,1fr)]">
-            <label className="block">
+            <label className="block min-w-0">
               <span className="mb-2 flex items-center gap-2.5 text-[15px] font-medium">
                 <Tag className="size-[18px] text-warning" strokeWidth={1.8} /> Código
               </span>
               <input data-field="catCode" autoFocus value={clean} onChange={(e) => setCode(e.target.value)} maxLength={4} placeholder="BIM" className={cn(field, "font-mono uppercase", dup && "border-danger")} />
             </label>
-            <label className="block">
+            <label className="block min-w-0">
               <span className="mb-2 flex items-center gap-2.5 text-[15px] font-medium">
                 <Pencil className="size-[18px] text-warning" strokeWidth={1.8} /> Nombre
               </span>
               <input data-field="catName" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="BIM (Revit)" className={field} />
             </label>
           </div>
-          <p className="flex items-start gap-3 rounded-xl border bg-bg/30 px-4 py-3 text-[14px] text-fg-2">
+          <p className="flex items-start gap-3 text-[13px] text-muted">
             <Info className="mt-0.5 size-5 shrink-0 text-muted" strokeWidth={1.7} />
             <span>
               {clean.length >= 2 ? (
@@ -752,17 +549,22 @@ function NewCategoryDialog({ taken, onCancel, onCreate }: { taken: string[]; onC
           <button type="button" onClick={onCancel} className="press h-12 rounded-lg border bg-surface px-6 text-[16px] font-medium">
             Cancelar
           </button>
-          <button type="button" onClick={submit} className="press inline-flex h-12 items-center gap-2.5 rounded-lg bg-warning px-6 text-[16px] font-semibold text-bg">
+          <button type="button" onClick={submit} className="fog-button press inline-flex h-12 items-center gap-2.5 rounded-lg border px-6 text-[16px] font-semibold">
             <Check className="size-5" strokeWidth={2.4} /> Crear categoría
           </button>
         </footer>
-      </D.Content>
+      </JobDialogSurface>
     </D.Portal>
   );
 }
 
 /** Vista por categoría (rediseño 28/11): las categorías a la izquierda y, a la derecha, la misma tabla del Catálogo solo con esa categoría. Personalizado muestra sus pedidos recientes. */
-function CategoryView({ data, admin, save, catId, setCatId, onAdd, tone, selected, setSelected, onEdit }: { data: ServicesData; admin: boolean; save: Save; catId: string | undefined; setCatId: (v: string) => void; onAdd: (c: CustomRequest) => void; tone: (c: ServiceCategory) => string; selected: string[]; setSelected: (v: string[]) => void; onEdit: (r: Row) => void }) {
+function CategoryView({ data, admin, save, catId, setCatId, onAdd, tone, selected, setSelected }: { data: ServicesData; admin: boolean; save: Save; catId: string | undefined; setCatId: (v: string) => void; onAdd: (c: CustomRequest) => void; tone: (c: ServiceCategory) => string; selected: string[]; setSelected: (v: string[]) => void }) {
+  const [adding, setAdding] = useState(false);
+  const [deleting, setDeleting] = useState<ServiceCategory | null>(null);
+  const [deletingPending, startDeleting] = useTransition();
+  const router = useRouter();
+  const showAll = catId === "todos";
   const cat = data.categories.find((c) => c.id === catId) ?? data.categories[0];
   const regular = data.categories.filter((c) => !c.isCustom);
   return (
@@ -771,11 +573,22 @@ function CategoryView({ data, admin, save, catId, setCatId, onAdd, tone, selecte
         <h2 className="flex items-center justify-between border-b border-line px-5 py-3.5 text-[17px] font-semibold">
           Categorías <span className="text-[13px] font-normal text-muted">{regular.reduce((a, c) => a + c.items.length, 0)} ítems</span>
         </h2>
+        {admin && <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+          <button type="button" onClick={() => setAdding(true)} className="press inline-flex h-9 items-center gap-1.5 rounded-lg border bg-surface px-3 text-sm font-medium"><Plus className="size-4" /> Nueva categoría</button>
+        </div>}
+        <DialogRoot open={adding} onOpenChange={setAdding}>
+          {adding && <NewCategoryDialog taken={regular.map((c) => c.code)} onCancel={() => setAdding(false)} onCreate={(v) => { save(() => createCategory(v), `Categoría ${v.code} creada.`); setAdding(false); }} />}
+        </DialogRoot>
         <div className="flex flex-col gap-0.5 p-2">
+          <button type="button" onClick={() => { setCatId("todos"); }} aria-current={showAll ? "true" : undefined} className={cn("service-category press flex min-w-0 items-center gap-3 rounded-lg border border-transparent px-2.5 py-2 text-left", showAll ? "border-muted bg-line/60" : "hover-fine:hover:bg-line/40")}>
+            <span className="grid h-7 w-11 shrink-0 place-items-center rounded-md bg-line text-fg-2"><LayoutGrid className="size-4" /></span>
+            <span className="min-w-0 flex-1 text-[14.5px] font-medium">TODOS</span>
+            <span className="text-[13px] text-muted tabular-nums">{regular.reduce((sum, c) => sum + c.items.length, 0)}</span>
+          </button>
           {data.categories.map((c) => {
-            const on = c.id === cat?.id;
+            const on = !showAll && c.id === cat?.id;
             return (
-              <button key={c.id} type="button" onClick={() => setCatId(c.id)} aria-current={on ? "true" : undefined} className={cn("press flex items-center gap-3 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors", on ? "border-muted bg-line/60" : "hover-fine:hover:bg-line/40", c.isCustom && "mt-2")}>
+              <button key={c.id} type="button" onClick={() => { setCatId(c.id); }} aria-current={on ? "true" : undefined} className={cn("service-category press flex min-w-0 items-center gap-3 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors", on ? "border-muted bg-line/60" : "hover-fine:hover:bg-line/40", c.isCustom && "mt-2")}>
                 <span className={cn("grid h-7 w-11 shrink-0 place-items-center rounded-md font-mono text-[12px] font-semibold", c.isCustom ? "border border-dashed text-muted" : tone(c))}>{c.code}</span>
                 <span className={cn("min-w-0 flex-1 truncate text-[14.5px]", on ? "font-medium text-fg" : "text-fg-2")}>{c.name}</span>
                 <span className="text-[13px] text-muted tabular-nums">{c.items.length}</span>
@@ -784,13 +597,35 @@ function CategoryView({ data, admin, save, catId, setCatId, onAdd, tone, selecte
           })}
         </div>
       </aside>
-      {cat?.isCustom ? (
+      <DialogRoot open={!!deleting} onOpenChange={(open) => { if (!open && !deletingPending) setDeleting(null); }}>
+        {deleting && <DialogContent title="¿Seguro que quieres borrar esta categoría?" className="payment-skin services-dialog rounded-2xl" footer={<>
+          <button type="button" autoFocus disabled={deletingPending} onClick={() => setDeleting(null)} className="press h-11 rounded-lg border bg-surface px-5 disabled:opacity-50">Cancelar</button>
+          <button type="button" disabled={deletingPending} onClick={() => startDeleting(async () => {
+            const result = await deleteCategory(deleting.id);
+            if (!result.ok) { toast.error(result.error); return; }
+            setDeleting(null);
+           
+            setSelected([]);
+            setCatId("todos");
+            toast.success("Categoría borrada.");
+            router.refresh();
+          })} className="service-delete-confirm press inline-flex h-11 items-center gap-2 rounded-lg bg-danger px-5 font-medium text-white disabled:opacity-50"><Trash2 className="size-4" />{deletingPending ? "Borrando…" : "Borrar categoría"}</button>
+        </>}>
+          <p className="text-[15px] text-fg">{deleting.code} · {deleting.name}</p>
+          <p className="mt-3 text-[14px] text-muted">La categoría debe estar vacía. También se borrarán del catálogo sus ítems retirados. Los trabajos ya registrados conservan sus datos y precios. Esta acción no se puede deshacer.</p>
+        </DialogContent>}
+      </DialogRoot>
+      <div className="flex min-w-0 flex-col gap-3">
+      {showAll ? (
+        <Catalog key="todos" rows={regular.flatMap((c) => c.items.map((i) => ({ ...i, cat: c })))} categories={regular} admin={admin} save={save} tone={tone} selected={selected} setSelected={setSelected} />
+      ) : cat?.isCustom ? (
         <section className="enter overflow-hidden rounded-xl border bg-surface">
           <CustomPanel cat={cat} customs={data.customs} admin={admin} onAdd={onAdd} />
         </section>
       ) : (
-        <Catalog key={cat.id} only={cat} rows={cat.items.map((i) => ({ ...i, cat }))} categories={regular} admin={admin} save={save} tone={tone} selected={selected} setSelected={setSelected} onEdit={onEdit} />
+        <Catalog key={cat.id} only={cat} rows={cat.items.map((i) => ({ ...i, cat }))} categories={regular} admin={admin} save={save} tone={tone} selected={selected} setSelected={setSelected} onDeleteCategory={setDeleting} />
       )}
+      </div>
     </div>
   );
 }
@@ -798,54 +633,35 @@ function CategoryView({ data, admin, save, catId, setCatId, onAdd, tone, selecte
 
 function UrgencyRibbon({ data, admin, save }: { data: ServicesData; admin: boolean; save: Save }) {
   const levels: Urgency[] = ["normal", "alta", "urgente"];
+  const [level, setLevel] = useState<Urgency>("alta");
+  const urgency = data.urgency[level];
+  const days = level === "normal";
   return (
-    <section className="enter grid gap-3 rounded-xl border bg-surface px-5 py-3.5 md:grid-cols-3">
-      <p className="flex w-full items-center gap-2.5 text-[15px] font-semibold md:col-span-3">
-        <Zap className="size-[18px] text-warning" strokeWidth={2} /> Recargo por urgencia
-        <span className="text-[12.5px] font-normal text-muted">plazo y recargo de cada nivel</span>
-      </p>
-      {levels.map((l, i) => {
-        const u = data.urgency[l];
-        const days = l === "normal";
-        return (
-          // Cada nivel en su propia casilla con su plazo y su recargo (Mark, 28/11).
-          <div key={l} data-i={i} className={cn("flex flex-wrap items-center gap-2.5 rounded-xl border p-3", l === "urgente" ? "border-danger-line bg-danger/[0.06]" : l === "alta" ? "border-warning-line bg-warning/[0.06]" : "bg-bg/30")}>
-            {/* Cada prioridad con su color, igual que en Trabajos (Mark, 28/11). */}
-            <Prioridad u={l} full className="h-9 px-3.5 text-[15px] font-semibold" />
-            {admin ? (
-              <>
-                <StepBox
-                  emphasis="plain"
-                  label={`Plazo ${URGENCY_LABEL[l]}`}
-                  icon={<Clock className="size-3.5" />}
-                  value={days ? Math.round(u.hours / 24) : u.hours}
-                  min={1}
-                  max={days ? 60 : 240}
-                  unit={days ? "días" : "h"}
-                  minWidth={days ? 96 : 78}
-                  onCommit={(v) => save(() => setUrgency(l, days ? v * 24 : v, u.pct), `${URGENCY_LABEL[l]}: plazo guardado.`)}
-                />
-                {l === "normal" ? (
-                  <FixedBox unit="%">0</FixedBox>
-                ) : (
-                  <StepBox emphasis="danger" label={`Recargo ${URGENCY_LABEL[l]}`} value={u.pct} max={500} unit="%" tone="danger" onCommit={(v) => save(() => setUrgency(l, u.hours, v), `${URGENCY_LABEL[l]}: recargo guardado.`)} />
-                )}
-              </>
-            ) : (
-              <>
-                <span className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-strong px-3 text-[15px]">
-                  <Clock className="size-4" /> plazo <b className="text-[17px] font-bold tabular-nums">{days ? `${Math.round(u.hours / 24)} días` : `${u.hours} h`}</b>
-                </span>
-                <span className={cn("rounded-lg px-3 py-1 text-[18px] font-bold tabular-nums", u.pct ? "bg-danger/20 text-danger" : "text-fg-2")}>{u.pct ? `+${u.pct}%` : "0%"}</span>
-              </>
-            )}
-          </div>
-        );
-      })}
+    <section data-urgency={level} className="services-urgency enter flex flex-col gap-5 rounded-xl border bg-surface p-5">
+      <h3 className="text-lg font-semibold">Recargo por urgencia</h3>
+      <Segmented<Urgency> label="Nivel de urgencia" value={level} onChange={setLevel} className="urgency-selector w-full" options={levels.map((value) => ({ value, label: URGENCY_LABEL[value] }))} />
+      <div key={level} className="grid max-w-[720px] gap-5 sm:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-2">
+          <span className="text-sm font-medium text-fg-2">Plazo de entrega</span>
+          {admin ? <ServiceNumberField label={`Plazo ${URGENCY_LABEL[level]}`} value={days ? Math.round(urgency.hours / 24) : urgency.hours} min={1} max={days ? 60 : 240} unit={days ? "días" : "horas"} onCommit={(value) => save(() => setUrgency(level, days ? value * 24 : value, urgency.pct), "Plazo guardado.")} /> : <p className="service-readonly-parameter flex h-11 items-center justify-center rounded-full border bg-hover px-4 text-lg font-semibold tabular-nums">{days ? Math.round(urgency.hours / 24) : urgency.hours} {days ? "días" : "horas"}</p>}
+        </div>
+        <div className="flex min-w-0 flex-col gap-2">
+          <span className="text-sm font-medium text-fg-2">Recargo</span>
+          {admin ? <ServiceNumberField disabled={level === "normal"} label={`Recargo ${URGENCY_LABEL[level]}`} value={level === "normal" ? 0 : urgency.pct} max={500} unit="%" onCommit={(value) => save(() => setUrgency(level, urgency.hours, value), "Recargo guardado.")} /> : <p className="service-readonly-parameter flex h-11 items-center justify-center rounded-full border bg-hover px-4 text-lg font-semibold tabular-nums">{level === "normal" ? "0 %" : `${urgency.pct} %`}</p>}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-x-8 gap-y-3 border-t border-line pt-4">
+        {levels.filter((value) => value !== level).map((value) => {
+          const item = data.urgency[value];
+          return <p key={value} className="flex items-center gap-2 text-[13px] text-muted">
+            <span className={cn("size-1.5 rounded-full", value === "urgente" ? "bg-danger" : value === "alta" ? "bg-warning" : "bg-muted")} />
+            {URGENCY_LABEL[value]} · {value === "normal" ? `${Math.round(item.hours / 24)} días` : `${item.hours} horas`} · {item.pct ? `+${item.pct}%` : "Sin recargo"}
+          </p>;
+        })}
+      </div>
     </section>
   );
 }
-
 function CycleRibbon({ data, admin, save }: { data: ServicesData; admin: boolean; save: Save }) {
   return (
     <section className="enter flex flex-wrap items-end gap-x-3 gap-y-3 overflow-x-auto rounded-xl border bg-surface px-5 py-3.5" style={{ "--i": 1 } as React.CSSProperties}>
@@ -854,24 +670,22 @@ function CycleRibbon({ data, admin, save }: { data: ServicesData; admin: boolean
         <span className="text-[12.5px] font-normal text-muted">solo ítems ×C</span>
       </p>
       <div className="flex shrink-0 flex-col items-start gap-[5px]">
-        <span className="font-mono text-[11px] text-muted">ciclo 1–2</span>
+        <span className="font-mono text-[11px] text-muted">CICLO 1–2</span>
         {admin ? (
-          <FixedBox height={34} minWidth={72}>
-            ×1.00
-          </FixedBox>
+          <ServiceNumberField compact disabled label="Factor ciclo 1–2 fijo" value={1} min={1} max={1} decimals={2} onCommit={() => {}} />
         ) : (
-          <span className="rounded-lg bg-info/15 px-3 py-1 text-[18px] font-bold tabular-nums">×1.00</span>
+          <span className="service-readonly-factor inline-flex h-[34px] min-w-[112px] items-center justify-center rounded-full border bg-hover px-4 text-[15px] font-semibold tabular-nums">×1.00</span>
         )}
       </div>
       {CYCLES.map((c) => {
         const f = data.cycleFactors[String(c.key)] ?? 1;
         return (
           <div key={c.key} className="flex shrink-0 flex-col items-start gap-[5px]">
-            <span className="font-mono text-[11px] text-muted">{c.label}</span>
+            <span className="font-mono text-[11px] text-muted">{c.label.toUpperCase()}</span>
             {admin ? (
-              <StepBox emphasis="info" label={`Factor ${c.label}`} value={f} step={0.05} min={1} max={5} decimals={2} prefix="×" height={34} minWidth={50} arrowWidth={22} onCommit={(v) => save(() => setCycleFactor(c.key, v), `Factor del ${c.label} guardado.`)} />
+              <ServiceNumberField compact label={`Factor ${c.label}`} value={f} step={0.05} min={1} max={5} decimals={2} onCommit={(v) => save(() => setCycleFactor(c.key, v), `Factor del ${c.label} guardado.`)} />
             ) : (
-              <span className="rounded-lg bg-info/15 px-3 py-1 text-[18px] font-bold tabular-nums">×{f.toFixed(2)}</span>
+              <span className="service-readonly-factor inline-flex h-[34px] min-w-[112px] items-center justify-center rounded-full border bg-hover px-4 text-[15px] font-semibold tabular-nums">×{f.toFixed(2)}</span>
             )}
           </div>
         );
@@ -882,9 +696,9 @@ function CycleRibbon({ data, admin, save }: { data: ServicesData; admin: boolean
 
 function CycleChip({ mode }: { mode: "fijo" | "ciclo" }) {
   return mode === "ciclo" ? (
-    <span className="inline-flex h-8 w-fit items-center rounded-lg border border-border-strong bg-line px-3 text-[15px] font-bold text-fg">×C</span>
+    <span className="service-cycle-chip inline-flex h-8 w-fit items-center rounded-lg border border-border-strong bg-line px-3 text-[15px] font-bold text-fg">×C</span>
   ) : (
-    <span className="inline-flex h-8 w-fit items-center rounded-lg border border-border-strong px-3 text-[14px] font-bold text-fg-2">FIJO</span>
+    <span className="service-cycle-chip inline-flex h-8 w-fit items-center rounded-lg border border-border-strong px-3 text-[14px] font-bold text-fg-2">FIJO</span>
   );
 }
 
@@ -973,37 +787,70 @@ function CustomPanel({ cat, customs, admin, onAdd }: { cat: ServiceCategory; cus
 
 /* ---------- Nuevo ítem ---------- */
 
+function InlineServiceItem({ category, cols, onCancel }: { category: ServiceCategory; cols: string; onCancel: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [name, setName] = useState("");
+  const [includes, setIncludes] = useState("");
+  const [unit, setUnit] = useState("por plano");
+  const [hours, setHours] = useState("0");
+  const [price, setPrice] = useState("0");
+  const [mode, setMode] = useState("fijo");
+  const [error, setError] = useState("");
+  const field = "h-9 min-w-0 w-full rounded-lg border bg-bg px-3 text-[14px] outline-none focus:border-muted";
+  return <form aria-label="Agregar ítem a la categoría" onSubmit={(event) => {
+    event.preventDefault();
+    start(async () => {
+      const result = await createServiceItem({ categoryId: category.id, name, includes, unit, hours: Number(hours) || null, basePrice: Number(price), pricingMode: mode as "fijo" | "ciclo" });
+      if (!result.ok) { setError(result.error ?? "No se pudo guardar."); return; }
+      toast.success(`${result.data?.code} agregado.`);
+      router.refresh();
+      onCancel();
+    });
+  }} className="border-b border-line bg-hover/40 px-5 py-3">
+    <fieldset disabled={pending} className={cn("grid items-start gap-3 disabled:opacity-60", cols)}>
+      <span /><span className="pt-2 text-[12px] text-muted">Auto</span>
+      <span className="flex min-w-0 flex-col gap-2">
+        <input autoFocus required minLength={3} maxLength={160} aria-label="Nombre del nuevo servicio" placeholder="Nombre del servicio" value={name} onChange={(e) => setName(e.target.value)} className={field} />
+        <input maxLength={300} aria-label="Qué incluye" placeholder="Qué incluye (opcional)" value={includes} onChange={(e) => setIncludes(e.target.value)} className={field} />
+      </span>
+      <span className="pt-2 font-mono text-[13px] text-muted">{category.code}</span>
+      <input required minLength={2} maxLength={40} aria-label="Se cobra" value={unit} onChange={(e) => setUnit(e.target.value)} className={field} />
+      <input type="number" min="0" max="1000" step="0.5" required aria-label="Horas aproximadas" value={hours} onChange={(e) => setHours(e.target.value)} className={field} />
+      <Dropdown escapeClipping className="service-cycle-select [&>button]:h-9 [&>button]:px-3" label="Ciclo del nuevo ítem" value={mode} onChange={setMode} placeholder="Ciclo" options={[{value: "fijo", label: "Fijo"}, {value: "ciclo", label: "×C"}]} />
+      <input type="number" min="0" max="100000" step="0.01" required aria-label="Precio base en soles" value={price} onChange={(e) => setPrice(e.target.value)} className={field} />
+      <span className="flex gap-1">
+        <button type="submit" aria-label="Guardar nuevo ítem" title="Guardar ítem" className="grid size-9 shrink-0 place-items-center rounded-lg border text-success"><Check className="size-4" /></button>
+        <button type="button" onClick={onCancel} aria-label="Cancelar nuevo ítem" title="Cancelar" className="grid size-9 shrink-0 place-items-center rounded-lg border text-muted"><X className="size-4" /></button>
+      </span>
+    </fieldset>
+    {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
+  </form>;
+}
+
 const UNITS = ["por plano", "por nivel", "por lámina", "por corte", "por trabajo"];
 
-function NewItemSheet({ init, categories, factor7, onDone }: { init: { name?: string; price?: number; categoryId?: string; edit?: Editing }; categories: ServiceCategory[]; factor7: number; onDone: () => void }) {
-  const ed = init.edit;
+function NewItemSheet({ init, categories, factor7, onDone }: { init: { name?: string; price?: number; categoryId?: string }; categories: ServiceCategory[]; factor7: number; onDone: () => void }) {
   // Cómo se cobra en todo el tarifario, para sugerir y no repetir al escribir «Otro…» (Mark, 28/11).
   const known = [...new Set(categories.flatMap((c) => c.items.map((i) => i.unit)))].sort((a, b) => a.localeCompare(b, "es"));
   const router = useRouter();
   const [pending, start] = useTransition();
   const [categoryId, setCategoryId] = useState(init.categoryId ?? categories[0]?.id);
-  const [name, setName] = useState(ed?.name ?? init.name ?? "");
-  const [includes, setIncludes] = useState(ed?.includes ?? "");
-  const [unit, setUnit] = useState(ed?.unit ?? "por plano");
-  const [other, setOther] = useState(!!ed && !UNITS.includes(ed.unit));
-  const [price, setPrice] = useState(ed?.basePrice ?? init.price ?? 50);
-  const [hours, setHours] = useState(ed ? (ed.hours ?? 0) : 2.5);
-  const [mode, setMode] = useState<"ciclo" | "fijo">(ed?.pricingMode ?? (init.price != null ? "fijo" : "ciclo"));
+  const [name, setName] = useState(init.name ?? "");
+  const [includes, setIncludes] = useState("");
+  const [unit, setUnit] = useState("por plano");
+  const [other, setOther] = useState(false);
+  const [price, setPrice] = useState(init.price ?? 50);
+  const [hours, setHours] = useState(2.5);
+  const [mode, setMode] = useState<"ciclo" | "fijo">(init.price != null ? "fijo" : "ciclo");
   const cat = categories.find((c) => c.id === categoryId);
-  const nextCode = ed ? ed.code : cat ? `${cat.code}-${String(cat.items.reduce((m, i) => Math.max(m, Number(i.code.split("-")[1]) || 0), 0) + 1).padStart(2, "0")}` : "—";
+  const nextCode = cat ? `${cat.code}-${String(cat.items.reduce((m, i) => Math.max(m, Number(i.code.split("-")[1]) || 0), 0) + 1).padStart(2, "0")}` : "—";
   // Si lo escrito ya existe (sin importar mayúsculas o tildes), se guarda igual al que ya está.
   const finalUnit = known.find((u) => normalizeText(u) === normalizeText(unit.trim())) ?? unit.trim();
   const at7 = mode === "ciclo" ? price * factor7 : price;
 
   const submit = () =>
     start(async () => {
-      if (ed) {
-        const r = await updateServiceItem(ed.id, { name, includes, unit: finalUnit, basePrice: price, hours: hours || null, pricingMode: mode });
-        if (!r.ok) return void toast.error(r.error);
-        toast.success(`${ed.code} actualizado.`);
-        router.refresh();
-        return onDone();
-      }
       const r = await createServiceItem({ categoryId: categoryId!, name, includes, unit: finalUnit, basePrice: price, hours: hours || null, pricingMode: mode });
       if (!r.ok) return void toast.error(r.error);
       toast.success(`${r.data?.code} ya está en el tarifario.`);
@@ -1037,9 +884,9 @@ function NewItemSheet({ init, categories, factor7, onDone }: { init: { name?: st
   return (
     <D.Portal>
       <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
-      <D.Content
+      <JobDialogSurface
         aria-describedby={undefined}
-        className="modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[920px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
+        className="services-dialog modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[920px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-side shadow-[0_30px_80px_rgba(0,0,0,0.5)] focus:outline-none [&_*]:leading-[normal]"
       >
         <header className="flex items-center justify-between gap-4 border-b border-line px-6 py-5">
           <div className="flex items-center gap-4">
@@ -1047,8 +894,8 @@ function NewItemSheet({ init, categories, factor7, onDone }: { init: { name?: st
               <Box className="size-6 text-fg-2" strokeWidth={1.6} />
             </span>
             <div>
-              <D.Title className="text-[24px] font-semibold tracking-[-0.02em]">{ed ? `Editar ${ed.code}` : "Nuevo servicio"}</D.Title>
-              <p className="mt-1 text-[15px] text-muted">{ed ? "Cambia el servicio en el catálogo. Los trabajos ya registrados no cambian." : "Registra un servicio en el catálogo del estudio."}</p>
+              <D.Title className="text-[24px] font-semibold tracking-[-0.02em]">Nuevo servicio</D.Title>
+              <p className="mt-1 text-[15px] text-muted">Registra un servicio en el catálogo del estudio.</p>
             </div>
           </div>
           <D.Close aria-label="Cerrar" className="press grid size-10 place-items-center rounded-lg text-muted hover-fine:hover:text-fg">
@@ -1062,20 +909,13 @@ function NewItemSheet({ init, categories, factor7, onDone }: { init: { name?: st
             <div className="grid gap-4 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
               <div>
                 {small(<>Categoría {req}</>)}
-                {ed ? (
-                  <span className={cn(field, "flex items-center gap-2.5 opacity-70")}>
-                    <span className="rounded-md bg-info/15 px-1.5 py-0.5 font-mono text-[12.5px] font-semibold text-info">{cat?.code}</span>
-                    {cat?.name}
-                  </span>
-                ) : (
-                  <Dropdown className="[&>button]:h-11" label="Categoría" value={categoryId ?? ""} onChange={setCategoryId} placeholder="Elige la categoría" options={categories.map((c) => ({ value: c.id, label: `${c.code} · ${c.name}` }))} />
-                )}
+                <Dropdown className="[&>button]:h-11" label="Categoría" value={categoryId ?? ""} onChange={setCategoryId} placeholder="Elige la categoría" options={categories.map((c) => ({ value: c.id, label: `${c.code} · ${c.name}` }))} />
               </div>
               <div>
                 {small("Código")}
                 <span className={cn(field, "flex items-center justify-between font-mono")}>
                   {nextCode}
-                  <span className="rounded-md border px-2 py-0.5 font-sans text-[12.5px] text-muted">{ed ? "No cambia" : "Automático"}</span>
+                  <span className="rounded-md border px-2 py-0.5 font-sans text-[12.5px] text-muted">Automático</span>
                 </span>
               </div>
             </div>
@@ -1149,13 +989,7 @@ function NewItemSheet({ init, categories, factor7, onDone }: { init: { name?: st
           <div className={box}>
             {head(<BarChart3 />, "Ciclo de la carrera")}
             <div className="grid items-center gap-4 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-              <div className="flex gap-1 rounded-lg border bg-bg/40 p-1">
-                {(["ciclo", "fijo"] as const).map((m) => (
-                  <button key={m} type="button" onClick={() => setMode(m)} className={cn("press grid h-10 flex-1 place-items-center rounded-md text-[14.5px] font-medium transition-colors", mode === m ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}>
-                    {m === "ciclo" ? "×C sube con el ciclo" : "FIJO mismo precio"}
-                  </button>
-                ))}
-              </div>
+              <Segmented label="Forma de cálculo" value={mode} onChange={setMode} className="w-full" options={[{ value: "ciclo", label: "Por ciclo" }, { value: "fijo", label: "Precio fijo" }]} />
               <span className="hidden h-10 w-px bg-line md:block" />
               <p className="flex items-start gap-2.5 text-[14px] text-fg-2">
                 <Info className="mt-0.5 size-4 shrink-0 text-muted" />
@@ -1187,10 +1021,11 @@ function NewItemSheet({ init, categories, factor7, onDone }: { init: { name?: st
             Cancelar
           </button>
           <button type="button" onClick={submitChecked} disabled={pending} className="press inline-flex h-12 items-center gap-2.5 rounded-lg bg-primary px-6 text-[16px] font-semibold text-on-primary disabled:opacity-50">
-            {ed ? <Check className="size-5" /> : <Plus className="size-5" />} {pending ? "Guardando…" : ed ? "Guardar cambios" : "Crear servicio"}
+            <Plus className="size-5" /> {pending ? "Guardando…" : "Crear servicio"}
           </button>
         </footer>
-      </D.Content>
+      </JobDialogSurface>
     </D.Portal>
   );
 }
+

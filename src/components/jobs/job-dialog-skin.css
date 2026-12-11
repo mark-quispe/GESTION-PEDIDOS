@@ -1,0 +1,84 @@
+/* El tema vive en el portal. Las casillas reutilizan payment-skin. */
+:root[data-theme] .job-dialog-skin {
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--fg);
+}
+:root[data-theme="dark"] .job-dialog-skin {
+  border-color: rgb(255 255 255 / 8%);
+  box-shadow: 0 30px 80px rgb(0 0 0 / 50%);
+}
+:root[data-theme="light"] .job-dialog-skin {
+  box-shadow: 0 24px 72px rgb(16 24 40 / 20%), 0 8px 24px rgb(16 24 40 / 10%);
+}
+.job-dialog-skin > header {
+  margin-bottom: 0;
+  padding-bottom: 20px;
+}
+.job-dialog-skin h3 { font-size: 18px; font-weight: 600; }
+.job-dialog-skin .payment-block { min-width: 0; }
+.job-dialog-skin :is(input, textarea) { max-width: 100%; }
+.job-dialog-skin :is(button, a):focus-visible {
+  outline: 2px solid var(--fg-2);
+  outline-offset: 3px;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .job-dialog-skin :is(button, a) {
+    transition: scale 260ms cubic-bezier(.32,.72,0,1), box-shadow 220ms,
+      background-color 150ms, border-color 150ms;
+  }
+  :root .job-dialog-skin :is(button, a):not(:disabled)[data-hover-priority] {
+    scale: 1.025;
+    z-index: 2;
+    box-shadow: 0 3px 10px rgb(0 0 0 / 12%);
+  }
+}
+@media (max-width: 639px) {
+  .job-dialog-skin > header, .job-dialog-skin > footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .job-dialog-skin > .scroll-thin { padding: 12px; gap: 16px; }
+  .job-dialog-skin > footer { flex-wrap: wrap; }
+}
+
+.job-dialog-skin > header h2 {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
+.job-dialog-skin:not(.flex) {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+.job-dialog-skin > header button[aria-label] {
+  min-width: 40px;
+  min-height: 40px;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  /* El diálogo compacto de anulación usa el componente compartido. */
+  :root .job-dialog-skin > footer button:not(:disabled):hover {
+    scale: 1.025;
+    transition-delay: 60ms;
+  }
+}
+/* Devolución conserva las advertencias semánticas dentro de superficies neutras. */
+.refund-skin .payment-block > p:first-child { line-height: 1.4; }
+.refund-skin [role="radio"], .refund-skin [role="checkbox"] { min-width: 0; }
+.refund-skin [role="radio"] > span:first-child { flex-shrink: 0; }
+.refund-skin [role="radiogroup"] > button { white-space: normal; }
+.refund-skin [data-field="refundAmount"] input { font-size: 22px; font-weight: 600; }
+@media (max-width: 639px) {
+  .refund-skin > footer > div { display: flex; flex-wrap: wrap; width: 100%; }
+  .refund-skin > footer > div > button { flex: 1 1 auto; }
+  .refund-skin dl { gap: 12px; }
+  .refund-skin dd { font-size: 18px; }
+}
+
+/* Separación real entre cabecera y contenido, sin escalas anidadas. */
+.release-dialog > header { flex-shrink: 0; }
+.release-dialog > .scroll-thin { padding-top: 20px; padding-bottom: 20px; }
+:root[data-theme] .release-dialog .payment-block {
+  scale: 1;
+  margin: 0;
+}

@@ -1,4 +1,5 @@
 "use client";
+import { Segmented } from "@/components/ui/segmented";
 
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
@@ -258,43 +259,18 @@ export function JobsPanel({
         </label>
 
         <div className="flex items-center justify-between gap-3">
-          <div
-            role="tablist"
-            aria-label="Qué trabajos ver"
-            className="flex gap-1 rounded-lg bg-bg/50 p-1"
-          >
-            {(
-              [
-                ["curso", "En curso"],
-                ["finalizados", "Finalizados"],
-                ["todos", "Todos"],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                role="tab"
-                aria-selected={tab === k}
-                onClick={() => {
-                  setTab(k);
-                  setQuick(null);
-                  setExtras([]);
-                }}
-                className={cn(
-                  "press inline-flex h-9 items-center gap-2 rounded-md border px-2.5 text-[14px] font-medium whitespace-nowrap transition-colors sm:px-3.5 sm:text-[15px]",
-                  tab === k
-                    ? "border-muted bg-line text-fg"
-                    : "border-transparent text-muted hover-fine:hover:text-fg",
-                )}
-              >
-                {label}
-                {tab === k && (
-                  <span className="grid h-6 min-w-6 place-items-center rounded-md bg-border px-1.5 text-xs">
-                    {inTab.length}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
+          <Segmented label="Qué trabajos ver" value={tab} onChange={(next) => {
+            setTab(next);
+            setQuick(null);
+            setExtras([]);
+          }} options={([
+            ["curso", "En curso"],
+            ["finalizados", "Finalizados"],
+            ["todos", "Todos"],
+          ] as const).map(([key, label]) => ({
+            value: key,
+            label: <>{label}{tab === key && <span className="grid h-6 min-w-6 place-items-center rounded-md bg-border px-1.5 text-xs">{inTab.length}</span>}</>,
+          }))} />
           <div className="relative">
             <button
               type="button"

@@ -1,4 +1,5 @@
 "use client";
+import { Segmented } from "@/components/ui/segmented";
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -52,19 +53,7 @@ export function DeletedBoard({ rows }: { rows: DeletedRow[] }) {
   return (
     <div className="flex flex-col gap-[18px] [&_*]:leading-[normal]">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="radiogroup" aria-label="Tipo" className="inline-flex rounded-[7px] border bg-surface p-[3px]">
-          {tabs.map((x) => (
-            <button
-              key={x.v}
-              role="radio"
-              aria-checked={tab === x.v}
-              onClick={() => setTab(x.v)}
-              className={cn("press h-7 rounded-[5px] px-3 text-[13px] font-medium transition-colors", tab === x.v ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}
-            >
-              {x.label}
-            </button>
-          ))}
-        </div>
+        <Segmented label="Tipo" value={tab} onChange={setTab} options={tabs.map((option) => ({ value: option.v, label: option.label }))} />
         <label className="flex h-9 w-[320px] max-w-full items-center gap-2 rounded-md border bg-bg px-3 text-[13px] focus-within:border-muted">
           <Search className="size-3.5 text-faint" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por código, cliente o monto" aria-label="Buscar en eliminados" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint" />

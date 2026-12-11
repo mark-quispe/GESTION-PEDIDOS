@@ -1,9 +1,13 @@
 "use client";
+import { Segmented } from "@/components/ui/segmented";
 
+import "../jobs/payment-skin.css";
+import "./payments-board.css";
+import { useEntryStagger } from "@/lib/use-entry-stagger";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useOptimistic, useState, useTransition } from "react";
-import { Check, ChevronLeft, ChevronRight, Download, X } from "lucide-react";
+import { useEffect, useRef, useOptimistic, useState, useTransition } from "react";
+import { ReceiptText, Check, ChevronLeft, ChevronRight, Download, X } from "lucide-react";
 import { toast } from "sonner";
 import { correctPayment, setReviewed } from "@/actions/payments";
 import type { PaymentRow } from "@/lib/queries/payments";
@@ -20,7 +24,7 @@ export type Period = "dia" | "semana" | "mes";
 type Filter = "todos" | PaymentMethod | "revisar" | "precios";
 type Change = { id: string; jobId: string | null; at: string; who: string | null; summary: string | null; code: string; client: string };
 
-const GRID = "grid-cols-[26px_52px_minmax(0,1fr)_150px_110px]";
+const GRID = "grid-cols-[22px_minmax(0,1fr)_auto] md:grid-cols-[26px_52px_minmax(0,1fr)_110px_110px]";
 const smallBtn = "press inline-flex h-8 items-center gap-2 rounded-md border bg-surface px-3 text-[13px] font-medium whitespace-nowrap";
 
 /** Pagos (RF-15, RF-16), igual al Design final «Pagos · revisar y ver detalle». */
@@ -43,8 +47,49 @@ export function PaymentsBoard({
   today: string;
   initialFilter: Filter;
 }) {
+  const boardRef = useRef<HTMLDivElement>(null);
+  useEntryStagger(boardRef, ".pay-kpi, .pay-list, .pay-row");
+  useEffect(() => {
+    const root = boardRef.current;
+    if (!root) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let active: Element | null = null;
+    let candidate: Element | null = null;
+    const schedule = (target: EventTarget | null) => {
+      const next = target instanceof Element ? target.closest(".pay-kpi, .pay-row, .pay-event, .pay-control") : null;
+      const contained = next && root.contains(next) ? next : null;
+      if (candidate === contained) return;
+      candidate = contained;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        active?.removeAttribute("data-hover-priority");
+        contained?.setAttribute("data-hover-priority", "");
+        active = contained;
+      }, 60);
+    };
+    const over = (event: PointerEvent) => { if (event.pointerType === "mouse") schedule(event.target); };
+    const out = (event: PointerEvent) => { if (event.pointerType === "mouse") schedule(event.relatedTarget); };
+    root.addEventListener("pointerover", over);
+    root.addEventListener("pointerout", out);
+    return () => {
+      clearTimeout(timer);
+      active?.removeAttribute("data-hover-priority");
+      root.removeEventListener("pointerover", over);
+      root.removeEventListener("pointerout", out);
+    };
+  }, []);
   const router = useRouter();
-  const [filter, setFilter] = useState<Filter>(initialFilter);
+  const [periodSelection, setPeriodSelection] = useState({ source: period, value: period });
+  if (periodSelection.source !== period) {
+    setPeriodSelection({ source: period, value: period });
+  }
+  const displayPeriod = periodSelection.value;
+  const [filters, setFilters] = useState<Filter[]>(initialFilter === "todos" ? [] : [initialFilter]);
+  const selectedMethods = METHODS.filter((method) => filters.includes(method));
+  const pricesOnly = filters.includes("precios") && filters.length === 1;
+  const toggleFilter = (value: Filter) => setFilters((current) =>
+    value === "todos" ? [] : current.includes(value) ? current.filter((item) => item !== value) : [...current, value],
+  );
   const [selId, setSelId] = useState<string | null>(rows.at(-1)?.id ?? null);
   const [, start] = useTransition();
   const [reviewed, setOptimistic] = useOptimistic(
@@ -73,7 +118,11 @@ export function PaymentsBoard({
   const signed = (r: PaymentRow) => (r.kind === "devolucion" ? -r.amount : r.amount);
   const toReview = round2(live.filter((r) => !reviewed[r.id]).reduce((a, r) => a + signed(r), 0));
   const net = round2(live.reduce((a, r) => a + signed(r), 0));
-  const visible = rows.filter((r) => (filter === "todos" ? true : filter === "revisar" ? !reviewed[r.id] && !r.voidedAt : filter === "precios" ? false : r.method === filter));
+  const visible = rows.filter((r) =>
+    !pricesOnly &&
+    (!selectedMethods.length || selectedMethods.includes(r.method)) &&
+    (!filters.includes("revisar") || (!reviewed[r.id] && !r.voidedAt)),
+  );
   const sel = rows.find((r) => r.id === selId) ?? null;
 
   const toggle = (r: PaymentRow) =>
@@ -86,31 +135,26 @@ export function PaymentsBoard({
     });
 
   return (
-    <div className="flex min-h-dvh flex-1">
+    <div ref={boardRef} className="payment-skin payments-board flex min-h-dvh min-w-0 flex-1">
       <section className="flex min-w-0 flex-1 flex-col gap-4 px-4 pt-4 pb-28 md:pt-[30px] md:pr-7 md:pb-7 md:pl-9">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="font-mono text-[11px] text-muted">05 · Pagos</p>
-            <h1 className="mt-2 text-[32px] leading-tight font-medium tracking-[-0.025em]">Pagos</h1>
+
+            <h1 className="text-[30px] leading-tight font-semibold tracking-[-0.025em]">Pagos</h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div role="radiogroup" aria-label="Periodo" className="inline-flex rounded-[7px] border bg-surface p-[3px]">
-              {(
-                [
-                  ["dia", "Día"],
-                  ["semana", "Semana"],
-                  ["mes", "Mes"],
-                ] as const
-              ).map(([k, l]) => (
-                <button key={k} type="button" role="radio" aria-checked={period === k} onClick={() => go(k, day)} className={cn("press h-7 rounded-[5px] px-3 text-[13px] font-medium transition-colors duration-150", period === k ? "bg-line text-fg" : "text-muted hover-fine:hover:text-fg")}>
-                  {l}
-                </button>
-              ))}
-            </div>
+            <Segmented<Period> className="pay-period-selector" label="Periodo" value={displayPeriod} onChange={(next) => { if (next !== displayPeriod) {
+                setPeriodSelection({ source: period, value: next });
+                start(() => go(next, day));
+              } }} options={[
+              { value: "dia", label: "Día" },
+              { value: "semana", label: "Semana" },
+              { value: "mes", label: "Mes" },
+            ]} />
             <button type="button" aria-label="Anterior" onClick={() => step(-1)} className="press grid size-[34px] place-items-center rounded-md border bg-surface">
               <ChevronLeft className="size-4" />
             </button>
-            <span className="px-1 font-mono text-[13px] whitespace-nowrap">{label}</span>
+            <span className="pay-period-date px-1 font-mono text-[13px] whitespace-nowrap">{label}</span>
             <button type="button" aria-label="Siguiente" onClick={() => step(1)} disabled={period === "dia" && day >= today} className="press grid size-[34px] place-items-center rounded-md border bg-surface disabled:opacity-40">
               <ChevronRight className="size-4" />
             </button>
@@ -122,30 +166,30 @@ export function PaymentsBoard({
           </div>
         </header>
 
-        <div className="grid grid-cols-[1fr_auto_auto] items-center gap-7 rounded-lg border bg-surface px-4 py-3.5">
-          <div>
-            <p className="mb-2 text-[13px] text-muted">
-              Revisados contra Yape y banco
-              <span className="ml-1.5 font-mono text-fg">
-                {done} de {live.length}
-              </span>
-            </p>
-            <div className="h-1 rounded-sm bg-line">
-              <div className="h-1 rounded-sm bg-fg transition-[width] duration-500 ease-(--ease-out)" style={{ width: `${live.length ? (done / live.length) * 100 : 0}%` }} />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <div className="payment-block pay-kpi min-w-0 border flex flex-col justify-between gap-3 bg-surface p-4 md:p-5">
+            <p className="text-sm text-muted">Neto del {period === "dia" ? "día" : period === "semana" ? "periodo" : "mes"}</p>
+            <p className="text-[22px] font-medium tracking-tight tabular-nums">{formatMoney(net)}</p>
+          </div>
+          <div className="payment-block pay-kpi min-w-0 border flex flex-col justify-between gap-3 bg-surface p-4 md:p-5">
+            <p className="text-sm text-muted">Por revisar</p>
+            <p className="text-[22px] font-medium tracking-tight text-warning tabular-nums">{formatMoney(toReview)}</p>
+          </div>
+          <div className="col-span-2 payment-block pay-kpi min-w-0 border flex flex-col justify-between gap-3 bg-surface p-4 md:p-5 lg:col-span-1">
+            <p className="flex flex-wrap justify-between gap-1 text-sm text-muted">Pagos revisados <span className="font-medium text-fg tabular-nums">{done} de {live.length}</span></p>
+            <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-line">
+              <div className="h-full rounded-full bg-success motion-safe:transition-[width]" style={{ width: `${live.length ? (done / live.length) * 100 : 0}%` }} />
             </div>
           </div>
-          <div>
-            <p className="font-mono text-[11px] text-muted">Por revisar</p>
-            <p className="mt-1 font-mono text-base text-warning">{formatMoney(toReview)}</p>
-          </div>
-          <div>
-            <p className="font-mono text-[11px] text-muted">Neto del {period === "dia" ? "día" : period === "semana" ? "periodo" : "mes"}</p>
-            <p className="mt-1 font-mono text-base">{formatMoney(net)}</p>
-          </div>
         </div>
-
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap gap-1.5">
+          <details className="pay-quick-filters min-w-0 flex-1">
+            <summary className="pay-control inline-flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg border bg-surface px-3 text-[13px] font-medium">
+              Filtros rápidos
+              <span className="text-muted">{filters.length ? filters.length + " activos" : "Todos"}</span>
+              <ChevronRight aria-hidden="true" className="size-3.5 transition-transform" />
+            </summary>
+            <div role="group" aria-label="Filtros rápidos" className="flex flex-wrap gap-2 pt-3 pb-1">
             {(
               [
                 ["todos", "Todos"],
@@ -157,24 +201,25 @@ export function PaymentsBoard({
               <button
                 key={k}
                 type="button"
-                aria-pressed={filter === k}
-                onClick={() => setFilter(k)}
-                className={cn("press h-[30px] rounded-full border px-2.5 text-[13px] transition-colors duration-150", filter === k ? "border-faint bg-line text-fg" : "border-border text-muted hover-fine:hover:text-fg")}
+                aria-pressed={k === "todos" ? !filters.length : filters.includes(k)}
+                onClick={() => toggleFilter(k)}
+                className={cn("press min-h-9 rounded-lg border px-3 text-[13px] transition-colors duration-150", (k === "todos" ? !filters.length : filters.includes(k)) ? "border-fg bg-fg text-bg" : "border-border text-muted hover-fine:hover:text-fg")}
               >
                 {l}
               </button>
             ))}
-          </div>
-          <a href={`/api/export?tabla=pagos&desde=${from}&hasta=${addDays(to, -1)}`} className={smallBtn}>
+            </div>
+          </details>
+          <a href={`/api/export?tabla=pagos&desde=${from}&hasta=${addDays(to, -1)}`} className={cn(smallBtn, "pay-control")}>
             <Download className="size-3.5" /> Exportar
           </a>
         </div>
 
-        {filter === "precios" ? (
-          <div className="overflow-hidden rounded-lg border bg-surface">
+        {filters.includes("precios") && (
+          <div className="payment-block pay-list min-w-0 border bg-surface">
             {changes.length === 0 && <p className="px-4 py-8 text-center text-[13px] text-faint">Sin cambios de precio en este periodo.</p>}
             {changes.map((c) => (
-              <Link key={c.id} href={`/trabajos/${c.code}`} className="row grid grid-cols-[110px_90px_minmax(0,1fr)] gap-3 border-t border-line px-4 py-2.5 text-[13px] first:border-t-0">
+              <Link key={c.id} href={`/trabajos/${c.code}`} className="pay-row row grid grid-cols-[minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,2fr)] gap-3 border-t border-line px-4 py-2.5 text-[13px] first:border-t-0">
                 <span className="font-mono text-xs text-muted">
                   {dayMonth(c.at)} {timeLima(c.at)}
                 </span>
@@ -187,13 +232,13 @@ export function PaymentsBoard({
               </Link>
             ))}
           </div>
-        ) : (
-          <div className="overflow-x-auto rounded-lg border bg-surface">
-            <div className={cn("grid min-w-[620px] gap-3 px-4 py-2.5 font-mono text-[11px] text-muted", GRID)}>
+        )}
+        {!pricesOnly && (<div className="payment-block pay-list min-w-0 border bg-surface">
+            <div className={cn("grid gap-3 bg-bg px-4 py-3 font-medium text-[11px] text-muted", GRID)}>
               <span />
-              <span>{period === "dia" ? "Hora" : "Fecha"}</span>
+              <span className="hidden md:block">{period === "dia" ? "Hora" : "Fecha"}</span>
               <span>Cliente · trabajo</span>
-              <span>Medio · operación</span>
+              <span className="hidden md:block">Medio · operación</span>
               <span className="text-right">Monto</span>
             </div>
             {visible.length === 0 && <p className="border-t border-line px-4 py-8 text-center text-[13px] text-faint">{rows.length ? "Nada con este filtro." : "Sin pagos en este periodo."}</p>}
@@ -206,9 +251,9 @@ export function PaymentsBoard({
                   key={r.id}
                   onClick={() => setSelId(r.id)}
                   className={cn(
-                    "row grid min-w-[620px] cursor-pointer items-center gap-3 border-t border-line px-4 py-[11px]",
+                    "pay-row row grid cursor-pointer items-center gap-3 border-t border-line px-4 py-4",
                     GRID,
-                    selId === r.id && "bg-hover shadow-[inset_2px_0_0_var(--fg)]",
+                    selId === r.id && "bg-hover",
                     voided && "opacity-55",
                   )}
                 >
@@ -226,10 +271,10 @@ export function PaymentsBoard({
                   >
                     {on && <Check className="check-mark size-[13px] text-success" strokeWidth={2.4} />}
                   </button>
-                  <span className="font-mono text-[13px] text-muted">{period === "dia" ? timeLima(r.paidAt) : dayMonth(r.paidAt)}</span>
+                  <span className="hidden font-mono text-[13px] text-muted md:block">{period === "dia" ? timeLima(r.paidAt) : dayMonth(r.paidAt)}</span>
                   <span className={cn("min-w-0", voided && "line-through")}>
                     <span className="block truncate text-sm">
-                      {r.client}
+                      <button type="button" className="text-left text-[15px] font-medium hover:underline" onClick={() => setSelId(r.id)}>{r.client}</button>
                       {refund && <span className="ml-1.5 text-xs text-danger">Devolución</span>}
                       {r.label?.startsWith("extra") && <span className="ml-1.5 text-xs text-warning">{r.label}</span>}
                     </span>
@@ -242,7 +287,7 @@ export function PaymentsBoard({
                       </span>
                     )}
                   </span>
-                  <span className="text-[13px]">
+                  <span className="hidden text-[13px] md:block">
                     <span className="block">{METHOD_LABEL[r.method]}</span>
                     <span className="font-mono text-[11px] text-muted">{r.operationNumber ?? "—"}</span>
                   </span>
@@ -291,16 +336,16 @@ function Detail({ r, reviewed, onClose, onToggle }: { r: PaymentRow; reviewed: b
     <aside className="sheet fixed inset-y-0 right-0 z-40 flex w-full max-w-[420px] flex-col border-l bg-bg/96 shadow-[0_0_60px_rgba(0,0,0,0.4)] xl:sticky xl:top-0 xl:z-auto xl:h-dvh xl:shadow-none" data-state="open">
       <header className="flex items-center justify-between border-b border-line px-6 pt-[26px] pb-4">
         <div>
-          <p className="font-mono text-[11px] text-muted">05 · Pagos · {mode === "ver" ? "detalle" : "corregir"}</p>
-          <h2 className="mt-1.5 text-xl font-medium">{mode === "ver" ? (refund ? "Detalle de la devolución" : "Detalle del pago") : "Corregir pago"}</h2>
+
+          <h2 className="text-base font-medium">{mode === "ver" ? (refund ? "Detalle de la devolución" : "Detalle del pago") : "Corregir pago"}</h2>
         </div>
         <button type="button" aria-label="Cerrar" onClick={onClose} className="press grid size-[34px] place-items-center rounded-md border bg-surface text-muted">
           <X className="size-4" />
         </button>
       </header>
       {mode === "ver" ? (
-        <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-6 py-5">
-          <div>
+        <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
+          <div className="payment-block border bg-surface p-5">
             <p className="flex items-center justify-between">
               <span className="font-mono text-xs text-muted">
                 {refund ? "Devolución" : "Pago"} · {METHOD_LABEL[r.method]}
@@ -309,7 +354,7 @@ function Detail({ r, reviewed, onClose, onToggle }: { r: PaymentRow; reviewed: b
                 type="button"
                 onClick={onToggle}
                 disabled={!!r.voidedAt}
-                className={cn("press inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2 text-xs", reviewed ? "border-success-line text-success" : "border-warning-line text-warning")}
+                className={cn("press inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[13px]", reviewed ? "border-success-line text-success" : "border-warning-line text-warning")}
               >
                 {reviewed ? (
                   <>
@@ -344,12 +389,8 @@ function Detail({ r, reviewed, onClose, onToggle }: { r: PaymentRow; reviewed: b
               Anulado por {r.voidedBy} · {dayMonth(r.voidedAt)} · «{r.voidReason}»
             </p>
           )}
-          <div className="flex h-[150px] items-center gap-4 rounded-lg border bg-bg p-3.5">
-            <div className="flex h-[120px] w-[86px] shrink-0 flex-col justify-end gap-1 rounded-md border bg-gradient-to-b from-[#2a2a2a] to-[#202020] p-2">
-              <span className="h-[5px] w-[70%] rounded-sm bg-[#4a4a4a]" />
-              <span className="h-[9px] w-1/2 rounded-sm bg-faint" />
-              <span className="h-[5px] w-[85%] rounded-sm bg-[#3a3a3a]" />
-            </div>
+          <div className="flex items-center gap-3 rounded-xl border border-dashed bg-surface p-4">
+            <ReceiptText aria-hidden="true" className="size-6 shrink-0 text-muted" />
             <div className="flex min-w-0 flex-col gap-1.5">
               {r.receiptLink ? (
                 <>
@@ -367,15 +408,17 @@ function Detail({ r, reviewed, onClose, onToggle }: { r: PaymentRow; reviewed: b
               )}
             </div>
           </div>
-          <div className="flex flex-col gap-2.5">
-            <p className="font-mono text-[11px] text-muted">Historial del pago</p>
-            <div className="grid grid-cols-[8px_1fr] gap-2.5 text-[13px]">
+          <div className="payment-block flex flex-col gap-2.5 border bg-surface p-4">
+            <h3 className="text-sm font-semibold">Historial del pago</h3>
+            <div className="pay-history text-[13px]">
+              <div className="pay-event">
               <span className="mt-1.5 size-[7px] rounded-full bg-faint" />
               <span>
                 Registrado por <b className="font-medium">{r.createdBy ?? "—"}</b>
                 <br />
                 <span className="font-mono text-[11px] text-muted">{when(r.createdAt)}</span>
               </span>
+              </div>
               {r.history.map((h, i) => (
                 <HistoryLine key={i} h={h} when={when} />
               ))}
@@ -422,7 +465,7 @@ function Detail({ r, reviewed, onClose, onToggle }: { r: PaymentRow; reviewed: b
                 Anular {refund ? "devolución" : "pago"}
               </button>
               <span className="flex-1" />
-              <button type="button" onClick={() => setMode("corregir")} className={smallBtn}>
+              <button type="button" onClick={() => setMode("corregir")} className="press rounded-lg bg-fg px-4 py-2 text-sm font-medium text-bg">
                 Corregir
               </button>
             </>
@@ -447,14 +490,14 @@ function Detail({ r, reviewed, onClose, onToggle }: { r: PaymentRow; reviewed: b
 function HistoryLine({ h, when }: { h: { at: string; who: string | null; summary: string }; when: (iso: string) => string }) {
   const tone = h.summary.includes("revisado") && !h.summary.includes("quitó") ? "bg-success" : h.summary.includes("anuló") ? "bg-danger" : "bg-faint";
   return (
-    <>
+    <div className="pay-event">
       <span className={cn("mt-1.5 size-[7px] rounded-full", tone)} />
       <span>
         <b className="font-medium">{h.who ?? "—"}</b> {h.summary}
         <br />
         <span className="font-mono text-[11px] text-muted">{when(h.at)}</span>
       </span>
-    </>
+    </div>
   );
 }
 
