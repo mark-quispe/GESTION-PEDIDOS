@@ -1,13 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, batch } from "@/db";
 import { serviceCategories, serviceItems, settings, type Urgency } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
 import { assertRole } from "@/lib/auth-guard";
-import { fail, invalid, UserError } from "@/lib/action-utils";
+import { assertId, fail, invalid, UserError } from "@/lib/action-utils";
 import { audit } from "@/lib/audit";
 import { getSettings } from "@/lib/settings";
 import { URGENCY_LABEL } from "@/lib/domain";
@@ -193,7 +193,7 @@ export async function resumeServiceItems(ids: string[]): Promise<ActionResult> {
 export async function deactivateServiceItem(itemId: string): Promise<ActionResult> {
   try {
     const me = await assertRole("admin");
-    const it = await db.query.serviceItems.findFirst({ where: eq(serviceItems.id, itemId) });
+    const it = await db.query.serviceItems.findFirst({ where: eq(serviceItems.id, assertId(itemId, "ítem")) });
     if (!it) throw new UserError("Ese ítem ya no existe.");
     const cat = await db.query.serviceCategories.findFirst({ where: eq(serviceCategories.id, it.categoryId) });
     if (cat?.isCustom) throw new UserError("Personalizado no se puede quitar.");
@@ -257,16 +257,17 @@ export async function renameCategory(id: string, name: string): Promise<ActionRe
   }
 }
 
-/** Solo se puede borrar una categoría vacía (sin ítems, ni siquiera quitados). */
+/** Borra una categoría sin ítems activos. Los trabajos conservan sus datos congelados. */
 export async function deleteCategory(id: string): Promise<ActionResult> {
   try {
     const me = await assertRole("admin");
-    const c = await db.query.serviceCategories.findFirst({ where: eq(serviceCategories.id, id) });
+    const c = await db.query.serviceCategories.findFirst({ where: eq(serviceCategories.id, assertId(id, "categoría")) });
     if (!c) throw new UserError("Esa categoría ya no existe.");
     if (c.isCustom) throw new UserError("Personalizado no se puede borrar.");
-    const used = await db.select({ id: serviceItems.id }).from(serviceItems).where(eq(serviceItems.categoryId, id)).limit(1);
-    if (used.length) throw new UserError("Tiene ítems. Quítalos o muévelos antes de borrar la categoría.");
+    const used = await db.select({ id: serviceItems.id }).from(serviceItems).where(and(eq(serviceItems.categoryId, id), eq(serviceItems.active, true))).limit(1);
+    if (used.length) throw new UserError("Primero quita los ítems de esta categoría del tarifario. Todavía tiene servicios activos.");
     await batch([
+      db.delete(serviceItems).where(and(eq(serviceItems.categoryId, id), eq(serviceItems.active, false))),
       db.delete(serviceCategories).where(eq(serviceCategories.id, id)),
       audit({ entity: "servicio", entityId: id, action: "eliminar", summary: `borró la categoría vacía ${c.code} ${c.name}`, before: { code: c.code, name: c.name }, userId: me.id }),
     ]);

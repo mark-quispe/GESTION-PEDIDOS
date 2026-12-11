@@ -6,7 +6,7 @@ import { db, batch } from "@/db";
 import { jobExtras, jobItems, jobs, payments } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
 import { assertRole } from "@/lib/auth-guard";
-import { fail, invalid, UserError } from "@/lib/action-utils";
+import { assertId, fail, invalid, UserError } from "@/lib/action-utils";
 import { audit } from "@/lib/audit";
 import { limaInstant, todayLima } from "@/lib/dates";
 import { isClosed, paidNet, round2 } from "@/lib/domain";
@@ -29,11 +29,13 @@ export async function registerPayment(input: PaymentInput): Promise<ActionResult
     const v = parsed.data;
     const job = await db.query.jobs.findFirst({ where: and(eq(jobs.id, v.jobId), isNull(jobs.deletedAt)) });
     if (!job) throw new UserError("Ese trabajo ya no existe.");
-    if (job.status === "cancelado" && !user.isAdmin) throw new UserError("El trabajo está cancelado.");
+    // RF-48: en un trabajo cerrado (finalizado o cancelado) solo el admin registra pagos.
+    if (isClosed(job.status) && !user.isAdmin) throw new UserError("Este trabajo está cerrado: solo el admin registra pagos.");
     const pays = await db.select().from(payments).where(and(eq(payments.jobId, job.id), isNull(payments.deletedAt)));
     const extras = await db.select().from(jobExtras).where(and(eq(jobExtras.jobId, job.id), isNull(jobExtras.deletedAt)));
     const total = round2(job.price + extras.reduce((a, e) => a + e.amount, 0));
     const paid = paidNet(pays);
+    if (round2(total - paid) <= 0) throw new UserError("Este trabajo ya está pagado. No tiene saldo pendiente para registrar otro pago.");
     const label = paid <= 0 && job.status !== "finalizado" ? "Adelanto" : "Pago";
     await batch([
       db.insert(payments).values({
@@ -146,7 +148,8 @@ export async function registerRefund(input: RefundInput): Promise<ActionResult> 
 export async function voidPayment(paymentId: string, reason: string): Promise<ActionResult> {
   try {
     const user = await assertRole("admin");
-    const why = reason.trim();
+    assertId(paymentId, "pago");
+    const why = typeof reason === "string" ? reason.trim() : "";
     if (why.length < 3) throw new UserError("Escribe el motivo.");
     const p = await db.query.payments.findFirst({ where: eq(payments.id, paymentId) });
     if (!p || p.voidedAt) throw new UserError("Ese pago ya no está vigente.");
@@ -173,8 +176,9 @@ export async function voidPayment(paymentId: string, reason: string): Promise<Ac
 export async function setReviewed(paymentId: string, reviewed: boolean): Promise<ActionResult> {
   try {
     const user = await assertRole("admin");
-    const p = await db.query.payments.findFirst({ where: eq(payments.id, paymentId) });
+    const p = await db.query.payments.findFirst({ where: eq(payments.id, assertId(paymentId, "pago")) });
     if (!p) throw new UserError("Ese pago ya no existe.");
+    if (typeof reviewed !== "boolean") throw new UserError("Dato no válido.");
     await batch([
       db
         .update(payments)
@@ -214,7 +218,7 @@ export type JobMoney = {
 export async function getJobMoney(jobId: string): Promise<JobMoney | null> {
   await assertRole();
   const job = await db.query.jobs.findFirst({
-    where: and(eq(jobs.id, jobId), isNull(jobs.deletedAt)),
+    where: and(eq(jobs.id, assertId(jobId, "trabajo")), isNull(jobs.deletedAt)),
     with: { client: { columns: { name: true, university: true } }, items: { columns: { id: true, code: true, name: true, detail: true, categoryCode: true, quantity: true, amount: true, doneAt: true, sortOrder: true } } },
   });
   if (!job) return null;
@@ -255,7 +259,9 @@ export async function correctPayment(input: { paymentId: string; amount: number;
     const user = await assertRole("admin");
     const why = input.reason?.trim() ?? "";
     if (why.length < 3) throw new UserError("Escribe el motivo de la corrección.");
-    if (!(input.amount > 0)) throw new UserError("El monto debe ser mayor que 0.");
+    if (!(typeof input.amount === "number" && input.amount > 0 && input.amount <= 100000)) throw new UserError("El monto debe ser mayor que 0.");
+    if (!["yape", "plin", "transferencia", "efectivo"].includes(input.method)) throw new UserError("Elige el medio de pago.");
+    assertId(input.paymentId, "pago");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.paidDate)) throw new UserError("Elige la fecha.");
     const p = await db.query.payments.findFirst({ where: eq(payments.id, input.paymentId) });
     if (!p || p.voidedAt || p.deletedAt) throw new UserError("Ese pago ya no está vigente.");

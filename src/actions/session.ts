@@ -4,7 +4,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { AuthError as NextAuthError } from "next-auth";
 import { signIn, signOut } from "@/auth";
-import { assertRole, VIEW_COOKIE } from "@/lib/auth-guard";
+import { assertRole, getCurrentUser, VIEW_COOKIE } from "@/lib/auth-guard";
+import { audit } from "@/lib/audit";
 
 /** RF-03: el admin ve la app como empleado (o vuelve). Solo cambia la vista. */
 export async function setViewAsEmployee(on: boolean) {
@@ -15,6 +16,9 @@ export async function setViewAsEmployee(on: boolean) {
 }
 
 export async function logout() {
+  // RNF-24: la salida también queda en el Historial.
+  const me = await getCurrentUser();
+  if (me) await audit({ entity: "sesion", entityId: me.id, action: "salir", summary: me.demo ? "salió de la demo" : "cerró sesión", userId: me.id });
   (await cookies()).delete(VIEW_COOKIE);
   await signOut({ redirectTo: "/entrar" });
 }

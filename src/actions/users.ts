@@ -6,8 +6,8 @@ import { z } from "zod";
 import { db, batch } from "@/db";
 import { externos, users, type Role } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
-import { assertRole } from "@/lib/auth-guard";
-import { fail, invalid, UserError } from "@/lib/action-utils";
+import { assertRealAdmin, assertRole } from "@/lib/auth-guard";
+import { assertId, fail, invalid, UserError } from "@/lib/action-utils";
 import { audit } from "@/lib/audit";
 import { rolesLabel } from "@/lib/domain";
 import { shareRoot, tryDrive, unshareRoot } from "@/lib/drive";
@@ -43,7 +43,7 @@ const grantSchema = z.object({
 /** RF-04: dar acceso a un Gmail con uno o varios roles. */
 export async function grantAccess(input: z.input<typeof grantSchema>): Promise<ActionResult> {
   try {
-    const me = await assertRole("admin");
+    const me = await assertRealAdmin();
     const parsed = grantSchema.safeParse(input);
     if (!parsed.success) return invalid(parsed.error);
     const v = parsed.data;
@@ -74,15 +74,16 @@ export async function grantAccess(input: z.input<typeof grantSchema>): Promise<A
 /** RF-04: cambiar roles. Nunca deja la app sin administrador. */
 export async function setRoles(userId: string, rolesIn: Role[]): Promise<ActionResult> {
   try {
-    const me = await assertRole("admin");
-    const roles = normalize(rolesSchema.parse(rolesIn));
+    const me = await assertRealAdmin();
+    const roles = normalize(z.array(z.enum(["admin", "empleado", "produccion"])).parse(rolesIn));
     const u = await db.query.users.findFirst({ where: eq(users.id, userId) });
     if (!u) throw new UserError("Ese usuario ya no existe.");
-    if (u.roles.includes("admin") && !roles.includes("admin") && (await otherActiveAdmins(u.id)) === 0) throw new UserError("Es el último administrador: no se le puede quitar el rol.");
+    if (u.active && u.roles.includes("admin") && !roles.includes("admin") && (await otherActiveAdmins(u.id)) === 0) throw new UserError("Es el último administrador: no se le puede quitar el rol.");
     await batch([
-      db.update(users).set({ roles }).where(eq(users.id, userId)),
+      db.update(users).set({ roles, active: roles.length > 0 }).where(eq(users.id, userId)),
       audit({ entity: "usuario", entityId: userId, action: "roles", summary: `cambió los roles de ${u.name}: ${rolesLabel(u.roles)} → ${rolesLabel(roles)}`, before: { roles: u.roles }, after: { roles }, userId: me.id }),
     ]);
+    await tryDrive(() => roles.length ? shareRoot(u.email) : unshareRoot(u.email));
     done();
     return { ok: true };
   } catch (e) {
@@ -93,8 +94,8 @@ export async function setRoles(userId: string, rolesIn: Role[]): Promise<ActionR
 /** RF-04: quitar el acceso (botón que se mantiene 2 s). No borra nada. */
 export async function revokeAccess(userId: string): Promise<ActionResult> {
   try {
-    const me = await assertRole("admin");
-    const u = await db.query.users.findFirst({ where: eq(users.id, userId) });
+    const me = await assertRealAdmin();
+    const u = await db.query.users.findFirst({ where: eq(users.id, assertId(userId, "usuario")) });
     if (!u || !u.active) throw new UserError("Ese usuario ya no tiene acceso.");
     if (u.roles.includes("admin") && (await otherActiveAdmins(u.id)) === 0) throw new UserError("Es el último administrador: no se le puede quitar el acceso.");
     await batch([
@@ -137,7 +138,7 @@ export async function createExterno(input: z.input<typeof externoSchema>): Promi
 /** RF-18: editar un externo (nombre, celular, nota y qué hace). Solo admin. */
 export async function updateExterno(id: string, input: z.input<typeof externoSchema>): Promise<ActionResult> {
   try {
-    const me = await assertRole("admin");
+    const me = await assertRealAdmin();
     const parsed = externoSchema.safeParse(input);
     if (!parsed.success) return invalid(parsed.error);
     const e = await db.query.externos.findFirst({ where: eq(externos.id, id) });
@@ -157,8 +158,9 @@ export async function updateExterno(id: string, input: z.input<typeof externoSch
 /** RF-18: activo = aparece al encargar trabajos. Sus trabajos pasados se quedan con su nombre. */
 export async function setExternoActive(id: string, active: boolean): Promise<ActionResult> {
   try {
-    const me = await assertRole("admin");
-    const e = await db.query.externos.findFirst({ where: eq(externos.id, id) });
+    const me = await assertRealAdmin();
+    if (typeof active !== "boolean") throw new UserError("Dato no válido.");
+    const e = await db.query.externos.findFirst({ where: eq(externos.id, assertId(id, "externo")) });
     if (!e) throw new UserError("Ese externo ya no existe.");
     await batch([
       db.update(externos).set({ active }).where(eq(externos.id, id)),

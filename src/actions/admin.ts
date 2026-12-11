@@ -6,13 +6,15 @@ import { db, batch } from "@/db";
 import { clients, jobs, payments } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
 import { assertRole } from "@/lib/auth-guard";
-import { fail, UserError } from "@/lib/action-utils";
+import { assertId, fail, UserError } from "@/lib/action-utils";
 import { audit } from "@/lib/audit";
 
 /** RF-29: restaurar lo eliminado (solo admin). Un trabajo vuelve con sus pagos; un pago vuelve a contar en lo pendiente. */
 export async function restoreRecord(kind: "trabajo" | "pago" | "cliente", id: string): Promise<ActionResult> {
   try {
     const me = await assertRole("admin");
+    if (!["trabajo", "pago", "cliente"].includes(kind)) throw new UserError("Dato no válido.");
+    assertId(id);
     if (kind === "cliente") {
       const c = await db.query.clients.findFirst({ where: and(eq(clients.id, id), isNotNull(clients.deletedAt)) });
       if (!c) throw new UserError("Ese cliente ya no está en Eliminados.");

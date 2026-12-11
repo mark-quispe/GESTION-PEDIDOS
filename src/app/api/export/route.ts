@@ -11,7 +11,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** RF-27: descarga en .xlsx (solo admin). ?tablas=clientes,trabajos,pagos o historial, &desde, &hasta */
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
-  if (!user?.isAdmin) return new NextResponse("No autorizado", { status: 403 });
+  if (!user?.isAdmin || user.demo) return new NextResponse("No autorizado", { status: 403 });
   const sp = request.nextUrl.searchParams;
   const from = sp.get("desde");
   const to = sp.get("hasta");

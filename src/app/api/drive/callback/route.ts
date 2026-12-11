@@ -9,7 +9,7 @@ import { encrypt } from "@/lib/crypto";
 import { DRIVE_SCOPE, exchangeCode, forgetAccessToken } from "@/lib/drive";
 import { getSettings } from "@/lib/settings";
 
-const back = (request: NextRequest, status: string) => NextResponse.redirect(new URL(`/configuracion?drive=${status}`, request.url));
+const back = (request: NextRequest, status: string) => NextResponse.redirect(new URL(`/datos?tab=drive&drive=${status}`, request.url));
 
 function emailFromIdToken(idToken?: string) {
   try {
@@ -22,7 +22,7 @@ function emailFromIdToken(idToken?: string) {
 /** RF-22: vuelta de Google. Guarda la llave cifrada (AES-256-GCM). */
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
-  if (!user?.isAdmin) return NextResponse.redirect(new URL("/", request.url));
+  if (!user?.isAdmin || user.demo) return NextResponse.redirect(new URL("/", request.url));
   const jar = await cookies();
   const expected = jar.get("drive_oauth_state")?.value;
   jar.delete({ name: "drive_oauth_state", path: "/api/drive" });

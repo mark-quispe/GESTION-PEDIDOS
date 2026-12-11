@@ -43,3 +43,9 @@ next-env.d.ts
 
 # base local de desarrollo (PGlite)
 /.pglite
+
+# comprobaciones visuales y datos temporales de diseño
+/.taste-skill/
+
+# skills de diseño (locales, no van al repo)
+/.taste-skill

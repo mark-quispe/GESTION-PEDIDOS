@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db, batch } from "@/db";
 import { imports } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
-import { assertRole } from "@/lib/auth-guard";
+import { assertRealAdmin } from "@/lib/auth-guard";
 import { audit } from "@/lib/audit";
 import { fail, UserError } from "@/lib/action-utils";
 import { sha256 } from "@/lib/crypto";
@@ -20,7 +20,7 @@ const exportSchema = z.object({ from: day, to: day, clientes: z.boolean(), traba
 /** RF-27: exportar como Google Sheets en el Drive del admin. */
 export async function exportToSheets(input: z.input<typeof exportSchema>): Promise<ActionResult<{ link: string | null; name: string }>> {
   try {
-    const user = await assertRole("admin");
+    const user = await assertRealAdmin();
     const v = exportSchema.parse(input);
     if (!v.clientes && !v.trabajos && !v.pagos) throw new UserError("Elige al menos una tabla.");
     const file = await exportToDrive({ from: v.from || null, to: v.to || null }, v);
@@ -34,7 +34,7 @@ export async function exportToSheets(input: z.input<typeof exportSchema>): Promi
 /** Respaldo a pedido, además del diario (RF-32). */
 export async function backupNow(): Promise<ActionResult> {
   try {
-    const user = await assertRole("admin");
+    const user = await assertRealAdmin();
     await runBackup();
     await audit({ entity: "configuracion", entityId: "respaldo", action: "respaldo", summary: "hizo un respaldo a mano", userId: user.id });
     revalidatePath("/", "layout");
@@ -84,7 +84,7 @@ async function alreadyImported(hash: string, fileId: string | null) {
 /** RF-28: vista previa con los errores antes de guardar. */
 export async function previewImport(formData: FormData): Promise<ActionResult<ImportPreview>> {
   try {
-    await assertRole("admin");
+    await assertRealAdmin();
     const src = await readSource(formData);
     const plan = await buildPlan(src.sheets, src.mode);
     return { ok: true, data: { items: plan.items, errors: plan.errors, valid: plan.ops.length, fileName: src.fileName, alreadyImported: await alreadyImported(src.hash, src.fileId) } };
@@ -96,7 +96,7 @@ export async function previewImport(formData: FormData): Promise<ActionResult<Im
 /** RF-28 y RF-34: importa las filas válidas. Un archivo ya importado se rechaza. */
 export async function applyImport(formData: FormData): Promise<ActionResult<{ clientes: number; trabajos: number; pagos: number; estados: number }>> {
   try {
-    const user = await assertRole("admin");
+    const user = await assertRealAdmin();
     const src = await readSource(formData);
     if (await alreadyImported(src.hash, src.fileId)) throw new UserError("Este archivo ya fue importado.");
     const plan = await buildPlan(src.sheets, src.mode);
@@ -115,7 +115,7 @@ export async function applyImport(formData: FormData): Promise<ActionResult<{ cl
 /** Cuántas filas saldrían en la exportación con ese rango (las cifras junto a cada casilla). */
 export async function countForExport(input: { from?: string; to?: string }): Promise<ActionResult<{ clientes: number; trabajos: number; pagos: number }>> {
   try {
-    await assertRole("admin");
+    await assertRealAdmin();
     const v = z.object({ from: day, to: day }).parse(input);
     return { ok: true, data: await countExport({ from: v.from || null, to: v.to || null }) };
   } catch (e) {

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db, batch } from "@/db";
 import { settings } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
-import { assertRole } from "@/lib/auth-guard";
+import { assertRealAdmin } from "@/lib/auth-guard";
 import { audit } from "@/lib/audit";
 import { fail, invalid } from "@/lib/action-utils";
 import { normalizePhone } from "@/lib/domain";
@@ -40,7 +40,7 @@ const studioSchema = z.object({
 /** RF-55 y RF-56: datos del estudio, logo y redes. */
 export async function saveStudio(input: z.input<typeof studioSchema>): Promise<ActionResult> {
   try {
-    const me = await assertRole("admin");
+    const me = await assertRealAdmin();
     const parsed = studioSchema.safeParse(input);
     if (!parsed.success) return invalid(parsed.error);
     await batch([
@@ -67,7 +67,7 @@ const alertsSchema = z.object({
 /** RF-56: cuándo avisar. Los avisos salen en el Inicio y en la tarjeta Sistema. */
 export async function saveAlerts(input: z.input<typeof alertsSchema>): Promise<ActionResult> {
   try {
-    const me = await assertRole("admin");
+    const me = await assertRealAdmin();
     const parsed = alertsSchema.safeParse(input);
     if (!parsed.success) return invalid(parsed.error);
     const s = await getSettings();
@@ -86,7 +86,8 @@ export async function saveAlerts(input: z.input<typeof alertsSchema>): Promise<A
 /** RF-32: pausar o reanudar el respaldo de cada noche. */
 export async function setBackupEnabled(on: boolean): Promise<ActionResult> {
   try {
-    const me = await assertRole("admin");
+    const me = await assertRealAdmin();
+    if (typeof on !== "boolean") return { ok: false, error: "Dato no válido." };
     await batch([
       db.update(settings).set({ backupEnabled: on }).where(eq(settings.id, 1)),
       audit({ entity: "configuracion", entityId: "respaldo", action: on ? "activar" : "pausar", summary: on ? "reanudó el respaldo diario" : "pausó el respaldo diario", userId: me.id }),

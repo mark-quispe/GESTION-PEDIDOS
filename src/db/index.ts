@@ -64,7 +64,19 @@ function neonDb(): DB {
   return g.__neonDb;
 }
 
-export const db: DB = isLocalDb ? localDb().db : neonDb();
+/**
+ * En local la base se abre recién al primer uso, no al importar el módulo:
+ * así `next build` (con varios procesos a la vez) nunca abre .pglite.
+ */
+export const db: DB = isLocalDb
+  ? (new Proxy({} as DB, {
+      get(_, prop) {
+        const real = localDb().db;
+        const v = Reflect.get(real, prop, real);
+        return typeof v === "function" ? v.bind(real) : v;
+      },
+    }) as DB)
+  : neonDb();
 
 /** Espera a que la base local esté migrada y con datos (no hace nada con Neon). */
 export async function dbReady() {

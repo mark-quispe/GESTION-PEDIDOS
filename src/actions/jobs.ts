@@ -21,7 +21,7 @@ import {
 } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
 import { assertRole, type CurrentUser } from "@/lib/auth-guard";
-import { fail, invalid, UserError } from "@/lib/action-utils";
+import { assertId, fail, invalid, UserError } from "@/lib/action-utils";
 import { audit } from "@/lib/audit";
 import { dayKey as dayKeyLima, limaInstant, timeAgo, yearLima } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
@@ -56,7 +56,7 @@ import {
 const done = () => revalidatePath("/", "layout");
 
 async function loadJob(id: string) {
-  const job = await db.query.jobs.findFirst({ where: and(eq(jobs.id, id), isNull(jobs.deletedAt)) });
+  const job = await db.query.jobs.findFirst({ where: and(eq(jobs.id, assertId(id, "trabajo")), isNull(jobs.deletedAt)) });
   if (!job) throw new UserError("Ese trabajo ya no existe.");
   return job;
 }
@@ -365,7 +365,7 @@ export async function releaseJob(input: { jobId: string; note?: string }): Promi
 export async function toggleItem(jobItemId: string, doneNow: boolean): Promise<ActionResult> {
   try {
     const user = await assertRole();
-    const item = await db.query.jobItems.findFirst({ where: eq(jobItems.id, jobItemId) });
+    const item = await db.query.jobItems.findFirst({ where: eq(jobItems.id, assertId(jobItemId, "ítem")) });
     if (!item) throw new UserError("Ese ítem ya no existe.");
     const job = await loadJob(item.jobId);
     assertOpenOrAdmin(user, job.status);
@@ -743,6 +743,7 @@ function dueByPlazo(hours: number) {
 export async function setJobField(jobId: string, field: "course" | "professor" | "section", value: string): Promise<ActionResult> {
   try {
     const user = await assertRole();
+    if (!["course", "professor", "section"].includes(field) || typeof value !== "string") throw new UserError("Dato no válido.");
     const job = await loadJob(jobId);
     assertOpenOrAdmin(user, job.status);
     const val = value.trim().slice(0, 120) || null;
@@ -1002,7 +1003,7 @@ export type ClientContext = {
 /** Avisos al elegir al cliente: deuda (RF-46), abiertos (RF-37), finalizados (RF-64), observaciones (RF-45). */
 export async function clientContext(clientId: string): Promise<ClientContext | null> {
   const user = await assertRole();
-  const c = await db.query.clients.findFirst({ where: and(eq(clients.id, clientId), isNull(clients.deletedAt)), with: { observations: true } });
+  const c = await db.query.clients.findFirst({ where: and(eq(clients.id, assertId(clientId, "cliente")), isNull(clients.deletedAt)), with: { observations: true } });
   if (!c) return null;
   const money = await clientMoney(c.id);
   const js = await db
@@ -1076,6 +1077,7 @@ async function finishedPreview(list: { id: string; code: string; title: string; 
 /** RF-36: si el número ya existe, se ofrece usar al cliente existente. */
 export async function findClientByPhone(phone: string): Promise<ClientHit | null> {
   await assertRole();
+  if (typeof phone !== "string") return null;
   const d = phone.replace(/\D/g, "").replace(/^51(?=\d{9}$)/, "");
   if (d.length !== 9) return null;
   const c = await db.query.clients.findFirst({ where: and(eq(clients.whatsapp, d), isNull(clients.deletedAt)) });

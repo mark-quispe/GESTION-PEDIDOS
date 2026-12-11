@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Código de terceros sin cambios (BJORK UI, MIT) y skills locales.
+    "src/components/agenda/bjork/**",
+    ".taste-skill/**",
   ]),
 ]);
 

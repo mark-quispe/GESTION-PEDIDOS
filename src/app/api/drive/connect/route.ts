@@ -6,8 +6,8 @@ import { DRIVE_SCOPE } from "@/lib/drive";
 /** RF-22: «Conectar Drive». Permiso aparte del login y solo para el admin. */
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
-  if (!user?.isAdmin) return NextResponse.redirect(new URL("/", request.url));
-  if (!process.env.AUTH_GOOGLE_ID) return NextResponse.redirect(new URL("/configuracion?drive=sin-google", request.url));
+  if (!user?.isAdmin || user.demo) return NextResponse.redirect(new URL("/", request.url));
+  if (!process.env.AUTH_GOOGLE_ID) return NextResponse.redirect(new URL("/datos?tab=drive&drive=sin-google", request.url));
 
   const state = crypto.randomUUID();
   (await cookies()).set("drive_oauth_state", state, { httpOnly: true, secure: true, sameSite: "lax", maxAge: 600, path: "/api/drive" });

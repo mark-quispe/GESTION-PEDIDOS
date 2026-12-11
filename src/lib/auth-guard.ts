@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db, dbReady } from "@/db";
@@ -30,6 +31,8 @@ export type CurrentUser = {
  * de rol o una baja surten efecto al instante aunque la sesión siga vigente.
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  // Todo lo que pasa por aquí depende de la sesión: nunca se prerenderiza en `next build` (no toca la BD al compilar).
+  await connection();
   await dbReady();
   const session = await auth();
   const id = session?.user?.id;
@@ -73,5 +76,15 @@ export async function assertRole(need?: "admin" | "tomar"): Promise<CurrentUser>
   if (!user) throw new AuthError("Tu sesión terminó. Vuelve a entrar.");
   if (need === "admin" && !user.isAdmin) throw new AuthError("Solo un administrador puede hacer esto.");
   if (need === "tomar" && !user.canTake) throw new AuthError("Solo quien tiene el rol Producción puede tomar trabajos.");
+  return user;
+}
+
+/**
+ * RF-53 y RNF-20: Drive, datos (importar, exportar, respaldo), usuarios y
+ * configuración son del admin de verdad; en la demo se rechazan.
+ */
+export async function assertRealAdmin(): Promise<CurrentUser> {
+  const user = await assertRole("admin");
+  if (user.demo) throw new AuthError("En la demo no se puede hacer esto.");
   return user;
 }

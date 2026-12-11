@@ -22,6 +22,8 @@ const securityHeaders = [
       "form-action 'self' https://accounts.google.com",
     ].join("; "),
   },
+  // RNF-18: solo HTTPS. En desarrollo no, porque localhost va por HTTP.
+  ...(process.env.NODE_ENV === "production" ? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" }] : []),
 ];
 
 // cacheComponents queda desactivado a propósito: la app es interna, casi todo

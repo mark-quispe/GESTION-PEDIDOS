@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db, batch } from "@/db";
 import { settings } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
-import { assertRole } from "@/lib/auth-guard";
+import { assertRealAdmin } from "@/lib/auth-guard";
 import { audit } from "@/lib/audit";
 import { fail, UserError } from "@/lib/action-utils";
 import { FOLDER_MIME, forgetAccessToken, getAccessToken, getFile, shareRoot, tryDrive } from "@/lib/drive";
@@ -18,7 +18,7 @@ export type PickerConfig = { accessToken: string; apiKey: string; appId: string 
 /** Token de corta duración para abrir el Google Picker. Solo el admin. */
 export async function getPickerConfig(): Promise<ActionResult<PickerConfig>> {
   try {
-    await assertRole("admin");
+    await assertRealAdmin();
     const apiKey = process.env.NEXT_PUBLIC_GOOGLE_API_KEY;
     const appId = process.env.NEXT_PUBLIC_GOOGLE_APP_ID;
     if (!apiKey || !appId) throw new UserError("Falta configurar el selector de Google (NEXT_PUBLIC_GOOGLE_API_KEY y NEXT_PUBLIC_GOOGLE_APP_ID).");
@@ -31,7 +31,7 @@ export async function getPickerConfig(): Promise<ActionResult<PickerConfig>> {
 /** RF-22 y RF-26: guarda la carpeta raíz elegida con el Picker. */
 export async function setDriveRoot(folderId: string): Promise<ActionResult> {
   try {
-    const user = await assertRole("admin");
+    const user = await assertRealAdmin();
     const id = z.string().min(5).max(200).parse(folderId);
     const folder = await getFile(id);
     if (!folder || folder.mimeType !== FOLDER_MIME || folder.trashed) throw new UserError("Elige una carpeta de Drive.");
@@ -56,7 +56,7 @@ export async function setDriveRoot(folderId: string): Promise<ActionResult> {
 /** Quita la llave de Drive. Los archivos se quedan donde están. */
 export async function disconnectDrive(): Promise<ActionResult> {
   try {
-    const user = await assertRole("admin");
+    const user = await assertRealAdmin();
     await batch([
       db.update(settings).set({ driveRefreshTokenEnc: null, driveDisconnectedAt: null, driveConnectedAt: null }).where(eq(settings.id, 1)),
       audit({ entity: "configuracion", entityId: "drive", action: "desconectar", summary: "desconectó Drive", userId: user.id }),
