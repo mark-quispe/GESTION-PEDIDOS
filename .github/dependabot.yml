@@ -1,0 +1,13 @@
+# RNF-22: dependencias al día. Dependabot revisa cada lunes y agrupa las menores y los parches en una sola PR.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Lima
+    open-pull-requests-limit: 5
+    groups:
+      menores-y-parches:
+        update-types: [minor, patch]

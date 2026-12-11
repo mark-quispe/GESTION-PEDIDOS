@@ -1,0 +1,277 @@
+/* Nuevo trabajo reutiliza paleta, sombras, calendario y métodos de Registrar pago. */
+.new-job-skin > header {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+}
+.new-job-skin .new-job-summary {
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+.new-job-skin .new-job-main,
+.new-job-skin .new-job-summary {
+  scroll-padding-block: 20px;
+}
+.new-job-skin .new-job-card > p:first-child {
+  font-size: 16px;
+  font-weight: 600;
+}
+.new-job-skin .new-job-card p,
+.new-job-skin .new-job-card dd {
+  overflow-wrap: anywhere;
+}
+.new-job-skin .new-job-card dl > div {
+  align-items: flex-start;
+}
+.new-job-skin .new-job-card dt { min-width: 0; }
+.new-job-skin .new-job-card dd {
+  max-width: 58%;
+  white-space: normal;
+}
+.new-job-skin .new-job-section > h3 {
+  margin-bottom: 0;
+  font-size: 18px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .new-job-skin .added-item {
+    animation: added-item-slide-in 450ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  }
+}
+@keyframes added-item-slide-in {
+  0% { opacity: 0; transform: translateY(-28px); }
+  70% { opacity: 1; transform: translateY(4px); }
+  88% { opacity: 1; transform: translateY(-2px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .new-job-skin .new-job-status[data-status="confirmado"][aria-pressed="true"] {
+    animation: new-job-confirm 450ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .new-job-skin .status-check > path {
+    stroke-dasharray: 24;
+    animation: new-job-check 350ms ease-out both;
+  }
+}
+@keyframes new-job-confirm {
+  0% { scale: 0.96; box-shadow: 0 0 0 0 transparent; }
+  55% { scale: 1.035; box-shadow: 0 0 0 4px color-mix(in srgb, var(--info) 20%, transparent); }
+  100% { scale: 1; box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes new-job-check {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+.new-job-skin .new-job-section > :not(h3) {
+  transition: filter 320ms ease-out, opacity 320ms ease-out;
+}
+.new-job-skin .new-job-section[data-step-blurred="true"]:not(:focus-within) > :not(h3) {
+  filter: blur(3px);
+  opacity: 0.45;
+}
+.new-job-skin .new-job-section > h3 > span:first-child {
+  background: var(--info-soft);
+  color: var(--info);
+  border-radius: 8px;
+}
+.new-job-skin input[type="time"] { color-scheme: dark; }
+:root[data-theme="light"] .new-job-skin input[type="time"] { color-scheme: light; }
+.new-job-skin input.border,
+.new-job-skin textarea {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 60%, var(--surface));
+}
+.new-job-skin [role="radiogroup"][aria-label="Urgencia"] > button {
+  min-width: 0;
+  height: 52px;
+  border-color: var(--border);
+}
+.new-job-skin [data-urgency="urgente"] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.new-job-skin [data-urgency="alta"] {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.new-job-skin [data-urgency="normal"] {
+  background: var(--line);
+  color: var(--fg-2);
+}
+.new-job-skin [data-urgency] > span:last-child { color: inherit; }
+.new-job-skin [data-urgency][aria-checked="true"] {
+  box-shadow: inset 0 0 0 1px currentColor;
+  border-color: currentColor;
+}
+:root[data-theme="light"] .new-job-skin [data-urgency="urgente"] {
+  background: #ffdfdc;
+  color: #ef2428;
+}
+:root[data-theme="light"] .new-job-skin [data-urgency="alta"] {
+  background: #fff09a;
+  color: #795b00;
+}
+.new-job-skin .new-job-total {
+  border-radius: 16px;
+}
+.new-job-skin .tarifario-panel {
+  border-radius: 16px;
+  border-color: var(--border);
+  box-shadow: var(--payment-shadow);
+}
+:root[data-theme="light"] .new-job-skin .tarifario-panel {
+  box-shadow: 0 12px 32px rgba(16, 24, 40, 0.14);
+}
+.new-job-skin .tarifario-options {
+  max-height: min(320px, 45dvh);
+}
+.new-job-skin .tarifario-panel > p:last-child {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+}
+:root[data-theme="dark"] .new-job-skin .new-job-total {
+  background: var(--info-soft);
+  border-color: var(--info-line);
+}
+:root[data-theme="dark"] .new-job-skin .new-job-total > span:first-child {
+  background: color-mix(in srgb, var(--info) 15%, transparent);
+  color: var(--info);
+}
+:root[data-theme="dark"] .new-job-skin .new-job-total > span:last-child {
+  color: var(--info);
+}
+:root[data-theme="light"] .new-job-skin .new-job-total {
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.05);
+}
+:root[data-theme="light"] .new-job-skin .new-job-total > span:first-child {
+  background: var(--info-soft);
+  color: var(--info);
+}
+:root[data-theme="light"] .new-job-skin .new-job-total > span:last-child {
+  color: var(--fg);
+}
+.new-job-skin .new-job-actions {
+  position: sticky;
+  bottom: -20px;
+  z-index: 6;
+  flex-shrink: 0;
+  padding-block: 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 -8px 20px color-mix(in srgb, var(--bg) 85%, transparent);
+}
+.new-job-skin [role="option"]:hover:not(:disabled) {
+  background: var(--hover);
+}
+.new-job-skin ol [aria-current="step"] {
+  background: var(--info);
+  color: #ffffff;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--info) 18%, transparent);
+}
+.new-job-skin ol li:has([aria-current="step"]) > span:last-child {
+  color: var(--info);
+}
+.new-job-skin .new-job-section:has(.date-picker-panel),
+.new-job-skin .new-job-section:has([role="listbox"]) {
+  position: relative;
+  z-index: 5;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .new-job-skin .advance-shortcut {
+    position: relative;
+    transition: scale 220ms cubic-bezier(0.32, 0.72, 0, 1) 60ms,
+      background-color 150ms ease-out, border-color 150ms ease-out,
+      box-shadow 220ms ease-out;
+  }
+  .new-job-skin .advance-shortcut:not(:disabled):is(:hover, :focus-visible) {
+    scale: 1.08;
+    z-index: 2;
+    box-shadow: 0 6px 16px rgb(0 0 0 / 18%);
+    border-color: var(--info);
+  }
+  .new-job-skin .item-remove > svg {
+    transition: scale 180ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .new-job-skin .item-remove:not(:disabled):is(:hover, :focus-visible) > svg {
+    scale: 1.35;
+  }
+  .new-job-skin .added-items {
+    overflow: visible;
+  }
+  .new-job-skin .added-item {
+    position: relative;
+    transition: scale 220ms cubic-bezier(0.32, 0.72, 0, 1) 60ms,
+      opacity 220ms ease-out 60ms, background-color 150ms ease-out,
+      box-shadow 220ms ease-out;
+  }
+  .new-job-skin .added-item:is(:hover, :has(:focus-visible)) {
+    scale: 1.035;
+    z-index: 2;
+    border-radius: 10px;
+    background: var(--hover);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  }
+  .new-job-skin .added-items:has(> .added-item:is(:hover, :has(:focus-visible))) > .added-item:not(:hover):not(:has(:focus-visible)) {
+    opacity: 0.25;
+  }
+  .new-job-skin .tarifario-options {
+    padding: 12px 4.5%;
+    overflow-x: hidden;
+  }
+  .new-job-skin .tarifario-options > [role="option"] {
+    position: relative;
+    transform-origin: center;
+    transition: scale 220ms cubic-bezier(0.32, 0.72, 0, 1) 60ms,
+      opacity 220ms ease-out 60ms, background-color 150ms ease-out,
+      box-shadow 220ms ease-out;
+  }
+  .new-job-skin .tarifario-options > [role="option"][aria-selected="true"] {
+    scale: 1.08;
+    z-index: 2;
+    border-radius: 10px;
+    background: var(--hover);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  }
+  .new-job-skin .tarifario-options:has(> [aria-selected="true"]) > [role="option"]:not([aria-selected="true"]) {
+    opacity: 0.25;
+  }
+  .new-job-skin .new-job-actions button:not(:disabled):hover {
+    box-shadow: 0 3px 10px rgb(0 0 0 / 12%);
+  }
+  .new-job-skin [role="radiogroup"][aria-label="Urgencia"] {
+    display: flex;
+  }
+  .new-job-skin [role="radiogroup"][aria-label="Urgencia"] > button {
+    flex: 1 1 0;
+    transition: flex-grow 320ms cubic-bezier(0.32, 0.72, 0, 1) 60ms,
+      background-color 150ms ease-out, box-shadow 150ms ease-out;
+  }
+  .new-job-skin [data-urgency][aria-checked="true"] { flex-grow: 1.3; }
+  .new-job-skin [role="radiogroup"][aria-label="Urgencia"]:has(> button:hover) > button {
+    flex-grow: 1;
+  }
+  .new-job-skin [role="radiogroup"][aria-label="Urgencia"]:has(> button:hover) > button:hover {
+    flex-grow: 1.5;
+  }
+}
+
+@media (max-width: 1023px) {
+  .new-job-skin .new-job-layout { overflow-y: auto; }
+  .new-job-skin .new-job-main,
+  .new-job-skin .new-job-summary {
+    overflow: visible;
+    min-height: auto;
+  }
+  .new-job-skin .new-job-actions { position: static; }
+}
+@media (max-width: 639px) {
+  .new-job-skin .new-job-main,
+  .new-job-skin .new-job-summary { padding: 12px; gap: 16px; }
+  .new-job-skin .new-job-heading-icon { width: 40px; height: 40px; }
+  .new-job-skin > header { gap: 8px; }
+  .new-job-skin > header > div { flex: 1; min-width: 0; gap: 10px; }
+  .new-job-skin > header h2 { font-size: 20px; }
+  .new-job-skin .new-job-total { flex-wrap: wrap; gap: 10px; }
+  .new-job-skin .new-job-total > span:last-child { margin-left: auto; }
+}

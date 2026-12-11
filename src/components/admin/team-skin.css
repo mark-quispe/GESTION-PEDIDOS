@@ -1,0 +1,3 @@
+:root[data-theme="light"] body:has(.team-page) { --bg: #f4f5f7; --grid: #eceef1; }
+:root[data-theme] .team-page { background: var(--bg); box-shadow: none; }
+.team-page.payment-skin > header { background: transparent; border: 0; padding-bottom: 0; margin-bottom: 0; }

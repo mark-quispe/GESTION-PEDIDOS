@@ -1,0 +1,11 @@
+/* Cambio de tema con mancha de tinta (Mark, 29/11): el tema nuevo se derrama desde el botón. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  mask-image: url("/ink.svg");
+  mask-repeat: no-repeat;
+  mask-size: 0 0;
+}
