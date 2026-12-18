@@ -102,15 +102,44 @@
   .service-stack-card, .service-stack-option > svg { transition: none; }
 }
 
-.service-expand, .service-viewer button {
+.service-expand {
   position: absolute; right: 10px; bottom: 10px; z-index: 1;
   display: grid; place-items: center; width: 42px; height: 42px;
   border-radius: 50%; background: rgb(0 0 0 / 76%); color: white; cursor: pointer;
 }
+html:has(.service-viewer[open]) { overflow: hidden; }
 .service-viewer {
-  margin: auto; width: 96vw; height: 92dvh; max-width: none; max-height: none;
-  background: transparent; border: none; padding: 0;
+  margin: auto;
+  width: min(92vw, 148dvh, 1500px);
+  max-height: 94dvh;
+  padding: 0;
+  border: 1px solid var(--entry-line);
+  border-radius: 16px;
+  color: var(--entry-ink);
+  background: var(--entry-surface);
+  box-shadow: var(--entry-window-shadow);
 }
-.service-viewer::backdrop { background: rgb(0 0 0 / 92%); }
-.service-viewer button { top: 0; right: 0; border: 1px solid #ffffff70; }
-.service-viewer img { object-fit: contain; }
+.service-viewer::backdrop {
+  background: color-mix(in srgb, #101318 36%, transparent);
+  backdrop-filter: blur(9px);
+}
+.service-viewer article { padding: 0 clamp(10px, 1.3vw, 20px) clamp(10px, 1.3vw, 20px); }
+.service-viewer header { display: flex; align-items: center; gap: 8px; padding: 14px 2px; }
+.service-viewer header div { flex: 1; }
+.entry-page .service-viewer h3 { font-size: clamp(16px, 1.3vw, 20px); }
+.service-viewer small { color: var(--entry-muted); font-size: 13px; }
+.service-viewer button {
+  display: grid; place-items: center; width: 38px; height: 38px;
+  border-radius: 50%; background: var(--entry-bg); cursor: pointer;
+}
+.service-viewer button:hover { background: var(--entry-line); }
+.service-sheet {
+  overflow: auto; overscroll-behavior: contain; border-radius: 9px;
+  border: 1px solid var(--entry-line); max-height: calc(92dvh - 110px);
+}
+.service-sheet img { width: 100%; height: auto; max-height: calc(92dvh - 114px); object-fit: contain; }
+.service-sheet[data-zoomed="true"] { height: calc(92dvh - 110px); }
+.service-sheet[data-zoomed="true"] img { width: max(160%, 1050px); max-width: none; max-height: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .service-viewer[open] { animation: entry-copy-arrive 200ms ease-out; }
+}

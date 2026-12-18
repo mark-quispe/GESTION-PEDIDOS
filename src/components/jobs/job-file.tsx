@@ -47,6 +47,7 @@ import {
   FileText,
   FolderOpen,
   MoreHorizontal,
+  Ban,
   Plus,
   RotateCcw,
   Send,
@@ -744,19 +745,34 @@ function StateBanner({ job, money, me }: { job: JobJSON; money: Money; me: Me })
   const corr = job.corrections.filter((c) => !c.doneAt).at(-1);
   if (s === "cancelado") {
     const refunded = round2(job.payments.filter((p) => p.kind === "devolucion" && !p.voidedAt).reduce((a, p) => a + p.amount, 0));
+    const received = round2(job.payments.filter((p) => p.kind !== "devolucion" && !p.voidedAt).reduce((a, p) => a + p.amount, 0));
+    const rows: [string, number][] = [["Pagó", received]];
+    if (refunded > 0) rows.push(["Se le devolvió", refunded], ["Se quedó el estudio", round2(received - refunded)]);
     return (
-      <div className="enter flex flex-wrap items-center gap-4 rounded-lg border border-danger-line bg-danger-soft px-4 py-3">
-        <X className="size-4 text-danger" />
-        <div className="min-w-0 flex-1 text-[13px]">
-          <p className="text-danger">
-            Cancelado el {job.cancelledAt ? dayMonthNum(job.cancelledAt) : "—"} por {job.cancelledBy?.name ?? "—"} · {job.cancelReason}
-          </p>
-          {job.cancelNote && <p className="text-muted">«{job.cancelNote}»</p>}
+      // Cancelado al estilo de Apple antes del vidrio (Mark, 18/12): bloque sólido sin borde ni rojo de fondo,
+      // jerarquía por peso y tamaño; el rojo queda solo en el ícono. Las cifras van en una lista agrupada.
+      <div className="enter flex flex-col gap-3 rounded-xl bg-surface p-4 md:flex-row md:items-center md:gap-6">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <span className="mt-px grid size-[18px] shrink-0 place-items-center rounded-full bg-danger text-white" aria-hidden>
+            <X className="size-3" strokeWidth={3} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[15px] font-semibold text-fg">Cancelado</p>
+            <p className="mt-0.5 text-[13px] text-muted">
+              {job.cancelledAt ? dayMonthNum(job.cancelledAt) : "—"} · {job.cancelledBy?.name ?? "—"} · {job.cancelReason}
+            </p>
+            {job.cancelNote && <p className="mt-0.5 text-[13px] text-muted">«{job.cancelNote}»</p>}
+          </div>
         </div>
-        <p className="text-right text-xs text-muted">
-          {refunded > 0 ? "Se le devolvió" : "Se quedó con"}
-          <span className="block font-mono text-base text-fg">{formatMoney(refunded > 0 ? refunded : money.paid)}</span>
-        </p>
+        <dl className="overflow-hidden rounded-[10px] bg-hover md:min-w-60">
+          {rows.map(([label, value], i) => (
+            <div key={label} className="relative flex items-center justify-between gap-6 px-3.5 py-2 text-[14px]">
+              {i > 0 && <span className="absolute top-0 right-0 left-3.5 h-px bg-line" aria-hidden />}
+              <dt className="text-muted">{label}</dt>
+              <dd className={cn("tabular-nums text-fg", i === rows.length - 1 && "font-semibold")}>{formatMoney(value)}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
     );
   }
@@ -1213,7 +1229,7 @@ function ExtrasSection({ job }: { job: JobJSON }) {
 
 function PaymentsSection({ job, me, money, change }: { job: JobJSON; me: Me; money: Money; change: PriceChange | null }) {
   const { openPayment, openRefund } = useJobDialogs();
-  const [voiding, setVoiding] = useState<{ id: string; amount: number; label: string } | null>(null);
+  const [voiding, setVoiding] = useState<{ id: string; amount: number; label: string; backToQuote?: boolean } | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const closed = job.status === "finalizado" || job.status === "cancelado";
   const cancelled = job.status === "cancelado";
@@ -1230,21 +1246,37 @@ function PaymentsSection({ job, me, money, change }: { job: JobJSON; me: Me; mon
       <p className="border-t border-line px-5 pt-4 text-xs font-semibold text-muted">MOVIMIENTOS</p>
       <div className="px-5">
         {job.payments.length === 0 && <p className="py-5 text-center text-[14px] text-faint">{job.status === "cotizacion" ? "Sin pagos todavía: para confirmar debe pagar el 50 %." : "Aún no hay pagos."}</p>}
-        {job.payments.map((p) => (
+        {job.payments.map((p, i) => (
           <PaymentRow
             key={p.id}
             p={p}
+            // Saldo después de este movimiento, como un estado de cuenta (Mark, 18/12).
+            after={p.voidedAt ? null : paidNet(job.payments.slice(0, i + 1))}
             me={me}
             menuOpen={menu === p.id}
             setMenu={(v) => setMenu(v ? p.id : null)}
-            onVoid={() => setVoiding({ id: p.id, amount: p.amount, label: p.kind === "devolucion" ? "Devolución" : "Pago" })}
+            onVoid={() =>
+              setVoiding({
+                id: p.id,
+                amount: p.amount,
+                label: p.kind === "devolucion" ? "Devolución" : "Pago",
+                // RF-16 (18/12): sin nada pagado, un Confirmado vuelve a Cotización.
+                backToQuote: job.status === "confirmado" && paidNet(job.payments.filter((o) => o.id !== p.id)) <= 0.004,
+              })
+            }
           />
         ))}
       </div>
       {(!cancelled || ((!closed || me.isAdmin) && money.paid > 0)) && (
         <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
           {(!closed || me.isAdmin) && money.paid > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => openRefund({ jobId: job.id })}>
+            // RF-42 (18/12): gris relleno por defecto para que se note que es botón; un tono más al pasar el mouse.
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => openRefund({ jobId: job.id })}
+              className="bg-[color-mix(in_srgb,var(--hover),var(--fg)_7%)] text-fg [transition:transform_160ms_var(--ease-out),background-color_160ms_var(--ease-out)] hover-fine:hover:bg-[color-mix(in_srgb,var(--hover),var(--fg)_14%)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-muted"
+            >
               Devolución
             </Button>
           )}
@@ -1260,39 +1292,64 @@ function PaymentsSection({ job, me, money, change }: { job: JobJSON; me: Me; mon
   );
 }
 
-function PaymentRow({ p, me, menuOpen, setMenu, onVoid }: { p: JobJSON["payments"][number]; me: Me; menuOpen: boolean; setMenu: (v: boolean) => void; onVoid: () => void }) {
+/** Hora del movimiento. Los pagos con otra fecha se guardan a las 12:00 en punto: esa hora no es real y no se muestra. */
+function paymentTime(paidAt: string | Date) {
+  const d = new Date(paidAt);
+  const placeholder = d.getUTCHours() === 17 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
+  return placeholder ? "" : ` · ${timeLima(d)}`;
+}
+
+function PaymentRow({ p, after, me, menuOpen, setMenu, onVoid }: { p: JobJSON["payments"][number]; after: number | null; me: Me; menuOpen: boolean; setMenu: (v: boolean) => void; onVoid: () => void }) {
   const voided = !!p.voidedAt;
   const refund = p.kind === "devolucion";
   return (
-    <div className="border-b border-line py-3 last:border-b-0">
+    // Anulado: se apaga para no llamar la atención (Mark, 18/12).
+    <div className={cn("border-b border-line py-3 last:border-b-0", voided && "my-1.5 -mx-2.5 rounded-lg border-b-0 bg-hover px-2.5 opacity-60")}>
       <div className={cn("payment-movement group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-[15px]", voided && "text-faint line-through")}>
         <span className="min-w-0 break-words" title={"Registró " + (p.createdBy?.name ?? "—")}>
           {METHOD_LABEL[p.method]}
           {p.operationNumber && " · " + p.operationNumber}
           {p.label && p.label !== "Pago" && <span className={cn("ml-2 text-xs", refund ? "text-danger" : p.label.startsWith("extra") ? "text-warning" : "text-faint")}>{p.label.toLowerCase()}</span>}
-          <span className="mt-1 block text-xs text-muted no-underline">{dayMonthNum(p.paidAt)} · {p.createdBy?.name ?? "—"}</span>
+          <span className="mt-1 block text-xs text-muted no-underline">{dayMonthNum(p.paidAt)}{paymentTime(p.paidAt)} · {p.createdBy?.name ?? "—"}</span>
         </span>
         <span className="flex items-center gap-1">
-          <span className={cn("font-semibold tabular-nums", refund && !voided && "text-danger")}>
-            {refund ? "− " : ""}
-            {formatMoney(p.amount)}
+          <span className="flex flex-col items-end">
+            <span className={cn("font-semibold tabular-nums", refund && !voided && "text-danger")}>
+              {refund ? "− " : ""}
+              {formatMoney(p.amount)}
+            </span>
+            {after !== null && <span className="mt-0.5 text-xs whitespace-nowrap text-faint tabular-nums">queda cobrado {formatMoney(after)}</span>}
           </span>
           {me.isAdmin && !voided && (
-            <span className="relative">
-              <button type="button" aria-label="Más acciones del pago" onClick={() => setMenu(!menuOpen)} className="press grid size-7 place-items-center rounded text-muted hover-fine:hover:bg-hover">
+            <span className="relative" onKeyDown={(e) => e.key === "Escape" && menuOpen && setMenu(false)}>
+              <button
+                type="button"
+                aria-label={refund ? "Más acciones de la devolución" : "Más acciones del pago"}
+                aria-expanded={menuOpen}
+                onClick={() => setMenu(!menuOpen)}
+                onBlur={(e) => !e.currentTarget.parentElement?.contains(e.relatedTarget) && setMenu(false)}
+                className={cn("press grid size-7 place-items-center rounded-md text-muted hover-fine:hover:bg-hover", menuOpen && "bg-hover text-fg")}
+              >
                 <MoreHorizontal className="size-4" />
               </button>
+              {/* Menú compacto: una sola acción, «Anular», con ícono (Mark, 18/12). */}
               {menuOpen && (
-                <div className="pop-in absolute top-8 right-0 z-10 w-44 overflow-hidden rounded-md border bg-surface py-1 text-[13px] shadow-[0_12px_32px_rgba(0,0,0,0.35)]" style={{ transformOrigin: "top right" }}>
+                <div
+                  role="menu"
+                  className="pop-in absolute top-9 right-0 z-10 rounded-lg border bg-surface p-1 shadow-[0_10px_28px_rgba(0,0,0,0.18)]"
+                  style={{ transformOrigin: "top right" }}
+                >
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setMenu(false);
                       onVoid();
                     }}
-                    className="row w-full px-3 py-2 text-left text-danger"
+                    className="flex min-h-11 items-center gap-2 rounded-md py-1.5 pr-4 pl-2.5 text-[13px] font-medium whitespace-nowrap text-danger transition-colors duration-150 outline-none hover-fine:hover:bg-danger-soft focus-visible:bg-danger-soft md:min-h-0"
                   >
-                    Anular {refund ? "devolución" : "pago"}
+                    <Ban className="size-3.5" strokeWidth={2} />
+                    Anular
                   </button>
                 </div>
               )}
@@ -1301,11 +1358,10 @@ function PaymentRow({ p, me, menuOpen, setMenu, onVoid }: { p: JobJSON["payments
         </span>
       </div>
       {voided && (
-        <p className="mt-2 ml-[22px] rounded bg-danger-soft px-2 py-1 text-xs text-danger">
+        <p className="mt-1.5 text-xs text-faint">
           Anulado por {p.voidedBy?.name ?? "—"} · {p.voidedAt && dayMonthNum(p.voidedAt)} · «{p.voidReason}»
         </p>
       )}
-      {refund && p.reason && !voided && <p className="mt-1 ml-[22px] text-xs text-muted">{p.reason}</p>}
     </div>
   );
 }

@@ -9,7 +9,7 @@
   background:var(--entry-surface);
   border:1px solid var(--entry-line);
   border-radius:16px;
-  box-shadow:0 18px 48px rgb(0 0 0 / calc(.09 + .25 * var(--local-night)));
+  box-shadow:var(--entry-window-shadow);
   font:13px/1.35 var(--font-work-sans),sans-serif;
 }
 .bim-window :is(button,select) { cursor:pointer; }
@@ -38,7 +38,24 @@
 }
 .bim-stage canvas,.bim-plan,.bim-render { position:absolute; inset:0; width:100%; height:100%; }
 .bim-stage canvas:focus-visible { outline:2px solid #3978ab; outline-offset:-3px; }
-.bim-plan { padding:3%; }
+.bim-sheet { position:absolute; inset:0; overflow:auto; scrollbar-width:thin; }
+.bim-sheet > div { position:relative; user-select:none; }
+.bim-sheet[data-zoomed="true"] { cursor:grab; }
+.bim-sheet[data-zoomed="true"]:active { cursor:grabbing; }
+.bim-plan { padding:10px; color:var(--entry-ink); }
+.bim-plan text { fill:currentColor; stroke:none; font-variant-numeric:tabular-nums; }
+.bim-plan text[fill] { fill:var(--entry-link); }
+.bim-actions button:disabled { opacity:.35; cursor:default; }
+.bim-finishes { position:absolute; bottom:8px; left:0; right:0; display:flex; gap:14px; justify-content:center; font-size:12px; pointer-events:none; z-index:1; }
+.bim-finishes span { display:flex; align-items:center; gap:5px; }
+.bim-finishes i { width:11px; height:11px; border:1px solid var(--entry-line); border-radius:2px; }
+.bim-stage:has(.bim-finishes) canvas { height:calc(100% - 30px); }
+@media(max-width:600px) {
+  .bim-sheet { top:34px; }
+  .bim-plan { padding:0; }
+  .bim-finishes { font-size:10px; gap:8px; }
+  .bim-finishes i { width:8px; height:8px; }
+}
 .bim-render { background:var(--entry-bg); }
 .bim-render img { object-fit:contain; }
 .bim-render img:last-child { opacity:var(--local-night); }
@@ -73,7 +90,8 @@
 }
 @media (prefers-reduced-motion:no-preference) {
   .bim-plan,.bim-render { animation:entry-copy-arrive 330ms ease-out; }
-  @media (min-height:760px), (max-width:600px) and (min-height:665px) {
+  /* En celular el visor no se fija ni cambia de vista con el scroll: se toca cada pestaña (Mark, 18/12). */
+  @media (min-height:760px) and (min-width:769px) {
     .bim::after { content:""; display:block; height:115svh; }
     .bim-pin { position:sticky; top:calc(var(--entry-header-height) + 12px); }
   }

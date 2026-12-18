@@ -38,6 +38,12 @@
   --entry-text-exposure: clamp(0%, calc((var(--local-night) - .36) * 380%), 100%);
   --entry-bg: color-mix(in srgb, #101113 var(--entry-exposure), #f5f5f7);
   --entry-surface: color-mix(in srgb, #202020 var(--entry-exposure), #ffffff);
+  --entry-window-shadow:
+    0 2px 4px rgb(16 24 40 / calc(.06 * (1 - var(--local-night)))),
+    0 6px 16px rgb(16 24 40 / calc(.09 * (1 - var(--local-night)))),
+    0 14px 30px rgb(16 24 40 / calc(.06 * (1 - var(--local-night)))),
+    0 3px 8px -2px rgb(0 0 0 / calc(.32 * var(--local-night))),
+    0 22px 46px -14px rgb(0 0 0 / calc(.66 * var(--local-night)));
   --entry-ink: color-mix(in srgb, #f5f5f5 var(--entry-text-exposure), #1d1d1f);
   --entry-secondary: color-mix(in srgb, #c5c5c5 var(--entry-text-exposure), #424245);
   --entry-muted: color-mix(in srgb, #a9a9a9 var(--entry-text-exposure), #626266);

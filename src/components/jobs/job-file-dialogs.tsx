@@ -1270,7 +1270,7 @@ function CancelForm({ job, close, driveReady }: { job: JobJSON; close: () => voi
 
 /* ---------- Anular un pago (RF-16, solo admin) ---------- */
 
-export function VoidPaymentDialog({ payment, onClose }: { payment: { id: string; amount: number; label: string } | null; onClose: () => void }) {
+export function VoidPaymentDialog({ payment, onClose }: { payment: { id: string; amount: number; label: string; backToQuote?: boolean } | null; onClose: () => void }) {
   const router = useRouter();
   const [reason, setReason] = useState("");
   const [pending, start] = useTransition();
@@ -1279,8 +1279,8 @@ export function VoidPaymentDialog({ payment, onClose }: { payment: { id: string;
       {payment && (
         <DialogContent
           className="payment-skin job-dialog-skin"
-          title={`Anular ${payment.label.toLowerCase()} de ${formatMoney(payment.amount)}`}
-          description="No se borra: queda tachado con quién, cuándo y por qué. Ese monto vuelve a quedar pendiente."
+          title="Anular"
+          description={`${payment.label} de ${formatMoney(payment.amount)}. No se borra: queda tachado con quién, cuándo y por qué.`}
           footer={
             <>
               <Button size="md" onClick={onClose}>
@@ -1296,13 +1296,13 @@ export function VoidPaymentDialog({ payment, onClose }: { payment: { id: string;
                     : start(async () => {
                         const r = await voidPayment(payment.id, reason);
                         if (!r.ok) return void toast.error(r.error);
-                        toast.success("Pago anulado.");
+                        toast.success("Anulado.");
                         onClose();
                         router.refresh();
                       })
                 }
               >
-                Anular pago
+                Anular
               </Button>
             </>
           }
@@ -1310,6 +1310,11 @@ export function VoidPaymentDialog({ payment, onClose }: { payment: { id: string;
           <Field label="Motivo · obligatorio">
             <Textarea data-field="voidReason" autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="La captura era de otro pedido" className="min-h-14" />
           </Field>
+          {payment.backToQuote && (
+            <p role="note" className="mt-3 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2.5 text-[14px] text-warning">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" /> Es el único pago: el trabajo volverá a Cotización y saldrá de Por tomar.
+            </p>
+          )}
         </DialogContent>
       )}
     </DialogRoot>

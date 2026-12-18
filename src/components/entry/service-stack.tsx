@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image, { type StaticImageData } from "next/image";
-import { ArrowRight, Maximize2, X } from "lucide-react";
+import { ArrowRight, Maximize2, X, ZoomIn, ZoomOut } from "lucide-react";
 import md from "./service-images/md.png";
 import planos from "./service-images/pl.png";
 import maquetas from "./service-images/mq.png";
@@ -44,6 +44,7 @@ const previews: Record<string, { image: StaticImageData; alt: string }> = {
 
 export function ServiceStack({ categories }: { categories: Category[] }) {
   const viewer = useRef<HTMLDialogElement>(null);
+  const [zoomed, setZoomed] = useState(false);
   const track = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const stride = useRef(0);
@@ -59,6 +60,8 @@ export function ServiceStack({ categories }: { categories: Category[] }) {
     const panel = rail.firstElementChild as HTMLElement;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     const mouse = matchMedia("(any-hover: hover) and (any-pointer: fine)");
+    // En celular no se guía con el scroll: se elige tocando (Mark, 18/12).
+    const phone = matchMedia("(max-width: 768px)");
     let delta = 0;
     let last = 0;
     const wheel = (event: WheelEvent) => {
@@ -92,7 +95,7 @@ export function ServiceStack({ categories }: { categories: Category[] }) {
     const measure = () => {
       const height = panel.offsetHeight;
       const header = rail.closest(".entry-page")?.querySelector("header")?.offsetHeight ?? 0;
-      const enabled = !mouse.matches && !reduced.matches && categories.length > 1 && height < innerHeight - header - 20;
+      const enabled = !mouse.matches && !phone.matches && !reduced.matches && categories.length > 1 && height < innerHeight - header - 20;
       stride.current = enabled ? Math.round(Math.min(220, innerHeight * .22)) : 0;
       rail.toggleAttribute("data-guided", enabled);
       rail.style.setProperty("--travel", Math.max(0, categories.length - 1) * stride.current + "px");
@@ -103,6 +106,7 @@ export function ServiceStack({ categories }: { categories: Category[] }) {
     observer.observe(panel);
     rail.addEventListener("wheel", wheel, { passive: false });
     mouse.addEventListener("change", measure);
+    phone.addEventListener("change", measure);
     reduced.addEventListener("change", measure);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", update, { passive: true });
@@ -111,6 +115,7 @@ export function ServiceStack({ categories }: { categories: Category[] }) {
       observer.disconnect();
       rail.removeEventListener("wheel", wheel);
       mouse.removeEventListener("change", measure);
+      phone.removeEventListener("change", measure);
       reduced.removeEventListener("change", measure);
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", update);
@@ -188,9 +193,25 @@ export function ServiceStack({ categories }: { categories: Category[] }) {
       </div>
       </div>
       {current && (
-        <dialog ref={viewer} className="service-viewer" aria-label={`Ejemplo ilustrativo de ${current.name}`}>
-          <form method="dialog"><button aria-label="Cerrar imagen"><X size={20} /></button></form>
-          <Image src={enlarged.image} alt={enlarged.alt} fill sizes="100vw" />
+        <dialog ref={viewer} className="service-viewer" aria-labelledby="service-viewer-title"
+          onClose={() => setZoomed(false)}
+          onClick={event => { if (event.target === event.currentTarget) viewer.current?.close(); }}>
+          <article>
+            <header>
+              <div>
+                <h3 id="service-viewer-title">{current.name}</h3>
+                <small>Ejemplo ilustrativo</small>
+              </div>
+              <button type="button" aria-label={zoomed ? "Ajustar imagen" : "Acercar imagen"}
+                onClick={() => setZoomed(!zoomed)}>
+                {zoomed ? <ZoomOut size={18} /> : <ZoomIn size={18} />}
+              </button>
+              <button type="button" aria-label="Cerrar imagen" onClick={() => viewer.current?.close()}><X size={19} /></button>
+            </header>
+            <div className="service-sheet" data-zoomed={zoomed} tabIndex={zoomed ? 0 : -1}>
+              <Image src={enlarged.image} alt={enlarged.alt} unoptimized />
+            </div>
+          </article>
         </dialog>
       )}
     </section>
