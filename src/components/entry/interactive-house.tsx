@@ -25,6 +25,8 @@ export function InteractiveHouse() {
       setReady(true);
     }).catch(()=>setReady(false));
     const node=stage.current!;
+    // La casa sobresale de la portada y no recibe clics: el puntero se escucha en la portada.
+    const zone=node.closest<HTMLElement>(".entry-hero") ?? node;
     let x=0,y=0,tx=0,ty=0;
     const move=()=>{
       x+=(tx-x)*.15;
@@ -35,18 +37,19 @@ export function InteractiveHouse() {
     function aim(e?:PointerEvent){
       if(!model.current || (e && e.pointerType!=="mouse") || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const rect=node.getBoundingClientRect();
-      tx=e?(e.clientX-rect.left)/rect.width-.5:0;
-      ty=e?(e.clientY-rect.top)/rect.height-.5:0;
+      // Fuera de la casa (sobre el texto) el giro se queda en su tope.
+      tx=e?Math.min(.5,Math.max(-.5,(e.clientX-rect.left)/rect.width-.5)):0;
+      ty=e?Math.min(.5,Math.max(-.5,(e.clientY-rect.top)/rect.height-.5)):0;
       if(!frame) frame=requestAnimationFrame(move);
     }
     const reset=()=>aim();
-    node.addEventListener("pointermove",aim);
-    node.addEventListener("pointerleave",reset);
+    zone.addEventListener("pointermove",aim);
+    zone.addEventListener("pointerleave",reset);
     return ()=>{
       disposed=true;
       cancelAnimationFrame(frame);
-      node.removeEventListener("pointermove",aim);
-      node.removeEventListener("pointerleave",reset);
+      zone.removeEventListener("pointermove",aim);
+      zone.removeEventListener("pointerleave",reset);
       model.current?.dispose();
       model.current=null;
     };

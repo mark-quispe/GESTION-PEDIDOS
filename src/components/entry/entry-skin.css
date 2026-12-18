@@ -77,11 +77,23 @@
 .entry-skip:focus { translate: 0; }
 
 .entry-header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
   min-height: var(--entry-header-height);
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
   gap: 28px;
+}
+.entry-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--entry-bg);
+  box-shadow: 0 0 0 100vmax var(--entry-bg);
+  clip-path: inset(0 -100vmax);
 }
 .entry-brand { display: inline-flex; align-items: center; gap: 11px; width: fit-content; min-width: 0; max-width: 100%; }
 .entry-brand > :is(svg, img) { flex-shrink: 0; object-fit: contain; }
@@ -171,9 +183,14 @@
 }
 .entry-hero-foot {
   position: relative;
-  margin-top: clamp(16px, 2.5vw, 60px);
-  min-height: 89px; padding-block: 12px; display: flex; align-items: center; justify-content: space-between;
+  margin-top: clamp(-94px, calc(265px - 19vw), 0px);
+  min-height: 44px; display: flex; align-items: center; justify-content: space-between;
   gap: 16px;
+}
+@media (min-width: 821px) {
+  .entry-hero { padding-bottom: clamp(16px, 2vw, 42px); }
+  .entry-hero-foot { pointer-events: none; }
+  .entry-explore { pointer-events: auto; }
 }
 .entry-explore { display: inline-flex; align-items: center; gap: 11px; min-height: 44px; font-size: 16px; color: var(--entry-link); }
 .entry-explore > span { display: grid; width: 29px; height: 29px; place-items: center; border: 1px solid var(--entry-line); border-radius: 50%; }
@@ -183,7 +200,7 @@
 .entry-theme-option[aria-checked="true"] { background-color: var(--entry-surface); color: var(--entry-ink); box-shadow: 0 1px 4px #0002; }
 .entry-theme-option:hover:not([aria-checked="true"]) { color: var(--entry-ink); }
 .entry-theme-option:focus-visible { outline-offset: 0; }
-.entry-page :where(#servicios, #pedidos, #acceso) { scroll-margin-top: 24px; }
+.entry-page :where(#contenido, #modelo, #servicios, #pedidos, #acceso) { scroll-margin-top: calc(var(--entry-header-height) + 12px); }
 
 
 .entry-page h2 { font-size: clamp(28px, 2.6vw, 42px); line-height: 1.08; letter-spacing: -.035em; }
@@ -279,9 +296,15 @@
   .entry-hero-foot { min-height: 78px; }
 
 }
+@media (max-width: 880px) {
+  .entry-theme-label { display: none; }
+  .entry-navigation .entry-theme-option { padding: 0; width: 36px; }
+  .entry-navigation { gap: 14px; }
+}
 @media (max-width: 600px) {
-  .entry-page { --entry-header-height: 68px; }
-  .entry-header { gap: 13px; }
+  .entry-page { --entry-header-height: 96px; }
+  .entry-header { display: flex; flex-direction: column; gap: 2px; padding-top: 14px; }
+  .entry-navigation { width: 100%; justify-content: space-between; }
   .entry-brand { gap: 6px; }
   .entry-brand > :is(svg, img) { width: 32px; height: 32px; }
   .entry-brand strong { font-size: 15px; }
