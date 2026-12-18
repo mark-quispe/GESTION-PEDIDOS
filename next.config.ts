@@ -29,6 +29,7 @@ const securityHeaders = [
 // cacheComponents queda desactivado a propósito: la app es interna, casi todo
 // depende de la sesión y así evitamos envolver cada lectura de sesión en <Suspense>.
 const nextConfig: NextConfig = {
+  allowedDevOrigins: ["127.0.0.1"],
   // PGlite (base local de desarrollo) trae su propio WebAssembly: no se empaqueta.
   serverExternalPackages: ["@electric-sql/pglite"],
   turbopack: {
