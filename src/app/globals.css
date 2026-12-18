@@ -76,13 +76,13 @@
   --primary: #1d1d1d;
   --on-primary: #f5f4f0;
   --danger: #cf222e;
-  --warning: #9a6700;
+  --warning: #e5b400;
   --success: #1a7f37;
   --info: #0969da;
   --danger-soft: rgba(207, 34, 46, 0.07);
   --danger-line: rgba(207, 34, 46, 0.45);
-  --warning-soft: rgba(154, 103, 0, 0.08);
-  --warning-line: rgba(154, 103, 0, 0.45);
+  --warning-soft: color-mix(in srgb, var(--warning) 8%, transparent);
+  --warning-line: color-mix(in srgb, var(--warning) 45%, transparent);
   --success-soft: rgba(26, 127, 55, 0.08);
   --success-line: rgba(26, 127, 55, 0.45);
   --info-soft: rgba(9, 105, 218, 0.07);
@@ -92,6 +92,10 @@
   --pay-plin: #0f9e8c;
   --pay-transferencia: #0969da;
   --pay-efectivo: #bc4c00;
+}
+
+@media (prefers-contrast: more) {
+  :root[data-theme="light"] { --warning: #795b00; }
 }
 
 @theme inline {
@@ -633,6 +637,15 @@
   70% { transform: translateX(3px); }
   85% { transform: translateX(-1px); }
   100% { opacity: 1; transform: translateX(0); }
+}
+
+/* El énfasis acompaña al amarillo en ambos temas, salvo los estados neutros. */
+:root .text-warning:where(
+  :not(.home-skin *, .agenda-skin *, .jobs-skin *, .file-drop-zone *),
+  .urgency-label, .urgency-label *, .summary-color, .summary-color *,
+  .jobs-quick-filters *, .jobs-kpis *, .jobs-take-inline
+) {
+  font-weight: 600;
 }
 
 /* Los estados se leen por texto e icono. El color se reserva para urgencia. */

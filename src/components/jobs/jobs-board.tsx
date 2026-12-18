@@ -401,10 +401,10 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
                     {g.label}
                     {g.key === "next" && <UpcomingRange rows={g.rows} />}
                   </span>
-                  <span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[13px] font-medium", g.danger ? "bg-danger-soft text-danger" : "bg-line text-fg-2")}>{g.rows.length}</span>
+                  <span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[13px] font-medium", g.danger ? "bg-danger text-white" : "bg-line text-fg-2")}>{g.rows.length}</span>
                   <ChevronDown className={cn("ml-auto size-5 text-muted transition-transform", expandedGroups.includes(g.key) && "rotate-180")} />
                 </button>
-              ) : <><span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">{g.label}{g.key === "week" && <UpcomingRange rows={g.rows} thisWeek />}</span><span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[13px] font-medium", g.danger ? "bg-danger-soft text-danger" : "bg-line text-fg-2")}>{g.rows.length}</span></>}
+              ) : <><span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">{g.label}{g.key === "week" && <UpcomingRange rows={g.rows} thisWeek />}</span><span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[13px] font-medium", g.danger ? "bg-danger text-white" : "bg-line text-fg-2")}>{g.rows.length}</span></>}
             </h2>
             <div
               id={`jobs-group-${g.key}`}
@@ -476,7 +476,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
                 {f.label}
                 {f.sub && <span className="ml-1.5 text-[12px] text-muted">{f.sub}</span>}
               </span>
-              <span style={{ color: filterColor(f.k) }} className={cn("text-sm tabular-nums", filter === f.k ? "font-medium text-fg" : "text-muted")}>{count[f.k]}</span>
+              <span style={{ color: filterColor(f.k) }} className={cn("text-sm tabular-nums", filter === f.k ? "font-medium text-fg" : "text-muted", (f.k === "tomar" || f.k === "cobrar") && "font-semibold")}>{count[f.k]}</span>
             </button>
           ))}
         </section>

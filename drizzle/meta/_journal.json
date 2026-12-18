@@ -36,6 +36,13 @@
       "when": 1795881206150,
       "tag": "0004_cerrado_por_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797616999494,
+      "tag": "0005_personas_eliminadas",
+      "breakpoints": true
     }
   ]
 }

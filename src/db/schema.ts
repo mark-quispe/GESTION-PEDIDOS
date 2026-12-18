@@ -99,6 +99,9 @@ export const users = pgTable("users", {
   roles: text().array().notNull().default(["empleado"]),
   active: boolean().notNull().default(true),
   lastLoginAt: timestamp({ withTimezone: true }),
+  /** RF-04 (18/12): borrar a una persona sin acceso la pasa a Eliminados; se puede restaurar. */
+  deletedAt: timestamp({ withTimezone: true }),
+  deletedById: uuid(),
   ...timestamps,
 });
 

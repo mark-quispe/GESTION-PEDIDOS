@@ -17,13 +17,11 @@
   --faint: #748094;
   --bar: #d6d9de;
   --danger: #dc2626;
-  --warning: #a87800;
   --success: #16803d;
   --info: #1463d6;
   --danger-soft: #ffded8;
   --danger-line: #ed7770;
   --warning-soft: #fff3a3;
-  --warning-line: #e0bd18;
   --success-soft: #dcf4e4;
   --success-line: #80c99a;
   --info-soft: #e0edff;
@@ -36,20 +34,14 @@
 }
 :root[data-theme="light"] .jobs-skin [class~="bg-warning/20"] {
   background-color: #fff09a;
-  color: #795b00;
-}
-:root[data-theme="light"] .jobs-skin .bg-warning {
-  background-color: #e5b800;
+  color: var(--warning);
+  font-weight: 600;
 }
 :root[data-theme="light"] .jobs-skin .jobs-take-inline:not([data-taken]) {
-  --take-glow: #ffad24;
-  --take-pulse-color: #e79308;
   --take-brightness: 1;
   --take-glow-near: 65%;
   --take-glow-far: 32%;
-  --take-text-glow: 0 0 7px rgb(255 173 36 / 48%);
-  --take-rest-color: #d88a0a;
-  color: #d88a0a;
+  --take-text-glow: 0 0 7px color-mix(in srgb, var(--warning) 48%, transparent);
 }
 :root[data-theme="light"] .jobs-skin :is(section, .jobs-kpis > button) {
   box-shadow:
@@ -303,17 +295,17 @@
 @keyframes jobs-take-pulse {
   0%, 65%, 100% {
     transform: scale(1);
-    color: var(--take-rest-color, var(--warning));
+    color: var(--warning);
     text-shadow: none;
     filter: drop-shadow(0 0 0 transparent);
   }
   15% {
     transform: scale(1.09);
-    color: var(--take-pulse-color, var(--warning));
+    color: var(--warning);
     text-shadow: var(--take-text-glow, none);
     filter: brightness(var(--take-brightness, 1.3))
-      drop-shadow(0 0 5px color-mix(in srgb, var(--take-glow, var(--warning)) var(--take-glow-near, 80%), transparent))
-      drop-shadow(0 0 12px color-mix(in srgb, var(--take-glow, var(--warning)) var(--take-glow-far, 45%), transparent));
+      drop-shadow(0 0 5px color-mix(in srgb, var(--warning) var(--take-glow-near, 80%), transparent))
+      drop-shadow(0 0 12px color-mix(in srgb, var(--warning) var(--take-glow-far, 45%), transparent));
   }
 }
 

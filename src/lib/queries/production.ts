@@ -36,7 +36,7 @@ export async function getProduction() {
   const since = [periodFrom("3m", today), periodFrom("ano", today)].sort()[0];
 
   const [people, exts, open, done, catalog] = await Promise.all([
-    db.select().from(users).orderBy(asc(users.name)),
+    db.select().from(users).where(isNull(users.deletedAt)).orderBy(asc(users.name)),
     db.select().from(externos).orderBy(asc(externos.name)),
     db
       .select({ responsibleId: jobs.responsibleId, externoId: jobs.externoId })

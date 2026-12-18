@@ -3,19 +3,27 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import { db, batch } from "@/db";
-import { clients, jobs, payments } from "@/db/schema";
+import { clients, jobs, payments, users } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
 import { assertRole } from "@/lib/auth-guard";
 import { assertId, fail, UserError } from "@/lib/action-utils";
 import { audit } from "@/lib/audit";
 
 /** RF-29: restaurar lo eliminado (solo admin). Un trabajo vuelve con sus pagos; un pago vuelve a contar en lo pendiente. */
-export async function restoreRecord(kind: "trabajo" | "pago" | "cliente", id: string): Promise<ActionResult> {
+export async function restoreRecord(kind: "trabajo" | "pago" | "cliente" | "usuario", id: string): Promise<ActionResult> {
   try {
     const me = await assertRole("admin");
-    if (!["trabajo", "pago", "cliente"].includes(kind)) throw new UserError("Dato no válido.");
+    if (!["trabajo", "pago", "cliente", "usuario"].includes(kind)) throw new UserError("Dato no válido.");
     assertId(id);
-    if (kind === "cliente") {
+    if (kind === "usuario") {
+      // RF-04: vuelve a la lista de Accesos sin acceso; el admin decide si se lo devuelve.
+      const u = await db.query.users.findFirst({ where: and(eq(users.id, id), isNotNull(users.deletedAt)) });
+      if (!u) throw new UserError("Esa persona ya no está en Eliminados.");
+      await batch([
+        db.update(users).set({ deletedAt: null, deletedById: null }).where(eq(users.id, id)),
+        audit({ entity: "usuario", entityId: id, action: "restaurar", summary: `restauró a ${u.name} (${u.email}) en la lista de accesos, sin acceso`, userId: me.id }),
+      ]);
+    } else if (kind === "cliente") {
       const c = await db.query.clients.findFirst({ where: and(eq(clients.id, id), isNotNull(clients.deletedAt)) });
       if (!c) throw new UserError("Ese cliente ya no está en Eliminados.");
       const twin = await db.query.clients.findFirst({ where: and(eq(clients.whatsapp, c.whatsapp), isNull(clients.deletedAt), ne(clients.id, id)) });

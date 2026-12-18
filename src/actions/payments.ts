@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db, batch } from "@/db";
-import { jobExtras, jobItems, jobs, payments } from "@/db/schema";
+import { auditLog, jobExtras, jobItems, jobs, payments } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
 import { assertRole } from "@/lib/auth-guard";
 import { assertId, fail, invalid, UserError } from "@/lib/action-utils";
@@ -188,20 +188,32 @@ export async function voidPayment(paymentId: string, reason: string): Promise<Ac
   }
 }
 
-/** RF-15: el admin marca el pago como revisado (o lo desmarca). */
-export async function setReviewed(paymentId: string, reviewed: boolean): Promise<ActionResult> {
+/** RF-15: una revisión individual o de los pagos visibles en el filtro. */
+export async function setReviewed(paymentId: string | string[], reviewed: boolean): Promise<ActionResult> {
   try {
     const user = await assertRole("admin");
-    const p = await db.query.payments.findFirst({ where: eq(payments.id, assertId(paymentId, "pago")) });
-    if (!p) throw new UserError("Ese pago ya no existe.");
-    if (typeof reviewed !== "boolean") throw new UserError("Dato no válido.");
-    await batch([
-      db
-        .update(payments)
-        .set(reviewed ? { reviewedAt: new Date(), reviewedById: user.id } : { reviewedAt: null, reviewedById: null })
-        .where(eq(payments.id, paymentId)),
-      audit({ entity: "pago", entityId: paymentId, jobId: p.jobId, action: "revisar", summary: reviewed ? `marcó revisado el pago de ${formatMoney(p.amount)}` : "quitó «revisado» de un pago", userId: user.id }),
-    ]);
+    if (user.viewAsEmployee) throw new UserError("Vuelve a la vista de administrador para revisar pagos.");
+    const ids = Array.isArray(paymentId) ? paymentId : [paymentId];
+    if (!ids.length || typeof reviewed !== "boolean") throw new UserError("Dato no válido.");
+    const changes = db.update(payments)
+      .set(reviewed ? { reviewedAt: new Date(), reviewedById: user.id } : { reviewedAt: null, reviewedById: null })
+      .where(and(
+        inArray(payments.id, ids.map(id => assertId(id, "pago"))),
+        isNull(payments.deletedAt), isNull(payments.voidedAt),
+        reviewed ? isNull(payments.reviewedAt) : isNotNull(payments.reviewedAt),
+      ))
+      .returning({ id: payments.id, jobId: payments.jobId, amount: payments.amount });
+
+    // El historial y el cambio se guardan juntos, solo para las filas que realmente cambiaron.
+    await db.execute(sql`
+      WITH changed AS (${changes.getSQL()})
+      INSERT INTO ${auditLog} (entity, entity_id, job_id, action, summary, user_id)
+      SELECT 'pago', id::text, job_id, 'revisar',
+        CASE WHEN ${reviewed} THEN 'marcó revisado el pago de S/ ' || to_char(amount, 'FM9,999,999,990.00')
+             ELSE 'quitó «revisado» de un pago' END,
+        ${user.id}::uuid
+      FROM changed
+    `);
     done();
     return { ok: true };
   } catch (e) {

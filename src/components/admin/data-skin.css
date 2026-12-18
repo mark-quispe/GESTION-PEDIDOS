@@ -84,7 +84,7 @@
 .data-flow-title { font-size: 15px; font-weight: 600; text-transform: uppercase; overflow-wrap: anywhere; }
 .data-flow-status { display: flex; align-items: center; gap: 5px; font-size: 12px; line-height: 1.4; }
 .data-flow-node[data-status="ready"] .data-flow-status { color: var(--success); }
-.data-flow-node[data-status="warning"] .data-flow-status { color: var(--warning); }
+.data-flow-node[data-status="warning"] .data-flow-status { color: var(--warning); font-weight: 600; }
 .data-flow-node[data-status="error"] .data-flow-status { color: var(--danger); }
 .data-connection-detail { min-height: 76px; border-top: 1px solid var(--line); padding-top: 16px; }
 .data-connection-detail strong { font-size: 14px; font-weight: 600; }

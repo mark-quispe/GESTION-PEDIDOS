@@ -8,6 +8,10 @@ import { METHODS, paidNet, round2 } from "@/lib/domain";
 export type StatsPeriod = "1s" | "4s" | "12s" | "todo";
 export const PERIOD_LABEL: Record<StatsPeriod, string> = { "1s": "1 semana", "4s": "4 semanas", "12s": "12 semanas", todo: "Todo" };
 
+export function statsPeriod(p: unknown): StatsPeriod {
+  return p === "1s" || p === "4s" || p === "todo" ? p : "12s";
+}
+
 type Bucket = { key: string; label: string; from: string; to: string };
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"];
@@ -93,12 +97,20 @@ export async function getStats(period: StatsPeriod) {
   const income = round2(incomeIn.reduce((a, p) => a + signed(p), 0));
   const incomePrev = round2(live.filter((p) => inP(p.paidAt) === false && inPrev(p.paidAt)).reduce((a, p) => a + signed(p), 0));
   const incomeThisWeek = round2(live.filter((p) => dayKey(p.paidAt) >= thisWeek).reduce((a, p) => a + signed(p), 0));
-  const incomeSeries = buckets.map((b, i) => ({ label: b.label, value: round2(incomeIn.filter((p) => bucketOf(p.paidAt) === i).reduce((a, p) => a + signed(p), 0)) }));
+  const netByBucket = buckets.map(() => ({ total: 0, methods: new Map<PaymentMethod, number>() }));
+  for (const p of incomeIn) {
+    const bucket = netByBucket[bucketOf(p.paidAt)];
+    if (!bucket) continue;
+    bucket.total += signed(p);
+    bucket.methods.set(p.method, (bucket.methods.get(p.method) ?? 0) + signed(p));
+  }
+  const incomeSeries = buckets.map((b, i) => ({ label: b.label, date: b.from, value: round2(netByBucket[i].total) }));
 
   const methods = METHODS.map((m) => {
     const ps = incomeIn.filter((p) => p.method === m && p.kind === "pago");
     const total = round2(ps.reduce((a, p) => a + p.amount, 0));
-    return { method: m as PaymentMethod, total, count: ps.length, avg: ps.length ? round2(total / ps.length) : 0 };
+    const series = netByBucket.map(b => round2(b.methods.get(m) ?? 0));
+    return { method: m as PaymentMethod, total, count: ps.length, avg: ps.length ? round2(total / ps.length) : 0, series };
   });
   const methodsTotal = methods.reduce((a, m) => a + m.total, 0) || 1;
   const unreviewed = incomeIn.filter((p) => !p.reviewedAt).length;
@@ -253,9 +265,12 @@ export async function getStats(period: StatsPeriod) {
 
   /* ---------- Clientes, pagos y entregas ---------- */
   const tookJobs = allJobs.filter((j) => j.takenAt && inP(j.takenAt) && !j.externoId);
-  const takeHours = (js: typeof allJobs) => (js.length ? round2(js.reduce((a, j) => a + (j.takenAt!.getTime() - j.createdAt.getTime()) / 3_600_000, 0) / js.length) : 0);
+  const takeHours = (js: typeof allJobs) => (js.length ? round2(js.reduce((a, j) => a + (j.takenAt!.getTime() - j.createdAt.getTime()) / 3_600_000, 0) / js.length) : null);
   const takeByUrgency = (["urgente", "alta", "normal"] as Urgency[]).map((u) => ({ urgency: u, hours: takeHours(tookJobs.filter((j) => j.urgency === u)) }));
-  const takeSeries = buckets.map((_, i) => ({ value: takeHours(tookJobs.filter((j) => bucketOf(j.takenAt!) === i)) }));
+  const takeSeries = buckets.map((_, i) => {
+    const jobs = tookJobs.filter((j) => bucketOf(j.takenAt!) === i);
+    return { value: takeHours(jobs) };
+  });
   const waitedLong = tookJobs.filter((j) => j.takenAt!.getTime() - j.createdAt.getTime() > 24 * 3_600_000).length;
 
   const topClients = [...created.reduce((m, j) => m.set(j.clientName, (m.get(j.clientName) ?? 0) + 1), new Map<string, number>()).entries()]
@@ -359,7 +374,7 @@ export async function getStats(period: StatsPeriod) {
       createdPrev: createdPrev.length,
     },
     incomeSeries,
-    methods: methods.map((m) => ({ ...m, pct: Math.round((m.total / methodsTotal) * 100) })),
+    methods: methods.map((m) => ({ ...m, pct: round2((m.total / methodsTotal) * 100) })),
     unreviewed,
     weekdays,
     leadCats,

@@ -364,3 +364,19 @@
     box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
   }
 }
+
+/* Mark, 18/12: «Entrar con Google» con el estilo de marca de Google (no Fog celeste):
+   Día blanco con borde gris y texto oscuro; Noche #131314 con borde gris y texto claro.
+   El hover solo cambia el fondo (sin crecer), al presionar baja a .97 y sin credenciales se ve igual pero tenue. */
+:root[data-theme] .entry-google { background: #fff; color: #1f1f1f; border: 1px solid #747775; }
+:root[data-theme="dark"] .entry-google { background: #131314; color: #e3e3e3; border-color: #8e918f; }
+.entry-google:disabled { opacity: .5; }
+.entry-google:enabled:active { scale: .97; }
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme] .entry-google:enabled:hover { background: #f2f2f2; }
+  :root[data-theme="dark"] .entry-google:enabled:hover { background: #1f1f20; }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .entry-button.entry-google { transition: background-color 150ms ease-out, scale 160ms cubic-bezier(.23,1,.32,1), box-shadow 220ms; }
+  .entry-button.entry-google:enabled:is(:hover, :focus-visible):not(:active) { scale: 1; box-shadow: none; }
+}

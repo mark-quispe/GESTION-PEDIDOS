@@ -10,8 +10,8 @@ import { useEntryStagger } from "@/lib/use-entry-stagger";
 import { useHoverPriority } from "@/lib/use-hover-priority";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition } from "react";
-import { MessageCircle, Search, X } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
+import { ChevronUp, MessageCircle, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { createExterno, grantAccess, setRoles, setExternoActive, updateExterno } from "@/actions/users";
 import type { Role } from "@/db/schema";
@@ -20,7 +20,7 @@ import { formatPhone, initials, normalizeText } from "@/lib/domain";
 import { dayKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { UserRoleSwitch as Switch } from "./user-role-switch";
-import { DialogRoot, SheetContent } from "@/components/ui/dialog";
+import { DialogRoot } from "@/components/ui/dialog";
 
 type Skill = { code: string; name: string; categoryName: string };
 
@@ -363,6 +363,12 @@ const ROLE_CHIPS: { role: Role; label: string }[] = [
   { role: "admin", label: "Admin" },
 ];
 
+const ROLE_HINTS: Record<Role, string> = {
+  produccion: "Todo lo de Empleado, y toma trabajos",
+  empleado: "Registra y sigue trabajos, clientes y pagos",
+  admin: "Todo, incluida la administración",
+};
+
 function AddSheet({ editing, tarifario, itemNames, onDone }: { editing: ProdPerson | null; tarifario: Skill[]; itemNames: Record<string, string>; onDone: () => void }) {
   const [pending, start] = useTransition();
   const [tab, setTab] = useState<"estudio" | "externo">(editing ? "externo" : "estudio");
@@ -374,6 +380,10 @@ function AddSheet({ editing, tarifario, itemNames, onDone }: { editing: ProdPers
   const [skills, setSkills] = useState<string[]>(editing?.skills ?? []);
   const [q, setQ] = useState("");
   const [hi, setHi] = useState(0);
+  const [listOpen, setListOpen] = useState(false);
+  const [room, setRoom] = useState({ up: false, max: 320 });
+  const searchRef = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
 
   const results = useMemo(() => {
     const t = normalizeText(q);
@@ -382,6 +392,34 @@ function AddSheet({ editing, tarifario, itemNames, onDone }: { editing: ProdPers
       .filter((s) => !skills.includes(s.code) && (normalizeText(s.code).startsWith(t) || normalizeText(s.name).includes(t) || normalizeText(s.categoryName).includes(t)))
       .slice(0, 6);
   }, [q, tarifario, skills]);
+  const listShown = listOpen && results.length > 0;
+
+  // Buscadores con lista flotante (skill diseño-web): la lista flota sobre la ventana, abre hacia donde
+  // hay espacio dentro del cuerpo con scroll y nunca lo alarga; se cierra con Esc o clic fuera.
+  useLayoutEffect(() => {
+    const wrap = searchRef.current;
+    const body = wrap?.closest(".scroll-thin");
+    if (!listShown || !wrap || !body) return;
+    const place = () => {
+      const w = wrap.getBoundingClientRect();
+      const b = body.getBoundingClientRect();
+      const cap = Math.min(320, window.innerHeight * 0.45);
+      const below = b.bottom - w.bottom - 14;
+      const above = w.top - b.top - 14;
+      const up = below < Math.min(cap, 200) && above > below;
+      setRoom({ up, max: Math.max(120, Math.min(cap, up ? above : below)) });
+    };
+    place();
+    const close = (event: PointerEvent) => { if (!wrap.contains(event.target as Node)) setListOpen(false); };
+    body.addEventListener("scroll", place, { passive: true });
+    window.addEventListener("resize", place);
+    document.addEventListener("pointerdown", close);
+    return () => {
+      body.removeEventListener("scroll", place);
+      window.removeEventListener("resize", place);
+      document.removeEventListener("pointerdown", close);
+    };
+  }, [listShown, results.length, skills.length]);
 
   const toggleRole = (r: Role) =>
     setRoles((prev) => {
@@ -394,6 +432,7 @@ function AddSheet({ editing, tarifario, itemNames, onDone }: { editing: ProdPers
     setSkills((s) => [...s, code]);
     setQ("");
     setHi(0);
+    setListOpen(false);
   };
 
   const save = () =>
@@ -409,175 +448,212 @@ function AddSheet({ editing, tarifario, itemNames, onDone }: { editing: ProdPers
       onDone();
     });
 
-  const label = (t: string, hint?: string) => (
-    <span className="mb-1.5 flex justify-between text-[13px] text-muted">
-      <span>{t}</span>
-      {hint && <span className="font-mono text-[11px] text-faint">{hint}</span>}
-    </span>
-  );
-  const inputCls = "h-10 w-full rounded-md border bg-bg px-3 text-sm outline-none placeholder:text-faint focus:border-muted";
+  // Mark, 18/12: estilo Apple de antes del vidrio (listas agrupadas tipo Ajustes). Cada grupo es una
+  // casilla de 16px con filas de 44px mínimo, separadas por una línea fina que empieza tras el margen.
+  const inputCls = "min-w-0 flex-1 self-stretch bg-transparent text-[15px] outline-none placeholder:text-faint";
   const sub =
     tab === "estudio"
       ? [email || "correo@gmail.com"]
       : [phone ? formatPhone(phone) : null, skills.map((c) => shortSkill(itemNames[c] ?? c)).join(", ") || null].filter(Boolean);
+  const isAdmin = roles.includes("admin");
+  const canSave = !pending && name.trim().length >= 2 && (tab === "externo" || !!email);
 
   return (
-    <SheetContent
-      className="production-sheet payment-skin max-w-[480px] bg-side [&_*]:leading-[normal]"
-      eyebrow={editing ? "07 · Producción · editar" : "07 · Producción · nuevo"}
-      title={editing ? `Editar a ${editing.name}` : "Agregar a Producción"}
-      footer={
-        <div className="flex w-full items-center gap-2">
-          <button onClick={onDone} className="press inline-flex h-8 items-center rounded-md border bg-surface px-3 text-[13px] font-medium">
-            Cancelar
-          </button>
-          <span className="flex-1" />
-          <button onClick={save} disabled={pending || name.trim().length < 2 || (tab === "estudio" && !email)} className="press inline-flex h-8 items-center rounded-md border border-primary bg-primary px-3 text-[13px] font-medium text-on-primary disabled:opacity-45">
-            Guardar
-          </button>
-        </div>
-      }
-    >
-      <form onSubmit={(e) => (e.preventDefault(), save())} className="flex flex-col gap-[18px] py-1">
+    <D.Portal>
+      <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[2px]" />
+      <JobDialogSurface onEscapeKeyDown={(e) => { if (listShown) { e.preventDefault(); setListOpen(false); } }} aria-describedby="production-add-description" className="production-sheet production-add-dialog modal fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[520px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden border bg-side focus:outline-none [&_*]:leading-[normal]">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-5">
+          <div className="min-w-0">
+            <p className="mb-1 text-[13px] text-muted">{editing ? "07 · Producción · editar" : "07 · Producción · nuevo"}</p>
+            <D.Title className="text-[24px] font-semibold tracking-tight">{editing ? `Editar a ${editing.name}` : "Agregar a Producción"}</D.Title>
+            <D.Description id="production-add-description" className="sr-only">Datos de la persona que hace trabajos para el estudio.</D.Description>
+          </div>
+          <D.Close aria-label="Cerrar" className="grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover sm:size-9"><X className="size-4" /></D.Close>
+        </header>
+        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-6 py-5">
+      <form onSubmit={(e) => (e.preventDefault(), canSave && save())} className="flex flex-col gap-6 py-1">
         {!editing && (
           <Segmented label="Tipo de colaborador" value={tab} onChange={setTab} className="w-full" options={[
             { value: "estudio", label: "Del estudio · con cuenta" },
             { value: "externo", label: "Externo · sin acceso" },
           ]} />
         )}
-        <p className="text-[13px] !leading-[1.5] text-muted">
-          {tab === "estudio" ? (
-            <>
-              Alguien del estudio que entra a la app con su Gmail. Con rol Producción puede <b className="font-semibold text-fg">tomar</b> trabajos del pozo.
-            </>
-          ) : (
-            "Alguien de fuera del estudio, contratado aparte para un trabajo puntual. No entra a la app: Empleado o Producción le encarga el trabajo y lo sigue por él."
-          )}
-        </p>
-        <label className="block">
-          {label("Nombre")}
-          <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} autoFocus required />
-        </label>
-        {tab === "estudio" && (
-          <label className="block">
-            {label("Gmail")}
-            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="correo@gmail.com" className={inputCls} />
-          </label>
-        )}
-        <label className="block">
-          {label("Celular", "opcional")}
-          <span className="relative block">
-            {tab === "externo" && <MessageCircle className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-faint" />}
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="987 654 321" className={cn(inputCls, tab === "externo" && "pl-8")} />
-          </span>
-        </label>
-        {tab === "estudio" ? (
-          <div>
-            <p className="mb-1.5 font-mono text-[11px] text-muted">
-              Roles <span className="text-faint">· puede tener varios</span>
-            </p>
-            <div className="flex gap-1.5">
-              {ROLE_CHIPS.map((c) => {
-                const on = roles.includes(c.role);
-                return (
-                  <button
-                    key={c.role}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => toggleRole(c.role)}
-                    className={cn("press inline-flex h-8 items-center rounded-md border px-3 text-[13px] transition-colors", on ? "border-fg bg-bg text-fg" : "bg-surface text-muted hover-fine:hover:text-fg")}
-                  >
-                    {on && "✓ "}
-                    {c.label}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-1.5 text-xs text-muted">Producción = todo lo del empleado + Tomar. Solo Empleado no puede tomar trabajos.</p>
-          </div>
-        ) : (
-          <>
-            <div>
-              <p className="mb-2 flex justify-between text-[13px] text-muted">
-                <span>Qué hace</span>
-                <span className="font-mono text-[11px] text-faint">opcional · varias</span>
-              </p>
-              {skills.length > 0 && (
-                <div className="mb-2 flex flex-wrap gap-1.5">
-                  {skills.map((c) => (
-                    <span key={c} className="pop-in inline-flex h-[30px] items-center gap-[7px] rounded-md border border-muted bg-line pr-2 pl-2.5 text-[12.5px] whitespace-nowrap">
-                      <span className="font-mono text-[10.5px] text-muted">{c}</span>
-                      {itemNames[c] ?? c}
-                      <button type="button" aria-label={`Quitar ${c}`} onClick={() => setSkills((s) => s.filter((x) => x !== c))} className="text-faint hover-fine:hover:text-fg">
-                        <X className="size-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
+
+        <div key={tab} className="prod-swap flex flex-col gap-6">
+          <section>
+            <div className="prod-group">
+              <label className="prod-row">
+                <span className="prod-label">Nombre</span>
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre y apellido" className={inputCls} autoFocus required />
+              </label>
+              {tab === "estudio" && (
+                <label className="prod-row">
+                  <span className="prod-label">Gmail</span>
+                  <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="correo@gmail.com" className={inputCls} />
+                </label>
               )}
-              <div className="overflow-hidden rounded-md border bg-bg focus-within:border-muted">
-                <div className="flex h-10 items-center gap-2 px-3 text-sm">
-                  <Search className="size-3.5 text-faint" />
-                  <input
-                    value={q}
-                    onChange={(e) => (setQ(e.target.value), setHi(0))}
-                    onKeyDown={(e) => {
-                      if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, results.length - 1)); }
-                      if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
-                      if (e.key === "Enter" && results[hi]) { e.preventDefault(); pick(results[hi].code); }
-                    }}
-                    placeholder="código o nombre del tarifario"
-                    aria-label="Buscar en el tarifario"
-                    className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint"
-                  />
-                </div>
-                {results.length > 0 && (
-                  <div className="border-t border-line">
-                    {results.map((s, i) => (
-                      <button
-                        key={s.code}
-                        type="button"
-                        onMouseEnter={() => setHi(i)}
-                        onClick={() => pick(s.code)}
-                        className={cn("grid w-full grid-cols-[52px_1fr_auto] items-center gap-2.5 px-3 py-2 text-left text-[13px]", i === hi && "bg-line")}
-                      >
-                        <span className="font-mono text-[11px] text-muted">{s.code}</span>
-                        <span>{s.name}</span>
-                        <span className="font-mono text-[11px] text-faint">{shortCat(s.categoryName)}</span>
-                      </button>
-                    ))}
+              <label className="prod-row">
+                <span className="prod-label">Celular</span>
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="Opcional" className={inputCls} />
+                {tab === "externo" && <MessageCircle aria-hidden className="size-4 shrink-0 text-faint" />}
+              </label>
+            </div>
+            <p className="prod-foot">
+              {tab === "estudio"
+                ? "Entra a la app con su Gmail. Podrá entrar en cuanto guardes."
+                : "Es de fuera del estudio y no entra a la app. Quien le encarga un trabajo lo sigue por él."}
+            </p>
+          </section>
+
+          {tab === "estudio" ? (
+            <section>
+              <h3 className="prod-head">Roles</h3>
+              <div className="prod-group">
+                {ROLE_CHIPS.map((c) => {
+                  const implied = c.role !== "admin" && isAdmin;
+                  const on = roles.includes(c.role) || implied;
+                  return (
+                    <div key={c.role} className="prod-row py-2.5">
+                      <span className="min-w-0 flex-1">
+                        <span className={cn("block text-[15px]", on ? "font-medium text-fg" : "text-fg-2")}>{c.label}</span>
+                        <span className="mt-0.5 block text-[13px] text-muted">{ROLE_HINTS[c.role]}</span>
+                      </span>
+                      <Switch on={on} implied={implied} onChange={() => toggleRole(c.role)} onBlocked={() => toast("Admin ya incluye este rol.")} label={c.label} />
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="prod-foot">Puede tener varios. Solo Producción puede tomar trabajos.</p>
+            </section>
+          ) : (
+            <>
+              <section>
+                <h3 className="prod-head">Qué hace</h3>
+                <div ref={searchRef} className="relative">
+                  <div className="prod-group">
+                    {skills.length > 0 && (
+                      <div className="prod-row flex-wrap gap-1.5 py-2.5">
+                        {skills.map((c) => (
+                          <span key={c} className="pop-in inline-flex h-8 max-w-full min-w-0 items-center gap-[7px] rounded-lg bg-hover pr-1 pl-2.5 text-[13px] whitespace-nowrap">
+                            <span className="shrink-0 font-mono text-[11px] text-muted">{c}</span>
+                            <span className="min-w-0 truncate">{itemNames[c] ?? c}</span>
+                            <button type="button" aria-label={`Quitar ${c}`} onClick={() => setSkills((s) => s.filter((x) => x !== c))} className="grid size-6 place-items-center rounded-md text-faint hover-fine:hover:text-fg">
+                              <X className="size-3.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <label className="prod-row">
+                      <Search aria-hidden className="size-4 shrink-0 text-faint" />
+                      <input
+                        ref={searchInput}
+                        value={q}
+                        onChange={(e) => (setQ(e.target.value), setHi(0), setListOpen(true))}
+                        onFocus={() => setListOpen(true)}
+                        onKeyDown={(e) => {
+                          if (e.key === "ArrowDown") { e.preventDefault(); setListOpen(true); setHi((h) => Math.min(h + 1, results.length - 1)); }
+                          if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+                          if (e.key === "Enter" && listShown && results[hi]) { e.preventDefault(); pick(results[hi].code); }
+                        }}
+                        placeholder="Buscar en el tarifario"
+                        aria-label="Buscar en el tarifario"
+                        role="combobox"
+                        aria-expanded={listShown}
+                        aria-controls="production-skill-results"
+                        aria-activedescendant={listShown && results[hi] ? `production-skill-${results[hi].code}` : undefined}
+                        className={inputCls}
+                      />
+                      {listShown && (
+                        <button type="button" aria-label="Cerrar la lista" onMouseDown={(e) => e.preventDefault()} onClick={() => setListOpen(false)} className="-mr-2 grid size-9 shrink-0 place-items-center rounded-lg text-muted hover-fine:hover:text-fg">
+                          <ChevronUp className="size-4" />
+                        </button>
+                      )}
+                    </label>
                   </div>
-                )}
-              </div>
-              <p className="mt-2 text-xs text-faint">Mismo buscador que al registrar un trabajo. Sirve para sugerirlo al encargar.</p>
-            </div>
-            <label className="block">
-              {label("Nota", "opcional")}
-              <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Ej.: trabaja desde casa, entrega los lunes" className="min-h-16 w-full resize-none rounded-md border bg-bg px-3 py-2.5 text-sm outline-none placeholder:text-faint focus:border-muted" />
-            </label>
-          </>
-        )}
-        <div className="flex flex-col gap-2.5 border-t border-line pt-4">
-          <p className="font-mono text-[11px] text-muted">Así se verá</p>
-          <div className="flex items-center justify-between rounded-lg border bg-surface p-3.5">
-            <div className="flex min-w-0 items-center gap-3">
-              <Avatar name={name || "?"} size={36} />
-              <div className="min-w-0">
-                <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                  {name || "Nombre"}
-                  <span className="inline-flex h-5 items-center rounded-full border border-[rgba(163,163,163,.4)] px-[7px] text-[11px] font-normal text-muted">
-                    {tab === "estudio" ? `${roles.includes("admin") ? "Admin" : roles.includes("produccion") ? "Producción" : "Empleado"} · con cuenta` : "Externo · sin acceso"}
+                  {listShown && (
+                    <div
+                      id="production-skill-results"
+                      role="listbox"
+                      aria-label="Resultados del tarifario"
+                      style={{ maxHeight: room.max }}
+                      className={cn(
+                        "payment-results prod-results pop-in absolute right-0 left-0 z-20 overflow-y-auto rounded-2xl border bg-surface",
+                        room.up ? "bottom-[calc(100%+6px)] origin-bottom" : "top-[calc(100%+6px)] origin-top",
+                      )}
+                    >
+                      {results.map((s, i) => (
+                        <button
+                          key={s.code}
+                          id={`production-skill-${s.code}`}
+                          type="button"
+                          role="option"
+                          aria-selected={i === hi}
+                          data-active={i === hi ? "" : undefined}
+                          tabIndex={-1}
+                          onMouseEnter={() => setHi(i)}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => pick(s.code)}
+                          className="row grid w-full grid-cols-[60px_minmax(0,1fr)] items-center gap-x-2.5 rounded-[10px] px-3.5 py-2.5 text-left"
+                        >
+                          <span className="font-mono text-[11px] text-muted">{s.code}</span>
+                          <span className="min-w-0">
+                            <span className="block text-[14px] text-fg">{s.name}</span>
+                            <span className="mt-0.5 block truncate text-[12px] text-muted">{s.categoryName}</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <p className="prod-foot">Opcional. Sirve para sugerirlo al encargar un trabajo.</p>
+              </section>
+              <section>
+                <h3 className="prod-head">Nota</h3>
+                <div className="prod-group">
+                  <label className="prod-row py-3">
+                    <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} aria-label="Nota" placeholder="Opcional. Ej.: trabaja desde casa, entrega los lunes" className="min-h-12 w-full resize-none bg-transparent text-[15px] outline-none placeholder:text-faint" />
+                  </label>
+                </div>
+              </section>
+            </>
+          )}
+
+          <section>
+            <h3 className="prod-head">Así se verá</h3>
+            <div className="prod-group">
+              <div className="prod-row gap-3 py-3">
+                <Avatar name={name || "?"} size={36} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[15px] font-medium">
+                    <span className="truncate">{name || "Nombre"}</span>
+                    <span className="text-[13px] font-normal text-muted">
+                      {tab === "estudio" ? `${isAdmin ? "Admin" : roles.includes("produccion") ? "Producción" : "Empleado"} · con cuenta` : "Externo · sin acceso"}
+                    </span>
                   </span>
-                </p>
-                <p className="mt-[3px] truncate font-mono text-xs text-muted">{sub.join(" · ") || "—"}</p>
+                  <span className="mt-0.5 block truncate text-[13px] text-muted">{sub.join(" · ") || "—"}</span>
+                </span>
+                <span className="shrink-0 text-[13px] text-muted tabular-nums">{editing ? `${editing.inProgress} en curso` : "0 en curso"}</span>
               </div>
             </div>
-            <span className="shrink-0 text-xs text-muted">{editing ? `${editing.inProgress} en curso` : "0 en curso"}</span>
-          </div>
+          </section>
         </div>
         <button type="submit" hidden />
       </form>
-    </SheetContent>
+        </div>
+        <footer className="shrink-0 border-t border-line px-6 py-4">
+          <div className="flex w-full items-center gap-2">
+          <button onClick={onDone} className="prod-action press inline-flex h-11 items-center rounded-[10px] border bg-surface px-4 text-[15px] font-medium sm:h-9 sm:text-sm">
+            Cancelar
+          </button>
+          <span className="flex-1" />
+          <button onClick={save} disabled={!canSave} className="prod-action fog-button press inline-flex h-11 items-center rounded-[10px] border px-5 text-[15px] font-semibold text-on-primary disabled:opacity-45 sm:h-9 sm:text-sm">
+            {pending ? "Guardando…" : "Guardar"}
+          </button>
+        </div>
+        </footer>
+      </JobDialogSurface>
+    </D.Portal>
   );
 }
 

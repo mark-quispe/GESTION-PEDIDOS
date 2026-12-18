@@ -36,11 +36,11 @@
   pointer-events: none;
   transition: clip-path 500ms cubic-bezier(.16,1,.3,1);
 }
-.revoke-access[data-state="holding"] .revoke-fill { clip-path: inset(0); transition: clip-path 1600ms linear; }
+.revoke-access[data-state="holding"] .revoke-fill { clip-path: inset(0); transition: clip-path 2000ms linear; }
 .revoke-access:is([data-state="pending"], [data-state="deleted"]) .revoke-fill { clip-path: inset(0); }
 .users-board .revoke-access[data-state="holding"] {
   border-color: var(--revoke-red);
-  transition: scale 250ms cubic-bezier(.16,1,.3,1), border-color 1600ms ease-in;
+  transition: scale 250ms cubic-bezier(.16,1,.3,1), border-color 2000ms ease-in;
 }
 .revoke-access:focus-visible { outline: 2px solid #c92f46; outline-offset: 4px; }
 @media (prefers-reduced-motion: no-preference) {

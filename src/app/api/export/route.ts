@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth-guard";
 import { audit } from "@/lib/audit";
-import { loadExportData, loadHistoryRows } from "@/lib/data-io";
+import { loadExportData, loadHistoryRows, loadSheetLists } from "@/lib/data-io";
 import { addDays, todayLima } from "@/lib/dates";
 import { buildDataWorkbook } from "@/lib/sheets";
 import { XLSX_MIME } from "@/lib/drive";
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     name = `historial-${todayLima()}.xlsx`;
   } else {
     const t = { clientes: tables.includes("clientes"), trabajos: tables.includes("trabajos"), pagos: tables.includes("pagos") };
-    data = await buildDataWorkbook(await loadExportData(range, t));
+    data = await buildDataWorkbook(await loadExportData(range, t), { lists: await loadSheetLists() });
     name = `pedidos-${todayLima()}.xlsx`;
   }
   await audit({ entity: "configuracion", entityId: "exportacion", action: "descargar", summary: `descargó ${name}`, after: { ...range, tables }, userId: user.id });
