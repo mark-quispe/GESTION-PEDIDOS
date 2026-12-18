@@ -188,7 +188,25 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
     let timer: ReturnType<typeof setTimeout> | undefined;
     let active: Element[] = [];
     let candidate: Element[] = [];
+    // Mark, 18/12: al crecer la casilla, la lista se reacomoda y el ítem se sale de debajo de un
+    // mouse quieto; el navegador dispara over/out solo y la casilla parpadeaba sin parar (se notaba
+    // con un solo ítem en el grupo). Como en useHoverPriority: solo cambia si el mouse se movió de verdad.
+    let x = 0;
+    let y = 0;
+    let cx = 0;
+    let cy = 0;
+    let moved = true;
+    const move = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      cx = event.clientX;
+      cy = event.clientY;
+      if (!moved && Math.abs(cx - x) + Math.abs(cy - y) > 4) {
+        moved = true;
+        schedule(event.target);
+      }
+    };
     const schedule = (target: EventTarget | null) => {
+      if (!moved) return;
       const next: Element[] = [];
       let element = target instanceof Element ? target : null;
       while (element && element !== board && board.contains(element)) {
@@ -202,6 +220,9 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
         active.forEach((item) => item.removeAttribute("data-hover-priority"));
         next.forEach((item) => item.setAttribute("data-hover-priority", ""));
         active = next;
+        moved = false;
+        x = cx;
+        y = cy;
       }, 60);
     };
     const enter = (event: PointerEvent) => {
@@ -210,11 +231,13 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
     const leave = (event: PointerEvent) => {
       if (event.pointerType === "mouse") schedule(event.relatedTarget);
     };
+    board.addEventListener("pointermove", move);
     board.addEventListener("pointerover", enter);
     board.addEventListener("pointerout", leave);
     return () => {
       clearTimeout(timer);
       active.forEach((item) => item.removeAttribute("data-hover-priority"));
+      board.removeEventListener("pointermove", move);
       board.removeEventListener("pointerover", enter);
       board.removeEventListener("pointerout", leave);
     };

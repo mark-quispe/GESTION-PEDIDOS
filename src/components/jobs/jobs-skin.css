@@ -473,19 +473,10 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-@media (min-width: 1280px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .jobs-master .jobs-master-layout {
-    transition: grid-template-columns 360ms cubic-bezier(.32,.72,0,1);
-  }
-  .jobs-master .jobs-master-layout:has(.jobs-item[data-hover-priority]) {
-    grid-template-columns: minmax(380px, 1.05fr) minmax(0, .95fr);
-  }
-}
-@media (min-width: 1536px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .jobs-master .jobs-master-layout:has(.jobs-item[data-hover-priority]) {
-    grid-template-columns: minmax(420px, 1.12fr) minmax(440px, 1.03fr) 320px;
-  }
-}
+/* Mark, 18/12: la columna de la lista ya no se ensancha al pasar el mouse por un trabajo.
+   Al ensancharse, los títulos y el rango «Desde … hasta …» cambiaban de línea, el ítem se salía de
+   debajo del mouse y la casilla parpadeaba (se notaba con un solo ítem en el grupo). El ítem crece
+   con scale dentro del espacio que reserva .jobs-rows, sin cambiar el ancho de nada. */
 @media (max-width: 639px) {
   .jobs-master .jobs-master-layout .jobs-item {
     grid-template-columns: minmax(0, 1fr) auto;
