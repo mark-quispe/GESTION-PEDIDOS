@@ -13,6 +13,8 @@ export const authConfig = {
   trustHost: true,
   callbacks: {
     authorized({ auth, request }) {
+      // Política de privacidad: pública, Google la pide para publicar la app OAuth.
+      if (request.nextUrl.pathname === "/privacidad") return true;
       const isLoggedIn = !!auth?.user;
       const isEntry = request.nextUrl.pathname.startsWith("/entrar");
       if (isEntry) return isLoggedIn ? Response.redirect(new URL("/", request.nextUrl)) : true;

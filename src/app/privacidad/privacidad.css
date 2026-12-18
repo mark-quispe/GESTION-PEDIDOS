@@ -1,0 +1,87 @@
+/* Política de privacidad: lectura simple, mismos grises que la app. */
+.privacy {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--fg);
+  padding: 56px 20px 72px;
+}
+
+.privacy article {
+  max-width: 680px;
+  margin: 0 auto;
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.privacy-kicker {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0 0 8px;
+}
+
+.privacy h1 {
+  font-size: 30px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+
+.privacy-meta {
+  color: var(--faint);
+  font-size: 13px;
+  margin: 8px 0 28px;
+}
+
+.privacy h2 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 32px 0 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.privacy p,
+.privacy li {
+  color: var(--muted);
+}
+
+.privacy strong {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.privacy ul {
+  margin: 0;
+  padding-left: 20px;
+  list-style: disc;
+}
+
+.privacy li + li {
+  margin-top: 6px;
+}
+
+.privacy a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 120ms ease;
+}
+
+.privacy a:hover {
+  text-decoration-color: var(--fg);
+}
+
+.privacy code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 13px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.privacy-back {
+  margin-top: 40px;
+}
