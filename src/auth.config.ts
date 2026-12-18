@@ -13,6 +13,8 @@ export const authConfig = {
   trustHost: true,
   callbacks: {
     authorized({ auth, request }) {
+      // Política de privacidad: pública, Google la pide para publicar la app OAuth.
+      if (request.nextUrl.pathname === "/privacidad") return true;
       // Render público de la portada; no contiene datos del estudio.
       if (["/images/architecture-concept.png", "/images/architecture-model.png", "/images/architecture-model-day.png", "/images/casa-patio-light.png", "/images/casa-patio-dark.png"].includes(request.nextUrl.pathname)) return true;
       const isLoggedIn = !!auth?.user;
