@@ -13,6 +13,7 @@ import { correctPayment, setReviewed } from "@/actions/payments";
 import type { PaymentRow } from "@/lib/queries/payments";
 import { METHOD_LABEL, METHODS, round2 } from "@/lib/domain";
 import { addDays, dayKey, dayLabel, dayMonth, timeLima, todayLima } from "@/lib/dates";
+import { refundReasonText } from "@/lib/validation/jobs";
 import { cn, formatMoney } from "@/lib/utils";
 import type { PaymentMethod } from "@/db/schema";
 import { Field, Input, Textarea } from "@/components/ui/field";
@@ -254,7 +255,7 @@ export function PaymentsBoard({
                     "pay-row row grid cursor-pointer items-center gap-3 border-t border-line px-4 py-4",
                     GRID,
                     selId === r.id && "bg-hover",
-                    voided && "opacity-55",
+                    voided && "bg-hover/70 opacity-60",
                   )}
                 >
                   <button
@@ -283,7 +284,7 @@ export function PaymentsBoard({
                     </span>
                     {refund && r.reason && (
                       <span className="mt-0.5 block text-xs text-muted">
-                        Motivo: <span className="text-fg">{r.reason}</span>
+                        Motivo: <span className="text-fg">{refundReasonText(r.reason)}</span>
                       </span>
                     )}
                   </span>
@@ -291,7 +292,7 @@ export function PaymentsBoard({
                     <span className="block">{METHOD_LABEL[r.method]}</span>
                     <span className="font-mono text-[11px] text-muted">{r.operationNumber ?? "—"}</span>
                   </span>
-                  <span className={cn("text-right font-mono", refund ? "text-danger" : "text-fg", voided && "line-through")}>
+                  <span className={cn("text-right font-mono", voided ? "text-muted line-through" : refund ? "text-danger" : "text-fg")}>
                     {refund ? "− " : ""}
                     {formatMoney(r.amount)}
                   </span>
@@ -385,7 +386,7 @@ function Detail({ r, reviewed, onClose, onToggle }: { r: PaymentRow; reviewed: b
             <Item k="Precio" v={formatMoney(r.jobTotal)} mono />
           </dl>
           {r.voidedAt && (
-            <p className="rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">
+            <p className="rounded-md bg-hover px-3 py-2 text-xs text-muted">
               Anulado por {r.voidedBy} · {dayMonth(r.voidedAt)} · «{r.voidReason}»
             </p>
           )}
@@ -462,7 +463,7 @@ function Detail({ r, reviewed, onClose, onToggle }: { r: PaymentRow; reviewed: b
           !r.voidedAt && (
             <>
               <button type="button" onClick={() => setVoiding(true)} className="press inline-flex h-8 items-center rounded-md border border-danger/40 px-3 text-[13px] font-medium text-danger">
-                Anular {refund ? "devolución" : "pago"}
+                Anular
               </button>
               <span className="flex-1" />
               <button type="button" onClick={() => setMode("corregir")} className="press rounded-lg bg-fg px-4 py-2 text-sm font-medium text-bg">

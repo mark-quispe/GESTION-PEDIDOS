@@ -12,12 +12,15 @@ const OPTIONS: { value: ThemePref; label: string; sceneLabel: string; icon: type
   { value: "system", label: "Sistema", sceneLabel: "Sistema", icon: Monitor },
 ];
 
-function readPref(): ThemePref {
+const SCENE_OPTIONS = OPTIONS.filter(option => option.value !== "system");
+
+function readPref(architecture: boolean): ThemePref {
   try {
     const v = localStorage.getItem(THEME_KEY);
+    if (architecture) return v === "dark" ? "dark" : "light";
     return v === "light" || v === "system" ? v : "dark";
   } catch {
-    return "dark";
+    return architecture ? "light" : "dark";
   }
 }
 
@@ -68,15 +71,15 @@ function inkSwitch(pref: ThemePref, e?: React.MouseEvent) {
   }).catch(() => { /* Otra transición puede interrumpir la captura. */ });
 }
 
-function navigateOptions(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+function navigateOptions(event: KeyboardEvent<HTMLButtonElement>, index: number, count: number) {
   let next: number;
   switch (event.key) {
     case "ArrowRight":
-    case "ArrowDown": next = (index + 1) % OPTIONS.length; break;
+    case "ArrowDown": next = (index + 1) % count; break;
     case "ArrowLeft":
-    case "ArrowUp": next = (index + OPTIONS.length - 1) % OPTIONS.length; break;
+    case "ArrowUp": next = (index + count - 1) % count; break;
     case "Home": next = 0; break;
-    case "End": next = OPTIONS.length - 1; break;
+    case "End": next = count - 1; break;
     default: return;
   }
   event.preventDefault();
@@ -90,17 +93,18 @@ export function ThemeToggle({ className, transitionStyle = "ink" }: { className?
   const [pref, setPref] = useState<ThemePref | null>(null);
 
   const architecture = transitionStyle === "architecture";
+  const options = architecture ? SCENE_OPTIONS : OPTIONS;
 
   useLayoutEffect(() => {
     const sync = () => {
-      const saved = readPref();
+      const saved = readPref(architecture);
       setPref(saved);
       apply(saved);
     };
     sync();
     const onStorage = (event: StorageEvent) => {
       if (event.key === THEME_KEY || event.key === null) {
-        const saved = readPref();
+        const saved = readPref(architecture);
         setPref(saved);
         apply(saved, architecture);
       }
@@ -128,7 +132,7 @@ export function ThemeToggle({ className, transitionStyle = "ink" }: { className?
 
   return (
     <div role="radiogroup" aria-label={architecture ? "Iluminación de la escena" : "Tema"} className={cn(architecture ? "entry-theme-toggle" : "inline-flex gap-0.5 rounded-lg border p-[3px]", className)}>
-      {OPTIONS.map(({ value, label, sceneLabel, icon: Icon }, index) => {
+      {options.map(({ value, label, sceneLabel, icon: Icon }, index) => {
         const active = pref === value;
         const name = architecture ? sceneLabel : label;
         return (
@@ -140,8 +144,8 @@ export function ThemeToggle({ className, transitionStyle = "ink" }: { className?
             aria-label={name}
             title={name}
             data-value={value}
-            tabIndex={active || (!pref && value === "dark") ? 0 : -1}
-            onKeyDown={(e) => navigateOptions(e, index)}
+            tabIndex={active || (!pref && value === (architecture ? "light" : "dark")) ? 0 : -1}
+            onKeyDown={(e) => navigateOptions(e, index, options.length)}
             onClick={(e) => choose(value, e)}
             className={architecture ? "entry-theme-option" : cn(
               "press grid h-7 w-[30px] place-items-center rounded-[5px] text-muted transition-colors duration-150 hover-fine:hover:text-fg",

@@ -569,6 +569,7 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 rows={2}
+                data-field="refundNote"
                 placeholder="Nota: qué pasó y cuánto se queda el estudio por lo avanzado."
                 className="mt-3 w-full resize-y rounded-lg border bg-bg/60 px-4 py-3 text-[15px] outline-none placeholder:text-faint focus:border-muted"
               />
@@ -667,6 +668,10 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
                 <p className="mb-1.5 text-[16px] font-medium text-fg">Qué pasa al devolver</p>
                 <p>• Se registra como un movimiento en negativo: no se borra ningún pago.</p>
                 <p>• Lo pagado baja y queda en Pagos y en el Historial con el motivo.</p>
+                {/* RF-16 (18/12): un Confirmado que se queda sin nada pagado vuelve a Cotización. */}
+                {m.status === "confirmado" && !cancel && after <= 0.004 && (
+                  <p className="mt-1.5 font-medium text-warning">• Es el único pago: el trabajo volverá a Cotización y saldrá de Por tomar.</p>
+                )}
               </div>
             </div>
           </div>

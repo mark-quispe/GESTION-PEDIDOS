@@ -149,6 +149,13 @@ export const REFUND_REASON: Record<z.infer<typeof refundSchema>["reasonKind"], s
   otro: "Otro",
 };
 
+/** Texto del motivo de una devolución para mostrar: «Otro · nota» se muestra solo como la nota (18/12). */
+export function refundReasonText(reason: string) {
+  const r = reason.trim();
+  if (r === "Otro") return "otro";
+  return r.startsWith("Otro · ") ? r.slice("Otro · ".length) : r;
+}
+
 export const cancelSchema = z
   .object({
     jobId: z.string().uuid(),

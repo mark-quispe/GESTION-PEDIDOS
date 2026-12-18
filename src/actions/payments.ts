@@ -11,7 +11,7 @@ import { audit } from "@/lib/audit";
 import { limaInstant, todayLima } from "@/lib/dates";
 import { isClosed, paidNet, round2 } from "@/lib/domain";
 import { formatMoney } from "@/lib/utils";
-import { REFUND_REASON, paymentSchema, refundSchema, type PaymentInput, type RefundInput } from "@/lib/validation/jobs";
+import { REFUND_REASON, paymentSchema, refundReasonText, refundSchema, type PaymentInput, type RefundInput } from "@/lib/validation/jobs";
 
 const done = () => revalidatePath("/", "layout");
 
@@ -117,7 +117,7 @@ export async function registerRefund(input: RefundInput): Promise<ActionResult> 
         reason,
         createdById: user.id,
       }),
-      audit({ entity: "pago", entityId: job.id, jobId: job.id, action: "devolucion", summary: `registró una devolución de ${formatMoney(v.amount)} · ${reason}`, userId: user.id }),
+      audit({ entity: "pago", entityId: job.id, jobId: job.id, action: "devolucion", summary: `registró una devolución de ${formatMoney(v.amount)} · motivo: ${refundReasonText(reason)}`, userId: user.id }),
     ];
     if (v.cancelJob && job.status !== "cancelado") {
       q.push(
@@ -134,6 +134,12 @@ export async function registerRefund(input: RefundInput): Promise<ActionResult> 
           })
           .where(eq(jobs.id, job.id)) as never,
         audit({ entity: "trabajo", entityId: job.id, jobId: job.id, action: "anular", summary: `pasó el trabajo a Cancelado al devolver · ${reason}`, userId: user.id }) as never,
+      );
+    } else if (job.status === "confirmado" && paid - v.amount <= 0.004) {
+      // RF-16 (18/12): un Confirmado que se queda sin nada pagado vuelve a Cotización.
+      q.push(
+        db.update(jobs).set({ status: "cotizacion", statusChangedAt: new Date() }).where(eq(jobs.id, job.id)) as never,
+        audit({ entity: "trabajo", entityId: job.id, jobId: job.id, action: "estado", summary: `volvió el trabajo a Cotización: se devolvió todo lo pagado (motivo: ${refundReasonText(reason)})`, before: { status: "confirmado" }, after: { status: "cotizacion" }, userId: user.id }) as never,
       );
     }
     await batch(q as [(typeof q)[number], ...(typeof q)[number][]]);
@@ -153,6 +159,10 @@ export async function voidPayment(paymentId: string, reason: string): Promise<Ac
     if (why.length < 3) throw new UserError("Escribe el motivo.");
     const p = await db.query.payments.findFirst({ where: eq(payments.id, paymentId) });
     if (!p || p.voidedAt) throw new UserError("Ese pago ya no está vigente.");
+    // Confirmado que se queda sin ningún pago: vuelve a Cotización, lo inverso de confirmar con el adelanto (Mark, 18/12).
+    const job = await db.query.jobs.findFirst({ where: eq(jobs.id, p.jobId) });
+    const others = await db.select().from(payments).where(and(eq(payments.jobId, p.jobId), isNull(payments.deletedAt)));
+    const backToQuote = job?.status === "confirmado" && paidNet(others.filter(o => o.id !== p.id)) <= 0.004;
     await batch([
       db.update(payments).set({ voidedAt: new Date(), voidedById: user.id, voidReason: why }).where(eq(payments.id, paymentId)),
       audit({
@@ -164,7 +174,13 @@ export async function voidPayment(paymentId: string, reason: string): Promise<Ac
         before: { amount: p.amount },
         userId: user.id,
       }),
-    ]);
+      ...(backToQuote
+        ? [
+            db.update(jobs).set({ status: "cotizacion" as const, statusChangedAt: new Date() }).where(eq(jobs.id, p.jobId)),
+            audit({ entity: "trabajo", entityId: p.jobId, jobId: p.jobId, action: "estado", summary: `volvió el trabajo a Cotización: se anuló ${p.label === "Adelanto" ? "el adelanto" : "el pago"} («${why}»)`, before: { status: "confirmado" }, after: { status: "cotizacion" }, userId: user.id }),
+          ]
+        : []),
+    ] as unknown as Parameters<typeof batch>[0]);
     done();
     return { ok: true };
   } catch (e) {

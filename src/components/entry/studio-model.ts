@@ -4,7 +4,8 @@ import { studioFinish } from "./studio-finish";
 // Illustrative model in metres. Front faces +Z, floor levels at 0 and 3.2.
 export function createModel(canvas: HTMLCanvasElement, hero = false) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, hero ? 1.5 : 2));
+  const compact=matchMedia("(max-width: 720px)").matches;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, hero || compact ? 1.5 : 2));
   renderer.shadowMap.autoUpdate=false;
   const perspective=new T.PerspectiveCamera(28,1,.1,160);
   const scene = new T.Scene();
@@ -15,6 +16,10 @@ export function createModel(canvas: HTMLCanvasElement, hero = false) {
   const palette = { stone: 0xc3baae, plaster: 0xf3eee5, oak: 0xb67b45, frame: 0x34383a,
     glass: 0x7196a4, grass: 0x88936b, base: 0xb8b6af, sofa: 0xd7cab5 };
   type Finish = keyof typeof palette;
+  const graphite: Record<Finish, number> = {
+    stone: 0x485360, plaster: 0x272e38, oak: 0x536274, frame: 0x748599,
+    glass: 0x7295ac, grass: 0x394850, base: 0x414c5a, sofa: 0x455366,
+  };
   const finishes = new Map<Finish, T.MeshLambertMaterial>();
   function box(x: number, y: number, z: number, w: number, h: number, d: number, kind: Finish = "stone") {
     let mat = finishes.get(kind);
@@ -89,16 +94,26 @@ export function createModel(canvas: HTMLCanvasElement, hero = false) {
   const sunlight = new T.DirectionalLight(0xfff6e7,2.1);
   sunlight.position.set(-5,9,6);
   scene.add(sunlight);
-  const finish = studioFinish(scene,sunlight,sky,finishes);
+  let finish: ReturnType<typeof studioFinish> | undefined;
   const page=canvas.closest<HTMLElement>(".entry-page")!;
   const source=canvas.parentElement?.querySelector<HTMLElement>("[data-house-light-source]");
   const lamp=new T.Vector3();
   let yaw = .61, pitch = .38, zoom = 1, view = "";
+  // Start at facade height for Render. Preserve a manually orbited camera across views.
+  let orbited=false;
+  let visible=true;
+  const visibility=new IntersectionObserver(([entry])=>{
+    const resume=entry.isIntersecting && !visible;
+    visible=entry.isIntersecting;
+    if(resume) draw();
+  },{rootMargin:"64px"});
+  visibility.observe(canvas);
   function draw() {
+    if(!visible) return;
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w || !h) return;
-    const flat = view === "Alzado" || view === "Corte";
-    const a = flat ? 0 : yaw, b = flat ? 0 : pitch;
+    if (!w || !h || w!==width || h!==height) return;
+    if(!finish || view==="Planta" || view==="Alzado" || view==="Corte") return;
+    const a = yaw, b = pitch;
     const half = Math.max(4.05*Math.cos(b)+10.3*Math.sin(b), 10.9*h/w)/zoom;
     camera.top = half;
     camera.bottom = -half;
@@ -114,12 +129,13 @@ export function createModel(canvas: HTMLCanvasElement, hero = false) {
       const night=Number(css.getPropertyValue("--entry-night"));
       finish.exposure(hero ? T.MathUtils.smoothstep(night,.21,.79) : night,Number(css.getPropertyValue("--entry-lamps")),day);
       // Keep the horizontal framing when the hero extends below the plinth.
-      const halfHeight=hero?5.35*2.2*h/w:Math.max(5.05*Math.cos(b)+11*Math.sin(b),11.6*h/w)/zoom;
+      const halfHeight=hero?5.35*2.2*h/w:Math.max(5.28*Math.cos(b)+11*Math.sin(b),11.6*h/w)/zoom;
       const distance=7+halfHeight*3.7;
       perspective.aspect=w/h;
       perspective.fov=2*Math.atan(halfHeight/distance)*180/Math.PI;
       perspective.position.set(distance*Math.sin(a)*Math.cos(b),2.8+distance*Math.sin(b),1+distance*Math.cos(a)*Math.cos(b));
-      perspective.lookAt(0,hero?2.33:2.8,1);
+      // The front edge of the plinth projects further than the roof at low angles.
+      perspective.lookAt(0,hero?2.33:2.8-.8*Math.cos(b),1);
       perspective.updateProjectionMatrix();
       renderer.render(scene,perspective);
       if(source){
@@ -127,11 +143,23 @@ export function createModel(canvas: HTMLCanvasElement, hero = false) {
         source.style.left=(lamp.x+1)*50+"%";
         source.style.top=(1-lamp.y)*50+"%";
       }
-    }else renderer.render(scene,camera);
+    } else {
+      const dark = document.documentElement.dataset.theme === "dark";
+      const material = view === "Materiales";
+      finishes.forEach((mat,key) => {
+        if (material) mat.color.set(palette[key]).multiplyScalar(dark ? .62 : 1);
+        else mat.color.set(dark ? graphite[key] : key === "glass" ? 0x9abaca : 0xe8edf2);
+      });
+      ink.color.set(dark ? 0xc0cfde : 0x465160);
+      ink.opacity = material ? .21 : .65;
+      finish.exposure(0,0,false);
+      finish.drawing(material,dark);
+      renderer.render(scene,camera);
+    }
   }
   let lightingFrame=0;
   const theme=new MutationObserver(()=>{
-    if(view!=="Render")return;
+    if(view!=="Render"){ draw(); return; }
     cancelAnimationFrame(lightingFrame);
     const end=performance.now()+(matchMedia("(prefers-reduced-motion: reduce)").matches?0:1750);
     const update=()=>{
@@ -142,8 +170,14 @@ export function createModel(canvas: HTMLCanvasElement, hero = false) {
     lightingFrame=requestAnimationFrame(update);
   });
   theme.observe(document.documentElement,{attributeFilter:["data-theme"]});
+  let width=canvas.clientWidth, height=canvas.clientHeight;
+  if(width && height) renderer.setSize(width,height,false);
   const observer = new ResizeObserver(() => {
-    renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
+    if(width===canvas.clientWidth && height===canvas.clientHeight) return;
+    width=canvas.clientWidth;
+    height=canvas.clientHeight;
+    if(!width || !height) return;
+    renderer.setSize(width,height,false);
     draw();
   });
   observer.observe(canvas);
@@ -152,36 +186,41 @@ export function createModel(canvas: HTMLCanvasElement, hero = false) {
     show(next: string) {
       cancelAnimationFrame(frame);
       scene.scale.y = 1;
+      if(next==="Planta" || next==="Alzado" || next==="Corte"){view=next;return;}
       if (next === "Modelo 3D" && view === "Planta" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         const start = performance.now();
         const rise = (now:number) => {
           const t = T.MathUtils.clamp((now-start)/520,0,1);
           scene.scale.y = 1-.95*(1-t)**3;
+          // Avoid freezing the shadow at the compressed height of the first frame.
+          renderer.shadowMap.enabled=t===1;
+          renderer.shadowMap.needsUpdate=t===1;
           draw();
           if (t<1) frame=requestAnimationFrame(rise);
         };
         rise(start);
       }
       view = next;
-      finish.show(view==="Render");
-      renderer.shadowMap.enabled=view==="Render";
-      renderer.shadowMap.needsUpdate=view==="Render";
+      // Build the shared geometry once, on the first spatial view.
+      finish ??= studioFinish(scene,sunlight,sky,finishes);
+      if(finish && compact) sunlight.shadow.mapSize.set(1024,1024);
+      finish?.show(view==="Render");
+      renderer.shadowMap.enabled=scene.scale.y===1;
+      renderer.shadowMap.needsUpdate=scene.scale.y===1;
       if(hero){ yaw=.68; pitch=.105; }
+      else if(!orbited) pitch=view==="Render"?.14:.38;
       zoom = 1;
-      const material = view === "Materiales";
-      finishes.forEach((mat,key) => mat.color.set(material ? palette[key] : key === "glass" ? 0x9abaca : 0xe8edf2));
-      ink.opacity = material ? .21 : .65;
-      renderer.clippingPlanes = view === "Corte" ? [new T.Plane(new T.Vector3(0,0,-1),1.6)] : [];
       draw();
     },
-    rotate(dx:number,dy:number) { yaw+=dx; pitch=T.MathUtils.clamp(pitch+dy,.02,1.38); draw(); },
+    rotate(dx:number,dy:number) { orbited=true; yaw+=dx; pitch=T.MathUtils.clamp(pitch+dy,.02,1.38); draw(); },
     look(x:number,y:number){ yaw=.68+x*.31; pitch=.105+y*.13; draw(); },
     scale(factor:number) { zoom=T.MathUtils.clamp(zoom*factor,.65,2.5); draw(); },
-    reset() { yaw=.61; pitch=.38; zoom=1; draw(); },
+    reset() { orbited=false; yaw=.61; pitch=view==="Render"?.14:.38; zoom=1; draw(); },
     dispose() {
+      visibility.disconnect();
       theme.disconnect();
       cancelAnimationFrame(lightingFrame);
-      finish.dispose();
+      finish?.dispose();
       cancelAnimationFrame(frame);
       observer.disconnect();
       crown.dispose();
