@@ -9,7 +9,7 @@ import type { ActionResult } from "@/actions/result";
 import { assertRealAdmin, assertRole } from "@/lib/auth-guard";
 import { assertId, fail, invalid, UserError } from "@/lib/action-utils";
 import { audit } from "@/lib/audit";
-import { rolesLabel } from "@/lib/domain";
+import { formatPhone, normalizePhone, rolesLabel } from "@/lib/domain";
 import { shareRoot, tryDrive, unshareRoot } from "@/lib/drive";
 
 const done = () => revalidatePath("/", "layout");
@@ -84,6 +84,55 @@ export async function setRoles(userId: string, rolesIn: Role[]): Promise<ActionR
       audit({ entity: "usuario", entityId: userId, action: "roles", summary: `cambió los roles de ${u.name}: ${rolesLabel(u.roles)} → ${rolesLabel(roles)}`, before: { roles: u.roles }, after: { roles }, userId: me.id }),
     ]);
     await tryDrive(() => roles.length ? shareRoot(u.email) : unshareRoot(u.email));
+    done();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+const editUserSchema = z.object({
+  name: z.string().trim().min(2, "Escribe el nombre").max(120),
+  email: z.string().trim().toLowerCase().email("Escribe un correo válido"),
+  phone: z
+    .string()
+    .trim()
+    .max(20)
+    .transform((s) => normalizePhone(s))
+    // Perú: 9 dígitos que empiezan con 9 (el +51 se quita al normalizar).
+    .refine((s) => s === "" || /^9\d{8}$/.test(s), "El celular debe tener 9 dígitos y empezar con 9"),
+});
+
+/** RF-04: editar nombre, Gmail y celular de una persona del estudio. Solo admin. */
+export async function updateUser(userId: string, input: z.input<typeof editUserSchema>): Promise<ActionResult> {
+  try {
+    const me = await assertRealAdmin();
+    const parsed = editUserSchema.safeParse(input);
+    if (!parsed.success) return invalid(parsed.error);
+    const v = parsed.data;
+    const u = await db.query.users.findFirst({ where: eq(users.id, assertId(userId, "usuario")) });
+    if (!u) throw new UserError("Ese usuario ya no existe.");
+    const emailChanged = v.email !== u.email;
+    if (emailChanged) {
+      const taken = await db.query.users.findFirst({ where: and(eq(users.email, v.email), ne(users.id, u.id)) });
+      if (taken) throw new UserError("Ese correo ya es de otra persona de la lista.");
+    }
+    const phone = v.phone || null;
+    if (!emailChanged && v.name === u.name && phone === u.phone) return { ok: true };
+    const changes = [
+      v.name !== u.name && `nombre ${u.name} → ${v.name}`,
+      emailChanged && `correo ${u.email} → ${v.email}`,
+      phone !== u.phone && (phone ? `celular ${formatPhone(phone)}` : "quitó el celular"),
+    ].filter(Boolean);
+    await batch([
+      db.update(users).set({ name: v.name, email: v.email, phone }).where(eq(users.id, u.id)),
+      audit({ entity: "usuario", entityId: u.id, action: "editar", summary: `editó a ${v.name}: ${changes.join(", ")}`, before: { name: u.name, email: u.email, phone: u.phone }, after: { name: v.name, email: v.email, phone }, userId: me.id }),
+    ]);
+    // RF-22: la carpeta del negocio se comparte con el Gmail con el que entra.
+    if (emailChanged && u.active) {
+      await tryDrive(() => unshareRoot(u.email));
+      await tryDrive(() => shareRoot(v.email));
+    }
     done();
     return { ok: true };
   } catch (e) {

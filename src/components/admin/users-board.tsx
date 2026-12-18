@@ -2,11 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
-import { Check, Lock, Mail, X } from "lucide-react";
+import { Check, Lock, Mail, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
-import { grantAccess, setRoles } from "@/actions/users";
+import { grantAccess, setRoles, updateUser } from "@/actions/users";
 import type { Role } from "@/db/schema";
-import { initials } from "@/lib/domain";
+import { formatPhone, initials } from "@/lib/domain";
 import { dayKey, timeAgo, todayLima } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { UserRoleSwitch as Switch } from "./user-role-switch";
@@ -18,7 +18,7 @@ import { useEntryStagger } from "@/lib/use-entry-stagger";
 import "../jobs/payment-skin.css";
 import "./users-board.css";
 
-export type UserRow = { id: string; name: string; email: string; roles: Role[]; active: boolean; lastLoginAt: string | null; createdAt: string };
+export type UserRow = { id: string; name: string; email: string; phone: string | null; roles: Role[]; active: boolean; lastLoginAt: string | null; createdAt: string };
 
 const ROLE_COLS: { role: Role; label: string }[] = [
   { role: "empleado", label: "Empleado" },
@@ -33,6 +33,7 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
   const router = useRouter();
   const [selfAdminChange, setSelfAdminChange] = useState<UserRow | null>(null);
   const [roleNotice, setRoleNotice] = useState<string | null>(null);
+  const [editing, setEditing] = useState<UserRow | null>(null);
   const root = useRef<HTMLDivElement>(null);
   useEntryStagger(root, ".payment-block, .users-row", ".payment-block");
   const [pending, start] = useTransition();
@@ -132,7 +133,10 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
                       {u.name}
                       {u.id === meId && <span className="ml-1 text-xs font-normal text-muted">tú</span>}
                     </p>
-                    <p className="mt-0.5 wrap-anywhere text-[13px] text-muted">{u.email}</p>
+                    <p className="mt-0.5 wrap-anywhere text-[13px] text-muted">
+                      {u.email}
+                      {u.phone && <span className="text-faint"> · {formatPhone(u.phone)}</span>}
+                    </p>
                   </div>
                 </div>
                 <span className="grid grid-cols-[1fr_1.25fr_1fr] items-center gap-2">
@@ -162,7 +166,10 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
                     </span>
                   </span>
                 </span>
-                <div className="text-right">
+                <div className="flex items-center justify-end gap-2">
+                  <button type="button" onClick={() => setEditing(u)} disabled={pending} aria-label={`Editar a ${u.name}`} title="Editar correo y celular" className="users-edit press grid size-10 shrink-0 place-items-center rounded-full border bg-surface text-muted hover:text-fg disabled:opacity-45">
+                    <Pencil className="size-4" />
+                  </button>
                   {lastAdmin ? (
                     <span tabIndex={0} aria-describedby={`admin-info-${u.id}`} className="users-admin-info inline-flex items-center gap-1.5 text-xs text-faint">
                       <Lock className="size-3" /> Único admin<span id={`admin-info-${u.id}`} role="tooltip" className="users-admin-tooltip">Asigna otro administrador para poder quitar este acceso.</span>
@@ -183,6 +190,7 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
       </div>
 
       <RolesTable />
+      <EditUserDialog user={editing} isMe={editing?.id === meId} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />
       <D.Root open={!!selfAdminChange} onOpenChange={(open) => { if (!open) setSelfAdminChange(null); }}>
         <D.Portal>
           <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
@@ -223,6 +231,82 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
         </D.Portal>
       </D.Root>
     </div>
+  );
+}
+
+/** RF-04: editar nombre, Gmail y celular. Si es tu propio correo, pide confirmar. */
+function EditUserDialog({ user, isMe, onClose, onSaved }: { user: UserRow | null; isMe: boolean; onClose: () => void; onSaved: () => void }) {
+  return (
+    <D.Root open={!!user} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <D.Portal>
+        <D.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
+        <JobDialogSurface aria-describedby="edit-user-description" className="modal fixed top-1/2 left-1/2 z-50 w-[calc(100vw-24px)] max-w-[440px] -translate-x-1/2 -translate-y-1/2 border p-6 focus:outline-none">
+          {user && <EditUserForm key={user.id} user={user} isMe={isMe} onSaved={onSaved} />}
+        </JobDialogSurface>
+      </D.Portal>
+    </D.Root>
+  );
+}
+
+function EditUserForm({ user, isMe, onSaved }: { user: UserRow; isMe: boolean; onSaved: () => void }) {
+  const [pending, start] = useTransition();
+  const [name, setName] = useState(user.name);
+  const [email, setEmail] = useState(user.email);
+  const [phone, setPhone] = useState(user.phone ? formatPhone(user.phone) : "");
+  const [confirmSelf, setConfirmSelf] = useState(false);
+  const ownEmailChange = isMe && email.trim().toLowerCase() !== user.email;
+  const inputCls = "h-10 w-full rounded-md border bg-bg px-3 text-sm outline-none placeholder:text-faint focus:border-muted";
+  const label = (t: string, hint?: string) => (
+    <span className="mb-1.5 flex justify-between text-[13px] text-muted">
+      <span>{t}</span>
+      {hint && <span className="font-mono text-[11px] text-faint">{hint}</span>}
+    </span>
+  );
+  const save = () => {
+    if (ownEmailChange && !confirmSelf) return setConfirmSelf(true);
+    start(async () => {
+      const r = await updateUser(user.id, { name, email, phone });
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(ownEmailChange ? "Correo cambiado. La próxima vez entra con el nuevo Gmail." : "Cambios guardados.");
+      onSaved();
+    });
+  };
+  return (
+    <>
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <D.Title className="text-[22px] font-semibold tracking-tight">Editar a {user.name}</D.Title>
+          <D.Description id="edit-user-description" className="mt-1 text-[13px] text-muted">El Gmail es el que usa para entrar a la app.</D.Description>
+        </div>
+        <D.Close aria-label="Cerrar" className="grid size-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover"><X className="size-4" /></D.Close>
+      </div>
+      <form onSubmit={(e) => { e.preventDefault(); save(); }} className="flex flex-col gap-4">
+        <label className="block">
+          {label("Nombre")}
+          <input value={name} onChange={(e) => setName(e.target.value)} required className={inputCls} />
+        </label>
+        <label className="block">
+          {label("Gmail")}
+          <input value={email} onChange={(e) => { setEmail(e.target.value); setConfirmSelf(false); }} type="email" required autoComplete="off" placeholder="correo@gmail.com" className={inputCls} />
+        </label>
+        <label className="block">
+          {label("Celular", "opcional")}
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="off" placeholder="987 654 321" className={inputCls} />
+        </label>
+        {ownEmailChange && (
+          <p role="alert" className={cn("rounded-lg border px-3 py-2.5 text-[13px] !leading-[1.5]", confirmSelf ? "border-warning-line bg-warning-soft text-fg" : "border-line bg-bg text-fg-2")}>
+            Es tu propio correo: la próxima vez tendrás que entrar con <b className="font-semibold">{email.trim().toLowerCase()}</b>. Revisa que esté bien escrito.
+            {confirmSelf && " Pulsa otra vez para confirmar."}
+          </p>
+        )}
+        <div className="mt-1 flex justify-end gap-2">
+          <D.Close type="button" className="rounded-lg border bg-surface px-4 py-2.5 text-sm font-medium">Cancelar</D.Close>
+          <button type="submit" disabled={pending || name.trim().length < 2 || !email.trim()} className="fog-button press rounded-lg border px-5 py-2.5 text-sm font-medium text-on-primary disabled:opacity-45">
+            {confirmSelf ? "Sí, cambiar mi correo" : pending ? "Guardando…" : "Guardar"}
+          </button>
+        </div>
+      </form>
+    </>
   );
 }
 

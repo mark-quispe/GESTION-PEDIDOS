@@ -20,7 +20,7 @@ export default async function TeamPage() {
     <header><h1 className="text-[30px] font-semibold tracking-tight">Equipo</h1></header>
     <TeamBoard
       activity={<ProductionBoard embedded meId={me.id} data={data} tarifario={tarifario.filter((item) => !item.isCustom).map((item) => ({ code: item.code, name: item.name, categoryName: item.categoryName }))} />}
-      access={<UsersBoard meId={me.id} rows={rows.map((user) => ({ id: user.id, name: user.name, email: user.email, roles: user.roles as Role[], active: user.active, lastLoginAt: user.lastLoginAt?.toISOString() ?? null, createdAt: user.createdAt.toISOString() }))} />}
+      access={<UsersBoard meId={me.id} rows={rows.map((user) => ({ id: user.id, name: user.name, email: user.email, phone: user.phone, roles: user.roles as Role[], active: user.active, lastLoginAt: user.lastLoginAt?.toISOString() ?? null, createdAt: user.createdAt.toISOString() }))} />}
     />
   </PageBody>;
 }
