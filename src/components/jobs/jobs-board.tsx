@@ -188,7 +188,25 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
     let timer: ReturnType<typeof setTimeout> | undefined;
     let active: Element[] = [];
     let candidate: Element[] = [];
+    // Mark, 18/12: al crecer la casilla, la lista se reacomoda y el ítem se sale de debajo de un
+    // mouse quieto; el navegador dispara over/out solo y la casilla parpadeaba sin parar (se notaba
+    // con un solo ítem en el grupo). Como en useHoverPriority: solo cambia si el mouse se movió de verdad.
+    let x = 0;
+    let y = 0;
+    let cx = 0;
+    let cy = 0;
+    let moved = true;
+    const move = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      cx = event.clientX;
+      cy = event.clientY;
+      if (!moved && Math.abs(cx - x) + Math.abs(cy - y) > 4) {
+        moved = true;
+        schedule(event.target);
+      }
+    };
     const schedule = (target: EventTarget | null) => {
+      if (!moved) return;
       const next: Element[] = [];
       let element = target instanceof Element ? target : null;
       while (element && element !== board && board.contains(element)) {
@@ -202,6 +220,9 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
         active.forEach((item) => item.removeAttribute("data-hover-priority"));
         next.forEach((item) => item.setAttribute("data-hover-priority", ""));
         active = next;
+        moved = false;
+        x = cx;
+        y = cy;
       }, 60);
     };
     const enter = (event: PointerEvent) => {
@@ -210,11 +231,13 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
     const leave = (event: PointerEvent) => {
       if (event.pointerType === "mouse") schedule(event.relatedTarget);
     };
+    board.addEventListener("pointermove", move);
     board.addEventListener("pointerover", enter);
     board.addEventListener("pointerout", leave);
     return () => {
       clearTimeout(timer);
       active.forEach((item) => item.removeAttribute("data-hover-priority"));
+      board.removeEventListener("pointermove", move);
       board.removeEventListener("pointerover", enter);
       board.removeEventListener("pointerout", leave);
     };
@@ -378,10 +401,10 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
                     {g.label}
                     {g.key === "next" && <UpcomingRange rows={g.rows} />}
                   </span>
-                  <span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[13px] font-medium", g.danger ? "bg-danger-soft text-danger" : "bg-line text-fg-2")}>{g.rows.length}</span>
+                  <span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[13px] font-medium", g.danger ? "bg-danger text-white" : "bg-line text-fg-2")}>{g.rows.length}</span>
                   <ChevronDown className={cn("ml-auto size-5 text-muted transition-transform", expandedGroups.includes(g.key) && "rotate-180")} />
                 </button>
-              ) : <><span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">{g.label}{g.key === "week" && <UpcomingRange rows={g.rows} thisWeek />}</span><span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[13px] font-medium", g.danger ? "bg-danger-soft text-danger" : "bg-line text-fg-2")}>{g.rows.length}</span></>}
+              ) : <><span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">{g.label}{g.key === "week" && <UpcomingRange rows={g.rows} thisWeek />}</span><span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-2 text-[13px] font-medium", g.danger ? "bg-danger text-white" : "bg-line text-fg-2")}>{g.rows.length}</span></>}
             </h2>
             <div
               id={`jobs-group-${g.key}`}
@@ -453,7 +476,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
                 {f.label}
                 {f.sub && <span className="ml-1.5 text-[12px] text-muted">{f.sub}</span>}
               </span>
-              <span style={{ color: filterColor(f.k) }} className={cn("text-sm tabular-nums", filter === f.k ? "font-medium text-fg" : "text-muted")}>{count[f.k]}</span>
+              <span style={{ color: filterColor(f.k) }} className={cn("text-sm tabular-nums", filter === f.k ? "font-medium text-fg" : "text-muted", (f.k === "tomar" || f.k === "cobrar") && "font-semibold")}>{count[f.k]}</span>
             </button>
           ))}
         </section>

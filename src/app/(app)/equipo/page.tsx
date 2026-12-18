@@ -1,4 +1,4 @@
-import { asc } from "drizzle-orm";
+import { asc, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { users, type Role } from "@/db/schema";
 import { requireUser } from "@/lib/auth-guard";
@@ -14,7 +14,7 @@ export const metadata = { title: "Equipo" };
 export default async function TeamPage() {
   const me = await requireUser("admin");
   const [data, tarifario, rows] = await Promise.all([
-    getProduction(), getTarifario(), db.select().from(users).orderBy(asc(users.createdAt)),
+    getProduction(), getTarifario(), db.select().from(users).where(isNull(users.deletedAt)).orderBy(asc(users.createdAt)),
   ]);
   return <PageBody className="team-page payment-skin gap-5">
     <header><h1 className="text-[30px] font-semibold tracking-tight">Equipo</h1></header>

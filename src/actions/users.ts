@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, batch } from "@/db";
 import { externos, users, type Role } from "@/db/schema";
@@ -52,9 +52,10 @@ export async function grantAccess(input: z.input<typeof grantSchema>): Promise<A
     const name = v.name || existing?.name || v.email.split("@")[0].replace(/[._]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
     if (existing) {
       if (existing.active) throw new UserError("Ese correo ya tiene acceso.");
+      // Si estaba en Eliminados, volver a darle acceso también la restaura.
       await batch([
-        db.update(users).set({ active: true, roles, name, phone: v.phone || existing.phone }).where(eq(users.id, existing.id)),
-        audit({ entity: "usuario", entityId: existing.id, action: "acceso", summary: `devolvió el acceso a ${v.email} como ${rolesLabel(roles)}`, userId: me.id }),
+        db.update(users).set({ active: true, roles, name, phone: v.phone || existing.phone, deletedAt: null, deletedById: null }).where(eq(users.id, existing.id)),
+        audit({ entity: "usuario", entityId: existing.id, action: "acceso", summary: `devolvió el acceso a ${v.email} como ${rolesLabel(roles)}${existing.deletedAt ? " (estaba en Eliminados)" : ""}`, userId: me.id }),
       ]);
     } else {
       const id = crypto.randomUUID();
@@ -152,6 +153,28 @@ export async function revokeAccess(userId: string): Promise<ActionResult> {
       audit({ entity: "usuario", entityId: userId, action: "acceso", summary: `quitó el acceso a ${u.email}`, userId: me.id }),
     ]);
     await tryDrive(() => unshareRoot(u.email));
+    done();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** RF-04 (18/12): borrar a una persona que ya no tiene acceso. No se borra de verdad (RF-29):
+ *  pasa a Eliminados y lo que registró sigue a su nombre. Primero hay que quitarle el acceso. */
+export async function deleteUser(userId: string): Promise<ActionResult> {
+  try {
+    const me = await assertRealAdmin();
+    const id = assertId(userId, "usuario");
+    if (id === me.id) throw new UserError("No puedes borrarte a ti mismo.");
+    const u = await db.query.users.findFirst({ where: and(eq(users.id, id), isNull(users.deletedAt)) });
+    if (!u) throw new UserError("Esa persona ya no está en la lista.");
+    if (u.active) throw new UserError("Primero quítale el acceso.");
+    if (u.roles.includes("admin") && (await otherActiveAdmins(u.id)) === 0) throw new UserError("Es el último administrador: no se puede borrar.");
+    await batch([
+      db.update(users).set({ deletedAt: new Date(), deletedById: me.id }).where(eq(users.id, id)),
+      audit({ entity: "usuario", entityId: id, action: "eliminar", summary: `borró a ${u.name} (${u.email}) de la lista de accesos`, userId: me.id }),
+    ]);
     done();
     return { ok: true };
   } catch (e) {

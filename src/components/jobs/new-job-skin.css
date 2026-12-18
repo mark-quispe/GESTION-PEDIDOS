@@ -90,12 +90,14 @@
 .new-job-skin [data-urgency="alta"] {
   background: var(--warning-soft);
   color: var(--warning);
+  font-weight: 600;
 }
 .new-job-skin [data-urgency="normal"] {
   background: var(--line);
   color: var(--fg-2);
 }
 .new-job-skin [data-urgency] > span:last-child { color: inherit; }
+.new-job-skin [data-urgency="alta"] > span:first-child { font-weight: inherit; }
 .new-job-skin [data-urgency][aria-checked="true"] {
   box-shadow: inset 0 0 0 1px currentColor;
   border-color: currentColor;
@@ -106,7 +108,6 @@
 }
 :root[data-theme="light"] .new-job-skin [data-urgency="alta"] {
   background: #fff09a;
-  color: #795b00;
 }
 .new-job-skin .new-job-total {
   border-radius: 16px;

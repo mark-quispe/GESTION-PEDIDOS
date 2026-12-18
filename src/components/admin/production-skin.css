@@ -50,3 +50,91 @@
   .production-person-dialog > footer,
   .production-person-dialog > .scroll-thin { padding: 16px; }
 }
+
+/* Mark, 18/12: Agregar a Producción con listas agrupadas al estilo Apple de antes del vidrio.
+   Casilla de 16px con borde fino y la sombra común; filas de 44px como mínimo (táctil) separadas
+   por una línea que empieza tras el margen; jerarquía por peso, el color queda para los estados. */
+.production-sheet .prod-group {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--payment-shadow);
+}
+.production-sheet .prod-row {
+  position: relative;
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 16px;
+  transition: background-color 150ms ease-out;
+}
+.production-sheet .prod-row + .prod-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 16px;
+  height: 1px;
+  background: var(--line);
+}
+.production-sheet label.prod-row { cursor: text; }
+.production-sheet label.prod-row:focus-within,
+.production-sheet .prod-row:has(:focus-visible),
+.production-sheet button.prod-row:focus-visible { background: var(--hover); outline: none; }
+/* Foco azul del estándar (--info), dibujado por dentro para que la casilla redondeada no lo corte. */
+:root[data-theme] .production-sheet label.prod-row:focus-within,
+:root[data-theme] .production-sheet .prod-row:has(:focus-visible),
+:root[data-theme] .production-sheet button.prod-row:focus-visible {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--info) 55%, transparent);
+}
+.production-sheet .prod-group > .prod-row:first-child { border-radius: 15px 15px 0 0; }
+.production-sheet .prod-group > .prod-row:last-child { border-radius: 0 0 15px 15px; }
+.production-sheet .prod-group > .prod-row:only-child { border-radius: 15px; }
+.production-sheet .prod-label { width: 76px; flex-shrink: 0; font-size: 15px; color: var(--fg); }
+.production-sheet .prod-head {
+  margin: 0 0 8px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.production-sheet .prod-foot {
+  margin: 8px 16px 0;
+  font-size: 13px;
+  line-height: 1.45 !important;
+  color: var(--muted);
+}
+/* Emil: el contenido de cada pestaña entra corto y suave; el formulario no cambia de tamaño al escribir. */
+.production-sheet .prod-swap { animation: prod-swap 220ms cubic-bezier(.23,1,.32,1); }
+@keyframes prod-swap {
+  from { opacity: 0; transform: translateY(6px); }
+}
+/* El hover de los botones cambia color y sombra, nunca el tamaño. */
+.production-sheet .prod-action { transition: background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 220ms ease-out; }
+@media (hover: hover) and (pointer: fine) {
+  .production-sheet .prod-action:not(:disabled):hover { box-shadow: 0 3px 10px rgb(0 0 0 / 12%); }
+  .production-sheet button.prod-row:hover { background: var(--hover); }
+}
+/* Mark, 18/12: Agregar a Producción es una ventana flotante como Registrar pago (no un panel lateral).
+   En celular: casi pantalla completa con scroll interno, cuerpo de 12px y cabecera y pie de 16px. */
+@media (max-width: 639px) {
+  .production-add-dialog > header,
+  .production-add-dialog > footer { padding-inline: 16px; }
+  .production-add-dialog > .scroll-thin { padding: 12px; }
+}
+/* Buscadores con lista flotante (skill): panel a 6px del campo, radio 16px, la fila activa por mouse
+   o teclado crece 1.08 con fondo --hover y sombra; las demás bajan a .25. 220ms con espera de 60ms. */
+.production-sheet .prod-results { padding: 8px; }
+:root[data-theme="light"] .production-sheet .prod-results { box-shadow: 0 12px 32px rgba(16, 24, 40, 0.14); }
+:root[data-theme="dark"] .production-sheet .prod-results { box-shadow: var(--payment-shadow); }
+.production-sheet .prod-results .row[data-active] { background: var(--hover); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .production-sheet .prod-results { padding: 12px 4.5%; overflow-x: hidden; }
+  .production-sheet .prod-results .row[data-active] {
+    scale: 1.08;
+    z-index: 2;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  }
+  .production-sheet .prod-results:has(.row[data-active]) .row:not([data-active]) { opacity: .25; }
+}

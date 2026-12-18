@@ -21,7 +21,7 @@ function range(period: Period, d: string) {
 
 /** RF-15: revisar los pagos contra Yape y el banco; solo admin. */
 export default async function PagosPage({ searchParams }: PageProps<"/pagos">) {
-  await requireUser("admin");
+  const user = await requireUser("admin");
   const sp = await searchParams;
   const period: Period = sp.p === "semana" || sp.p === "mes" ? sp.p : "dia";
   const day = typeof sp.d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) ? sp.d : todayLima();
@@ -29,14 +29,15 @@ export default async function PagosPage({ searchParams }: PageProps<"/pagos">) {
   const [rows, changes] = await Promise.all([listPayments(from, to), priceChanges(from, to)]);
   return (
     <PaymentsBoard
-        rows={rows}
-        changes={changes.map((c) => ({ ...c, at: c.at.toISOString() }))}
-        period={period}
-        day={day}
-        from={from}
-        to={to}
-        today={todayLima()}
-        initialFilter={sp.f === "precios" ? "precios" : sp.f === "revisar" ? "revisar" : "todos"}
-      />
+      demo={user.demo}
+      rows={rows}
+      changes={changes.map((c) => ({ ...c, at: c.at.toISOString() }))}
+      period={period}
+      day={day}
+      from={from}
+      to={to}
+      today={todayLima()}
+      initialFilter={sp.f === "precios" ? "precios" : sp.f === "revisar" ? "revisar" : "todos"}
+    />
   );
 }

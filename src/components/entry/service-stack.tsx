@@ -51,7 +51,14 @@ export function ServiceStack({ categories }: { categories: Category[] }) {
   const [selection, setSelection] = useState("MD");
   const selected = Math.max(0, categories.findIndex(({ code }) => code === selection));
   const current = categories[selected];
-  const enlarged = current && (previews[current.code] ?? previews.OT);
+  const [slide, setSlide] = useState<{ from: number; direction: number } | null>(null);
+  function step(direction: number) {
+    if (categories.length < 2) return;
+    setZoomed(false);
+    viewer.current?.querySelector(".service-sheet")?.scrollTo(0, 0);
+    setSlide(matchMedia("(prefers-reduced-motion: reduce)").matches ? null : { from: selected, direction });
+    choose((selected + direction + categories.length) % categories.length);
+  }
   const stack = Array.from({ length: Math.min(3, categories.length) },
     (_, depth) => categories[(selected + depth) % categories.length]);
 
@@ -176,6 +183,13 @@ export function ServiceStack({ categories }: { categories: Category[] }) {
                     <Maximize2 size={18} />
                   </button>
                 )}
+                {/* Mark, 18/12: triángulos como en Autores, otra forma de pasar de un servicio a otro (da la vuelta). */}
+                {depth === 0 && categories.length > 1 && <>
+                  <button type="button" className="service-step service-card-step service-card-prev" aria-label="Servicio anterior"
+                    aria-controls="service-preview" onClick={() => choose((selected - 1 + categories.length) % categories.length)} />
+                  <button type="button" className="service-step service-card-step service-card-next" aria-label="Servicio siguiente"
+                    aria-controls="service-preview" onClick={() => choose((selected + 1) % categories.length)} />
+                </>}
               </div>
               {depth === 0 && (
                 <div className="service-stack-details" key={current.code}>
@@ -194,22 +208,41 @@ export function ServiceStack({ categories }: { categories: Category[] }) {
       </div>
       {current && (
         <dialog ref={viewer} className="service-viewer" aria-labelledby="service-viewer-title"
-          onClose={() => setZoomed(false)}
+          onClose={() => { setZoomed(false); setSlide(null); }}
+          onKeyDown={event => {
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault();
+              step(event.key === "ArrowLeft" ? -1 : 1);
+            }
+          }}
           onClick={event => { if (event.target === event.currentTarget) viewer.current?.close(); }}>
           <article>
             <header>
               <div>
-                <h3 id="service-viewer-title">{current.name}</h3>
-                <small>Ejemplo ilustrativo</small>
+                <h3 id="service-viewer-title" aria-live="polite">{current.name}</h3>
+                <small>Ejemplo ilustrativo · {selected + 1} / {categories.length}</small>
               </div>
               <button type="button" aria-label={zoomed ? "Ajustar imagen" : "Acercar imagen"}
-                onClick={() => setZoomed(!zoomed)}>
+                onClick={() => { setSlide(null); setZoomed(!zoomed); }}>
                 {zoomed ? <ZoomOut size={18} /> : <ZoomIn size={18} />}
               </button>
               <button type="button" aria-label="Cerrar imagen" onClick={() => viewer.current?.close()}><X size={19} /></button>
             </header>
-            <div className="service-sheet" data-zoomed={zoomed} tabIndex={zoomed ? 0 : -1}>
-              <Image src={enlarged.image} alt={enlarged.alt} unoptimized />
+            <div className="service-gallery">
+              <div className="service-sheet" data-zoomed={zoomed} tabIndex={zoomed ? 0 : -1}
+                data-direction={slide?.direction}>
+                {(slide ? [slide.from, selected] : [selected]).map(i => {
+                  const code = categories[i].code;
+                  const { image, alt } = previews[code] ?? previews.OT;
+                  return <Image key={code} src={image} alt={i === selected ? alt : ""}
+                    data-leaving={i !== selected} unoptimized
+                    onAnimationEnd={() => { if (i === selected) setSlide(null); }} />;
+                })}
+              </div>
+              {categories.length > 1 && <>
+                <button type="button" className="service-step service-prev" aria-label="Servicio anterior" onClick={() => step(-1)} />
+                <button type="button" className="service-step service-next" aria-label="Servicio siguiente" onClick={() => step(1)} />
+              </>}
             </div>
           </article>
         </dialog>

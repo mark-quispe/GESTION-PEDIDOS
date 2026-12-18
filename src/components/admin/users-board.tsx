@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { Check, Lock, Mail, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
 import { grantAccess, setRoles, updateUser } from "@/actions/users";
@@ -39,7 +40,9 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
   const [pending, start] = useTransition();
   const [email, setEmail] = useState("");
   const [newRoles, setNewRoles] = useState<Role[]>(["empleado"]);
-  const active = rows;
+  // Mark, 18/12: quien no tiene acceso va al final y apagado; al quitarlo o devolverlo, la fila se desliza a su lugar.
+  const active = [...rows].sort((a, b) => Number(b.active) - Number(a.active));
+  const reduced = useReducedMotion();
   const admins = rows.filter((r) => r.active && r.roles.includes("admin"));
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, ok: string) =>
@@ -125,7 +128,13 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
             const isAdmin = u.active && u.roles.includes("admin");
             const lastAdmin = isAdmin && admins.length === 1;
             return (
-              <div key={u.id} className={cn("users-row grid items-center gap-4 border-t border-line px-[18px] py-3", COLS)}>
+              <motion.div
+                key={u.id}
+                layout="position"
+                transition={reduced ? { duration: 0 } : { duration: 0.3, ease: [0.23, 1, 0.32, 1] }}
+                data-off={u.active ? undefined : ""}
+                className={cn("users-row grid items-center gap-4 border-t border-line px-[18px] py-3", COLS)}
+              >
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="grid size-[34px] shrink-0 place-items-center rounded-full border bg-line text-[11px] font-semibold">{initials(u.name)}</span>
                   <div className="min-w-0">
@@ -180,12 +189,12 @@ export function UsersBoard({ rows, meId }: { rows: UserRow[]; meId: string }) {
                     )
                   )}
                 </div>
-              </div>
+              </motion.div>
             );
           })}
         </section>
         <p className="text-xs !leading-[1.5] text-faint">
-          Para quitar el acceso, mantén presionado el botón 1,6 segundos. No borra nada: lo que esa persona registró se queda con su nombre. Admin incluye todo, por eso al activarlo los otros dos quedan marcados en gris. Puede haber más de un admin; el último no se puede quitar.
+          Para quitar el acceso, mantén presionado el botón 2 segundos. No borra nada: lo que esa persona registró se queda con su nombre. Quien no tiene acceso queda al final; desde Editar se puede borrar y pasa a Eliminados. Admin incluye todo, por eso al activarlo los otros dos quedan marcados en gris. Puede haber más de un admin; el último no se puede quitar.
         </p>
       </div>
 
@@ -306,6 +315,12 @@ function EditUserForm({ user, isMe, onSaved }: { user: UserRow; isMe: boolean; o
           </button>
         </div>
       </form>
+      {!user.active && !isMe && (
+        <div className="users-board users-delete mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <p className="min-w-0 flex-1 basis-[180px] text-[13px] !leading-[1.45] text-muted">Ya no tiene acceso. Al borrar a {user.name}, pasa a Eliminados; lo que registró sigue a su nombre.</p>
+          <RevokeAccessButton mode="delete" userId={user.id} name={user.name} disabled={pending} onDone={onSaved} />
+        </div>
+      )}
     </>
   );
 }

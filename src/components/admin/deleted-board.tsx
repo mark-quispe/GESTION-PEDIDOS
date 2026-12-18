@@ -3,7 +3,7 @@ import { Segmented } from "@/components/ui/segmented";
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Banknote, FileText, RotateCcw, Search, User } from "lucide-react";
+import { Banknote, FileText, RotateCcw, Search, User, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { restoreRecord } from "@/actions/admin";
 import type { DeletedKind, DeletedRow } from "@/lib/queries/deleted";
@@ -12,8 +12,8 @@ import { dayKey, dayMonthNum, timeLima, todayLima, addDays } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 const COLS = "grid-cols-[28px_minmax(0,1.6fr)_minmax(0,1.2fr)_130px_90px_auto]";
-const KIND_LABEL: Record<DeletedKind, string> = { trabajo: "Trabajo", pago: "Pago", cliente: "Cliente" };
-const ICON = { trabajo: FileText, pago: Banknote, cliente: User };
+const KIND_LABEL: Record<DeletedKind, string> = { trabajo: "Trabajo", pago: "Pago", cliente: "Cliente", usuario: "Persona" };
+const ICON = { trabajo: FileText, pago: Banknote, cliente: User, usuario: UserX };
 
 function when(iso: string) {
   const d = dayKey(iso);
@@ -39,6 +39,7 @@ export function DeletedBoard({ rows }: { rows: DeletedRow[] }) {
     { v: "trabajo", label: `Trabajos · ${count("trabajo")}` },
     { v: "pago", label: `Pagos · ${count("pago")}` },
     { v: "cliente", label: `Clientes · ${count("cliente")}` },
+    ...(count("usuario") ? [{ v: "usuario" as const, label: `Personas · ${count("usuario")}` }] : []),
   ];
 
   const restore = (r: DeletedRow) =>
@@ -46,7 +47,7 @@ export function DeletedBoard({ rows }: { rows: DeletedRow[] }) {
       const res = await restoreRecord(r.kind, r.id);
       if (!res.ok) return void toast.error(res.error);
       setGone((g) => [...g, r.id]);
-      toast.success(`${KIND_LABEL[r.kind]} ${r.title} restaurado.`);
+      toast.success(r.kind === "usuario" ? `${r.title} volvió a Accesos, sin acceso.` : `${KIND_LABEL[r.kind]} ${r.title} restaurado.`);
       router.refresh();
     });
 
@@ -78,7 +79,7 @@ export function DeletedBoard({ rows }: { rows: DeletedRow[] }) {
               </span>
               <div className="min-w-0">
                 <p className="flex items-baseline gap-2">
-                  <span className={cn("font-medium", r.kind !== "cliente" && "font-mono text-[13px]")}>{r.title}</span>
+                  <span className={cn("font-medium", r.kind !== "cliente" && r.kind !== "usuario" && "font-mono text-[13px]")}>{r.title}</span>
                   <span className="text-xs text-faint">{KIND_LABEL[r.kind]}</span>
                 </p>
                 <p className="mt-px truncate text-xs text-muted">{r.sub}</p>
@@ -94,7 +95,7 @@ export function DeletedBoard({ rows }: { rows: DeletedRow[] }) {
         })}
         {shown.length === 0 && <p className="border-t border-line px-[18px] py-10 text-center text-[13px] text-muted">{live.length ? "Nada coincide con la búsqueda." : "No hay nada eliminado."}</p>}
       </section>
-      <p className="text-xs text-faint">Al restaurar un trabajo vuelve con sus pagos y su carpeta de Drive. Al restaurar un pago, lo pendiente del trabajo se recalcula.</p>
+      <p className="text-xs text-faint">Al restaurar un trabajo vuelve con sus pagos y su carpeta de Drive. Al restaurar un pago, lo pendiente del trabajo se recalcula. Una persona vuelve a Accesos sin acceso.</p>
     </div>
   );
 }

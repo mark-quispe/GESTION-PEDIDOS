@@ -110,7 +110,8 @@
 html:has(.service-viewer[open]) { overflow: hidden; }
 .service-viewer {
   margin: auto;
-  width: min(92vw, 148dvh, 1500px);
+  overflow: visible;
+  width: min(calc(100vw - 132px), 148dvh, 1500px);
   max-height: 94dvh;
   padding: 0;
   border: 1px solid var(--entry-line);
@@ -142,4 +143,58 @@ html:has(.service-viewer[open]) { overflow: hidden; }
 .service-sheet[data-zoomed="true"] img { width: max(160%, 1050px); max-width: none; max-height: none; }
 @media (prefers-reduced-motion: no-preference) {
   .service-viewer[open] { animation: entry-copy-arrive 200ms ease-out; }
+}
+.service-viewer .service-step {
+  position: absolute; top: 50%; translate: 0 -50%; width: 44px; height: 44px;
+  color: white; background: rgb(0 0 0 / 48%); box-shadow: 0 3px 14px #0002;
+}
+.service-viewer .service-step:hover { background: rgb(0 0 0 / 68%); }
+.service-step::before {
+  content: ""; width: 12px; height: 15px; background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.service-prev { left: -56px; }
+.service-prev::before { transform: rotate(180deg); }
+.service-next { right: -56px; }
+.service-sheet { position: relative; }
+.service-sheet[data-zoomed="false"] { overflow: hidden; }
+.service-sheet img[data-leaving="true"] { position: absolute; inset: 0; visibility: hidden; }
+@media (max-width: 760px) {
+  .service-viewer { width: 94vw; }
+  .service-gallery { position: relative; }
+  .service-prev { left: 6px; }
+  .service-next { right: 6px; }
+  .service-viewer header { padding-block: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .service-sheet[data-direction="1"] { --travel: calc(100% + 20px); }
+  .service-sheet[data-direction="-1"] { --travel: calc(-100% - 20px); }
+  .service-sheet[data-direction] img { animation: service-enter 400ms cubic-bezier(.22,.72,.22,1); }
+  .service-sheet[data-direction] img[data-leaving="true"] { animation-name: service-leave; }
+  @keyframes service-enter { from { transform: translateX(var(--travel)); } }
+  @keyframes service-leave {
+    from { visibility: visible; transform: translateX(0); }
+    to { visibility: visible; transform: translateX(calc(-1 * var(--travel))); }
+  }
+}
+
+/* Mark, 18/12: triángulos sobre la tarjeta para pasar de servicio, iguales a los de Autores:
+   44px, círculo oscuro translúcido; el hover solo oscurece y al presionar baja a .97. */
+.service-card-step {
+  position: absolute; top: 50%; z-index: 1; translate: 0 -50%;
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  color: white; background: rgb(0 0 0 / 42%); box-shadow: 0 3px 14px #0002; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.service-card-prev { left: 10px; }
+.service-card-next { right: 10px; }
+.service-card-prev::before { transform: rotate(180deg); translate: -1px; }
+.service-card-next::before { translate: 1px; }
+.service-card-step:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .service-card-step:hover { background: rgb(0 0 0 / 65%); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .service-card-step { transition: background-color 160ms ease-out, scale 160ms cubic-bezier(.23,1,.32,1); }
+  .service-card-step:active { scale: .97; }
 }

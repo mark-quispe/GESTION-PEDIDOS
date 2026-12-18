@@ -42,7 +42,7 @@ export function StaffAccess({ devUsers, error, noAccessEmail }: StaffAccessProps
         </div>
       )}
       <form action={enterWithGoogle}>
-        <button type="submit" className="entry-button entry-google fog-button" disabled={!googleEnabled} aria-describedby="google-access-note">
+        <button type="submit" className="entry-button entry-google" disabled={!googleEnabled} aria-describedby="google-access-note">
           <GoogleLogo />{noAccessEmail ? "Usar otra cuenta" : "Entrar con Google"}<ArrowRight size={16} aria-hidden="true" />
         </button>
         <p id="google-access-note" className="entry-access-note">

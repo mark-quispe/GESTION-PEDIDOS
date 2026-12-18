@@ -29,7 +29,7 @@ function Panel({ icon, title, count, countTone, aside, children, className, foot
           {icon}
           {title}
           {count !== undefined && (
-            <span className={cn("grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-semibold", countTone === "danger" ? "bg-danger-soft text-danger ring-1 ring-danger-line" : "bg-line text-muted")}>{count}</span>
+            <span className={cn("grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-semibold", countTone === "danger" ? "bg-danger text-white" : "bg-line text-muted")}>{count}</span>
           )}
         </h2>
         {aside}

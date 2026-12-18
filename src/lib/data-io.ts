@@ -23,7 +23,7 @@ import { addDays, limaInstant, todayLima, yearLima } from "@/lib/dates";
 import { METHODS, METHOD_LABEL, STATUS_LABEL, URGENCIES, URGENCY_LABEL, academicTermFor, cycleFactor, formatPhone, jobCode, lineAmount, normalizePhone, normalizeText, round2 } from "@/lib/domain";
 import { deleteFile, ensureBackupsFolder, getFile, listChildren, uploadSpreadsheet } from "@/lib/drive";
 import { getSettings } from "@/lib/settings";
-import { CONTINGENCY, buildContingencyWorkbook, buildDataWorkbook, type ExportData, type SheetRow } from "@/lib/sheets";
+import { CONTINGENCY, PAYMENT_TYPES, buildContingencyWorkbook, buildDataWorkbook, type ExportData, type SheetLists, type SheetRow } from "@/lib/sheets";
 
 /* ---------- Exportar (RF-27) y respaldo (RF-32) ---------- */
 
@@ -54,7 +54,7 @@ export async function loadExportData(range: ExportRange = {}, tables: ExportTabl
     tables.clientes ? db.select().from(clients).where(and(isNull(clients.deletedAt), inDays(clients.createdAt, range))).orderBy(asc(clients.name)) : [],
     tables.trabajos
       ? db
-          .select({ job: jobs, whatsapp: clients.whatsapp })
+          .select({ job: jobs, whatsapp: clients.whatsapp, clientName: clients.name })
           .from(jobs)
           .innerJoin(clients, eq(clients.id, jobs.clientId))
           .where(and(isNull(jobs.deletedAt), inDays(jobs.createdAt, range)))
@@ -90,9 +90,10 @@ export async function loadExportData(range: ExportRange = {}, tables: ExportTabl
       c.usualFormat,
       obs.filter((o) => o.clientId === c.id).map((o) => o.body).join(" | ") || null,
     ]),
-    jobs: !tables.trabajos ? undefined : jobRows.map(({ job: j, whatsapp }) => [
+    jobs: !tables.trabajos ? undefined : jobRows.map(({ job: j, whatsapp, clientName }) => [
       j.code,
       formatPhone(whatsapp),
+      clientName,
       items
         .filter((i) => i.jobId === j.id)
         .map((i) => `${i.code}${i.quantity > 1 ? ` x${i.quantity}` : ""}`)
@@ -111,7 +112,32 @@ export async function loadExportData(range: ExportRange = {}, tables: ExportTabl
       j.parentJobId ? (codeById.get(j.parentJobId) ?? null) : null,
       j.correctionRounds,
     ]),
-    payments: !tables.pagos ? undefined : paymentRows.map(({ p, code, who }) => [code, KIND_LABEL[p.kind], p.amount, day(p.paidAt), METHOD_LABEL[p.method], p.operationNumber, p.reason ?? p.label, who]),
+    payments: !tables.pagos ? undefined : paymentRows.map(({ p, code, who }) => [code, p.label && PAYMENT_TYPES.includes(p.label as never) ? p.label : KIND_LABEL[p.kind], p.amount, day(p.paidAt), METHOD_LABEL[p.method], p.operationNumber, p.reason, who]),
+  };
+}
+
+/** Tarifario, equipo, clientes y trabajos abiertos para los desplegables de las planillas. */
+export async function loadSheetLists(): Promise<SheetLists> {
+  const [catalog, people, exts, cs, open, s] = await Promise.all([
+    db
+      .select({ item: serviceItems, cat: serviceCategories })
+      .from(serviceItems)
+      .innerJoin(serviceCategories, eq(serviceCategories.id, serviceItems.categoryId))
+      .where(and(eq(serviceItems.active, true), eq(serviceCategories.isCustom, false)))
+      .orderBy(asc(serviceCategories.sortOrder), asc(serviceItems.code)),
+    db.select({ name: users.name, roles: users.roles }).from(users).where(and(eq(users.active, true), isNull(users.deletedAt))).orderBy(asc(users.name)),
+    db.select({ name: externos.name }).from(externos).where(eq(externos.active, true)).orderBy(asc(externos.name)),
+    db.select({ name: clients.name, whatsapp: clients.whatsapp, university: clients.university, career: clients.career }).from(clients).where(isNull(clients.deletedAt)).orderBy(asc(clients.name)),
+    db.select({ code: jobs.code }).from(jobs).where(and(isNull(jobs.deletedAt), sql`${jobs.status} not in ('finalizado', 'cancelado')`)).orderBy(asc(jobs.year), asc(jobs.seq)),
+    getSettings(),
+  ]);
+  return {
+    catalog: catalog.map(({ item, cat }) => ({ code: item.code, name: item.name, category: cat.name, unit: item.unit, price: item.basePrice, perCycle: item.pricingMode === "ciclo", hours: item.hours })),
+    factors: Array.from({ length: 10 }, (_, i) => ({ cycle: i + 1, factor: cycleFactor(s.cycleFactors, i + 1) })),
+    urgency: URGENCIES.map((u) => ({ label: URGENCY_LABEL[u], pct: s.urgency[u].pct })),
+    people: [...new Set([...people.filter((p) => p.roles.some((r) => r === "produccion" || r === "admin")).map((p) => p.name), ...exts.map((e) => e.name)])],
+    clients: cs.map((c) => ({ ...c, whatsapp: formatPhone(c.whatsapp) })),
+    openJobs: open.map((j) => j.code),
   };
 }
 
@@ -130,7 +156,7 @@ export async function loadHistoryRows(from: string) {
 /** RF-27: exporta como Google Sheets dentro de la carpeta raíz. */
 export async function exportToDrive(range: ExportRange, tables: ExportTables) {
   const s = await getSettings();
-  const data = await buildDataWorkbook(await loadExportData(range, tables));
+  const data = await buildDataWorkbook(await loadExportData(range, tables), { lists: await loadSheetLists() });
   const suffix = range.from || range.to ? ` (${range.from ?? "inicio"} a ${range.to ?? "hoy"})` : "";
   return uploadSpreadsheet({ name: `Exportación ${todayLima()}${suffix}`, parentId: s.driveRootFolderId!, data });
 }
@@ -158,7 +184,17 @@ async function lastCodes() {
 export async function runBackup() {
   const today = todayLima();
   const folderId = await ensureBackupsFolder();
-  const backup = await uploadSpreadsheet({ name: `Respaldo ${today}`, parentId: folderId, data: await buildDataWorkbook(await loadExportData()) });
+  const backup = await uploadSpreadsheet({ name: `Respaldo ${today}`, parentId: folderId, data: await buildDataWorkbook(await loadExportData(), {
+    lists: await loadSheetLists(),
+    intro: {
+      title: `Respaldo del ${today}`,
+      lines: [
+        "Copia de clientes, trabajos y pagos tal como estaban al hacer el respaldo. Sirve para consultar: busca con los filtros de cada encabezado.",
+        "En «Trabajos», lo pagado y lo pendiente se calculan desde «Pagos». En rojo suave, los atrasados; en gris, los finalizados y cancelados.",
+        "Si el sistema está caído, lo nuevo se anota en la «Planilla de contingencia» de esta misma carpeta, no aquí.",
+      ],
+    },
+  }) });
 
   const cutoff = addDays(today, -30);
   const removed: string[] = [];
@@ -173,6 +209,7 @@ export async function runBackup() {
   const s = await getSettings();
   const contingency = await buildContingencyWorkbook({
     ...(await lastCodes()),
+    lists: await loadSheetLists(),
     updatedAt: new Intl.DateTimeFormat("es-PE", { dateStyle: "long", timeStyle: "short", timeZone: "America/Lima" }).format(new Date()),
   });
   let contingencyId = s.driveContingencyFileId;
@@ -232,11 +269,17 @@ const get = (r: SheetRow, ...keys: string[]) => {
   return "";
 };
 const CODE_RE = /^([A-Z]{2})(\d{2})-(\d{1,6})$/;
+/** «PL26-014» o lo que deja un desplegable («PL26-014 · …»): se queda con el código. */
+const codeOf = (v: string) => {
+  const t = v.toUpperCase().replace(/\s/g, "");
+  return /^[A-Z]{2}\d{2}-\d{1,6}/.exec(t)?.[0] ?? t.split("·")[0];
+};
+const yes = (v: string) => ["si", "sí", "s", "x", "hecho"].includes(normalizeText(v));
 
 /* ---------- Plan de importación (RF-28 y RF-34) ---------- */
 
 export type PlanItem = { sheet: string; line: number; label: string; action: string; error?: string };
-type Line = { serviceItemId: string; code: string; categoryCode: string; prefix: string; name: string; detail: string | null; unit: string; pricingMode: "fijo" | "ciclo"; basePrice: number; factor: number; quantity: number; hours: number; amount: number };
+type Line = { doneBy?: { user: string | null; externo: string | null }; serviceItemId: string; code: string; categoryCode: string; prefix: string; name: string; detail: string | null; unit: string; pricingMode: "fijo" | "ciclo"; basePrice: number; factor: number; quantity: number; hours: number; amount: number };
 type ClientOp = { kind: "client"; whatsapp: string; data: Omit<typeof clients.$inferInsert, "id">; note: string | null };
 type JobOp = {
   kind: "job";
@@ -245,10 +288,10 @@ type JobOp = {
   prefix: string;
   parentCode: string | null;
   lines: Line[];
-  data: { title: string; cycle: number; course: string | null; professor: string | null; section: string | null; academicTerm: string | null; dueAt: Date; urgency: Urgency; urgencyPct: number; price: number; estimatedHours: number; status: JobStatus; responsibleId: string | null; externoId: string | null; correctionRounds: number };
+  data: { title: string; complexityExtra: number; cycle: number; course: string | null; professor: string | null; section: string | null; academicTerm: string | null; dueAt: Date; urgency: Urgency; urgencyPct: number; price: number; estimatedHours: number; status: JobStatus; responsibleId: string | null; externoId: string | null; correctionRounds: number };
 };
 type StatusOp = { kind: "status"; code: string; status: JobStatus; at: Date; who: string };
-type PaymentOp = { kind: "payment"; code: string; amount: number; paidAt: Date; method: PaymentMethod; operationNumber: string | null; payKind: "pago" | "devolucion"; reason: string | null; who: string };
+type PaymentOp = { kind: "payment"; code: string; amount: number; paidAt: Date; method: PaymentMethod; operationNumber: string | null; payKind: "pago" | "devolucion"; label: string; reason: string | null; who: string };
 type Op = ClientOp | JobOp | StatusOp | PaymentOp;
 
 export type ImportPlan = { items: PlanItem[]; ops: Op[]; errors: number };
@@ -323,8 +366,18 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     });
   }
 
+  // Contingencia: los ítems van en su propia hoja, una fila por ítem, con el código del trabajo.
+  const itemRows = new Map<string, { line: number; values: SheetRow }[]>();
+  if (mode === "contingencia") {
+    for (const row of sheets[CONTINGENCY.items]?.rows ?? []) {
+      const code = codeOf(get(row.values, "Código del trabajo"));
+      if (!get(row.values, "Ítem") && !code) continue;
+      itemRows.set(code, [...(itemRows.get(code) ?? []), row]);
+    }
+  }
+
   for (const { line, values: r } of sheets[jobSheet]?.rows ?? []) {
-    const rawCode = get(r, "Código").toUpperCase().replace(/\s/g, "");
+    const rawCode = codeOf(get(r, "Código"));
     const whatsapp = normalizePhone(get(r, "WhatsApp del cliente"));
     const title = get(r, "Descripción");
     const it: PlanItem = { sheet: jobSheet, line, label: rawCode || title.slice(0, 40) || "(sin datos)", action: rawCode ? `Crear ${rawCode}` : "Crear trabajo con código nuevo" };
@@ -334,7 +387,8 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     const cycleRaw = Number(get(r, "Ciclo", "Ciclo de la carrera") || 5);
     const cycle = cycleRaw >= 1 && cycleRaw <= 10 ? Math.round(cycleRaw) : NaN;
     const due = parseDateTime(get(r, "Fecha de entrega"));
-    const price = parseMoney(get(r, "Precio"));
+    const price = parseMoney(get(r, "Precio final", "Precio"));
+    const extra = parseMoney(get(r, "Adicional"));
     const urgencyRaw = get(r, "Urgencia");
     const urgency = urgencyRaw ? parseUrgency(urgencyRaw) : "normal";
     const statusRaw = mode === "planilla" ? get(r, "Estado") : "";
@@ -342,7 +396,7 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     const who = get(r, "Responsable");
     const person = who ? ctx.person(who) : null;
     const ext = who && !person ? ctx.externo(who) : null;
-    const parentCode = get(r, "Relacionado con").toUpperCase().replace(/\s/g, "") || null;
+    const parentCode = codeOf(get(r, "Relacionado con")) || null;
     const rounds = Number(get(r, "Correcciones") || 0);
 
     // Ítems: «PL-02 x2, PL-06». Sin ítems, va como Personalizado con la descripción y el precio.
@@ -359,8 +413,25 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
       const q = Number(pm![2] ?? 1);
       lines.push({ serviceItemId: c.item.id, code: c.item.code, categoryCode: c.cat.code, prefix: c.cat.prefix, name: c.item.name, detail: null, unit: c.item.unit, pricingMode: c.item.pricingMode, basePrice: c.item.basePrice, factor: c.item.pricingMode === "ciclo" ? factor : 1, quantity: q, hours: round2((c.item.hours ?? 0) * q), amount: lineAmount({ basePrice: c.item.basePrice, quantity: q, pricingMode: c.item.pricingMode }, factor) });
     }
+    for (const { line: itemLine, values: x } of (code && itemRows.get(code)) || []) {
+      const raw = get(x, "Ítem");
+      const c = ctx.itemByCode.get(/^[A-Za-z]{2,3}-\d{1,2}/.exec(raw)?.[0].toUpperCase() ?? "");
+      const q = Number(get(x, "Cantidad") || 1);
+      if (!c || c.cat.isCustom) {
+        itemError ??= `Ítems, fila ${itemLine}: «${raw || "(vacío)"}» no está en el tarifario`;
+        continue;
+      }
+      if (!Number.isInteger(q) || q < 1) {
+        itemError ??= `Ítems, fila ${itemLine}: cantidad no válida`;
+        continue;
+      }
+      const who = get(x, "Quién");
+      const doneBy = yes(get(x, "Hecho")) ? { user: (who && ctx.person(who)?.id) || null, externo: (who && !ctx.person(who) && ctx.externo(who)?.id) || null } : undefined;
+      lines.push({ doneBy, serviceItemId: c.item.id, code: c.item.code, categoryCode: c.cat.code, prefix: c.cat.prefix, name: c.item.name, detail: null, unit: c.item.unit, pricingMode: c.item.pricingMode, basePrice: c.item.basePrice, factor: c.item.pricingMode === "ciclo" ? factor : 1, quantity: q, hours: round2((c.item.hours ?? 0) * q), amount: lineAmount({ basePrice: c.item.basePrice, quantity: q, pricingMode: c.item.pricingMode }, factor) });
+    }
+    if (code) itemRows.delete(code);
     const pct = urgency ? ctx.s.urgency[urgency].pct : 0;
-    const computed = round2(lines.reduce((a, l) => a + l.amount, 0) * (1 + pct / 100));
+    const computed = round2(lines.reduce((a, l) => a + l.amount, 0) * (1 + pct / 100) + (extra ?? 0));
     const finalPrice = price ?? (lines.length ? computed : null);
     if (!lines.length && ctx.custom && finalPrice != null) {
       lines.push({ serviceItemId: ctx.custom.item.id, code: ctx.custom.item.code, categoryCode: ctx.custom.cat.code, prefix: ctx.custom.cat.prefix, name: ctx.custom.item.name, detail: title, unit: ctx.custom.item.unit, pricingMode: "fijo", basePrice: round2(finalPrice / (1 + pct / 100)), factor: 1, quantity: 1, hours: 0, amount: round2(finalPrice / (1 + pct / 100)) });
@@ -377,6 +448,7 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     else if (itemError) it.error = itemError;
     else if (!due) it.error = "Fecha de entrega no válida";
     else if (price === undefined) it.error = "Precio no válido";
+    else if (extra === undefined) it.error = "Adicional no válido";
     else if (finalPrice == null) it.error = "Falta el precio o los ítems";
     else if (!urgency) it.error = `Urgencia «${urgencyRaw}» no válida`;
     else if (!status) it.error = `Estado «${statusRaw}» no válido`;
@@ -393,6 +465,7 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
       lines,
       data: {
         title,
+        complexityExtra: price == null ? (extra ?? 0) : 0,
         cycle,
         course: get(r, "Curso") || null,
         professor: get(r, "Profesor") || null,
@@ -411,11 +484,15 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     });
   }
 
+  for (const [code, rows] of itemRows) {
+    for (const { line } of rows) items.push({ sheet: CONTINGENCY.items, line, label: code || "(sin código)", action: "", error: code ? `${code} no está en «${CONTINGENCY.jobs}»` : "Falta el código del trabajo" });
+  }
+
   const known = (code: string) => ctx.jobByCode.has(code) || newJobs.has(code);
   if (mode === "contingencia") {
     const rows = (sheets[CONTINGENCY.statuses]?.rows ?? []).map((x) => ({ ...x, at: parseDateTime(get(x.values, "Fecha y hora")) })).sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0));
     for (const { line, values: r, at } of rows) {
-      const code = get(r, "Código").toUpperCase().replace(/\s/g, "");
+      const code = codeOf(get(r, "Código"));
       const raw = get(r, "Nuevo estado");
       const status = parseStatus(raw);
       const it: PlanItem = { sheet: CONTINGENCY.statuses, line, label: code, action: `Cambiar a ${status ? STATUS_LABEL[status] : raw}` };
@@ -428,12 +505,14 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     }
   }
   for (const { line, values: r } of sheets[paySheet]?.rows ?? []) {
-    const code = get(r, "Código del trabajo").toUpperCase().replace(/\s/g, "");
+    const code = codeOf(get(r, "Código del trabajo"));
     const amount = parseMoney(get(r, "Monto"));
     const methodRaw = get(r, "Medio");
     const method = parseMethod(methodRaw);
     const paidAt = parseDateTime(get(r, "Fecha"), "12:00");
-    const payKind = normalizeText(get(r, "Tipo")).startsWith("devol") ? "devolucion" : "pago";
+    const type = normalizeText(get(r, "Tipo"));
+    const payKind = type.startsWith("devol") ? "devolucion" : "pago";
+    const label = payKind === "devolucion" ? "Devolución" : type.startsWith("adel") ? "Adelanto" : "Pago";
     const it: PlanItem = { sheet: paySheet, line, label: code, action: `Registrar ${payKind === "devolucion" ? "devolución" : "pago"} de S/ ${amount ?? "?"}` };
     items.push(it);
     if (!known(code)) it.error = `No existe el trabajo ${code}`;
@@ -441,7 +520,7 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     else if (!paidAt) it.error = "Fecha no válida";
     else if (!method) it.error = `Medio «${methodRaw}» no válido`;
     if (it.error || !amount || !paidAt || !method) continue;
-    ops.push({ kind: "payment", code, amount, paidAt, method, operationNumber: get(r, "Número de operación") || null, payKind, reason: get(r, "Motivo") || null, who: get(r, "Quién lo registró", "Registrado por") });
+    ops.push({ kind: "payment", code, amount, paidAt, method, operationNumber: get(r, "Número de operación") || null, payKind, label, reason: get(r, "Motivo") || null, who: get(r, "Quién lo registró", "Registrado por") });
   }
 
   return { items, ops, errors: items.filter((i) => i.error).length };
@@ -490,7 +569,7 @@ export async function applyPlan(plan: ImportPlan, meta: { userId: string; mode: 
     q.push(
       db.insert(jobs).values({ id, code, year: y, seq, clientId: cId, ...op.data, originalDueAt: op.data.dueAt, takenAt: taken, parentJobId: parent, origin, createdById: meta.userId, finishedAt: op.data.status === "finalizado" ? op.data.dueAt : null }),
     );
-    op.lines.forEach((l, i) => q.push(db.insert(jobItems).values({ jobId: id, ...l, sortOrder: i, ...(["terminado", "en_revision", "finalizado"].includes(op.data.status) ? { doneAt: op.data.dueAt, doneById: op.data.responsibleId, doneByExternoId: op.data.externoId } : {}) })));
+    op.lines.forEach(({ doneBy, ...l }, i) => q.push(db.insert(jobItems).values({ jobId: id, ...l, sortOrder: i, ...(["terminado", "en_revision", "finalizado"].includes(op.data.status) ? { doneAt: op.data.dueAt, doneById: op.data.responsibleId, doneByExternoId: op.data.externoId } : doneBy ? { doneAt: new Date(), doneById: doneBy.user, doneByExternoId: doneBy.externo } : {}) })));
   }
   if (last !== (counter?.last ?? ctx.s.codeStart - 1)) q.push(db.insert(jobCounters).values({ year, last }).onConflictDoUpdate({ target: jobCounters.year, set: { last: sql`greatest(${jobCounters.last}, ${last})` } }));
 
@@ -504,7 +583,7 @@ export async function applyPlan(plan: ImportPlan, meta: { userId: string; mode: 
     if (op.kind === "payment") {
       const id = ctx.jobByCode.get(op.code)?.id ?? jobId.get(op.code)!;
       const by = ctx.person(op.who);
-      q.push(db.insert(payments).values({ jobId: id, kind: op.payKind, amount: op.amount, paidAt: op.paidAt, method: op.method, operationNumber: op.operationNumber, reason: op.reason, label: op.payKind === "devolucion" ? "devolución" : "pago", origin, createdById: by?.id ?? meta.userId }));
+      q.push(db.insert(payments).values({ jobId: id, kind: op.payKind, amount: op.amount, paidAt: op.paidAt, method: op.method, operationNumber: op.operationNumber, reason: op.reason, label: op.label, origin, createdById: by?.id ?? meta.userId }));
     }
   }
   const counts = { clientes: clientId.size, trabajos: created.length, pagos: plan.ops.filter((o) => o.kind === "payment").length, estados: plan.ops.filter((o) => o.kind === "status").length };
