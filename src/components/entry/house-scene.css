@@ -1,0 +1,93 @@
+.house-scene {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1.9;
+  perspective: 1100px;
+}
+
+.house-scene-stage {
+  /* Projected pendant in the static, non-WebGL fallback. */
+  --lamp-x: 51.7%;
+  --lamp-y: 31.09%;
+  /* Follow the wave from the lamp to the garden in both directions. */
+  --fixture-progress: var(--entry-lamps);
+  --lamp-fade: clamp(0, calc(var(--fixture-progress) / .28), 1);
+  --room-fade: clamp(0, calc((var(--fixture-progress) - .16) / .42), 1);
+  --entrance-fade: clamp(0, calc((var(--fixture-progress) - .36) / .4), 1);
+  --garden-fade: clamp(0, calc((var(--fixture-progress) - .56) / .44), 1);
+  --lamp-power: var(--lamp-fade);
+  --room-power: var(--room-fade);
+  --entrance-power: var(--entrance-fade);
+  --garden-power: var(--garden-fade);
+  --room-mask: radial-gradient(ellipse 23% 13% at 56% 25%, #000 57%, transparent),
+               radial-gradient(ellipse 25% 13% at 57% 57%, #000 63%, transparent);
+  --entrance-mask: radial-gradient(ellipse 30% 15% at 40% 75%, #000 60%, transparent);
+  --garden-mask: radial-gradient(ellipse 11% 8% at 18% 69%, black 22%, transparent),
+                 radial-gradient(ellipse 21% 6% at 60% 86%, black 38%, transparent);
+  position: absolute;
+  top: 50%;
+  width: 100%;
+  aspect-ratio: 11 / 7;
+  translate: 0 -50%;
+}
+
+:root[data-theme="light"] .house-scene-stage {
+  --fixture-progress: calc(1 - var(--entry-lamps));
+  --lamp-power: calc(1 - var(--lamp-fade));
+  --room-power: calc(1 - var(--room-fade));
+  --entrance-power: calc(1 - var(--entrance-fade));
+  --garden-power: calc(1 - var(--garden-fade));
+}
+
+.house-render {
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* The expanding front crosses the walls at the same radius as the surrounding sky.
+   The unlit exposure remains visible after switch-off, until daylight returns. */
+.house-night-exposure {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mask-image: radial-gradient(circle at var(--lamp-x) var(--lamp-y),
+    var(--night-inside) calc(var(--entry-wave-edge) - var(--entry-wave-feather)),
+    var(--night-outside) var(--entry-wave-edge));
+}
+.house-render-unlit { filter: brightness(.47) saturate(.73); }
+.house-render-lamp {
+  mask-image: radial-gradient(ellipse 7% 9% at var(--lamp-x) var(--lamp-y), black 22%, transparent 98%);
+  opacity: var(--lamp-power);
+}
+.house-lamp-source {
+  position: absolute;
+  left: var(--lamp-x);
+  top: var(--lamp-y);
+  translate: -50% -50%;
+  width: 7.5%;
+  aspect-ratio: 1.25;
+  pointer-events: none;
+  background: radial-gradient(ellipse closest-side, #ffedc58c 0 7%, #ffc97359 23%, #ffa64b20 54%, transparent);
+  mix-blend-mode: screen;
+  opacity: calc(var(--lamp-power) * (1 - var(--entry-night)));
+}
+.house-render-rooms {
+  mask-image: var(--room-mask);
+  opacity: var(--room-power);
+}
+.house-render-entrance {
+  mask-image: var(--entrance-mask);
+  opacity: var(--entrance-power);
+}
+.house-render-night {
+
+  /* The full night image also contains the lamp and room lights. */
+  opacity: min(var(--lamp-power), var(--garden-power));
+}
+.house-render-garden {
+  mask-image: var(--garden-mask);
+  opacity: var(--garden-power);
+}
+
+.house-scene-stage canvas { position: absolute; width:100%; height:100%; inset:0; }

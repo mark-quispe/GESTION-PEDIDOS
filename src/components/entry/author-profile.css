@@ -1,0 +1,65 @@
+html:has(.author-profile[open]) { overflow: hidden; }
+.entry-navigation .author-trigger {
+  cursor: pointer;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--entry-secondary);
+}
+.author-trigger:hover { color: var(--entry-link); }
+.author-profile {
+  margin: auto;
+  width: min(532px, 94vw);
+  max-height: 92dvh;
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  background: var(--entry-surface);
+  color: var(--entry-ink);
+  overscroll-behavior: contain;
+  font: 15px/1.45 var(--font-work-sans), sans-serif;
+  letter-spacing: -.02em;
+  box-shadow: 0 24px 80px #0003;
+}
+.author-profile::backdrop { background: rgb(0 0 0 / 46%); backdrop-filter: blur(6px); }
+.author-profile article { padding: 0 20px 24px; }
+.author-profile header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 28px;
+  min-height: 58px;
+  background: var(--entry-surface);
+  font-size: 14px;
+}
+.author-profile strong { font-weight: 550; }
+.author-profile header button { cursor: pointer; display: grid; place-items: center; width: 44px; height: 44px; }
+.author-profile img { width: 100%; height: auto; border-radius: 7px; }
+.entry-page .author-profile h2 { margin: 20px 0 8px; font-size: 25px; font-weight: 550; }
+.author-profile p + p { margin-top: 12px; color: var(--entry-secondary); }
+.author-profile article > a { color: var(--entry-link); gap: 4px; margin-top: 4px; }
+.entry-page .author-profile h3 { font-size: 15px; margin: 14px 0 8px; }
+.author-profile li {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  gap: 10px;
+  align-items: center;
+  padding-block: 10px;
+  border-top: 1px solid var(--entry-line);
+  font-size: 13px;
+}
+.author-profile li span { color: var(--entry-muted); }
+@media (max-width: 600px) {
+  .entry-navigation .author-trigger { font-size: 13px; text-transform: capitalize; }
+  .author-trigger span { display: none; }
+  .author-profile header a:first-child { display: inline-flex; }
+}
+@media (max-width: 460px) {
+  .author-profile li { grid-template-columns: auto 1fr auto; row-gap: 2px; }
+  .author-profile li span:first-of-type { grid-area: 2 / 2 / 3 / 4; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .author-profile[open] { animation: profile-in 220ms ease-out; }
+}
+@keyframes profile-in { from { opacity: 0; transform: translateY(10px); } }
