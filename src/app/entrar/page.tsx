@@ -66,15 +66,18 @@ export default async function EntryPage({ searchParams }: PageProps<"/entrar">) 
     <div className="entry-page" id="inicio">
       <a className="entry-skip" href="#contenido">Saltar al contenido</a>
       <header className="entry-header entry-wrap" data-exposure-zone="">
-        <a href="#inicio" data-exposure-zone="" className="entry-brand" aria-label={`${s.studioName}, inicio`}>
+        <a href="#inicio" className="entry-brand" aria-label={`${s.studioName}, inicio`}>
           {s.logoUrl ? <Image unoptimized src={s.logoUrl} alt="" width={42} height={42} /> : <BrandMark size={42} />}
           <span><strong>{s.studioName}</strong><small>Arquitectura y diseño</small></span>
         </a>
-        <nav data-exposure-zone="" className="entry-navigation" aria-label="Navegación principal">
+        <nav className="entry-navigation" aria-label="Navegación principal">
           <a href="#inicio">Inicio</a>
           <a href="#servicios">Servicios</a>
           <AuthorProfile />
           <a href="#pedidos">Contacto</a>
+          <div className="entry-lighting">
+            <ThemeToggle transitionStyle="architecture" />
+          </div>
         </nav>
       </header>
 
@@ -99,9 +102,6 @@ export default async function EntryPage({ searchParams }: PageProps<"/entrar">) 
           </div>
           <div className="entry-hero-foot entry-wrap" data-exposure-zone="">
             <a className="entry-explore" data-exposure-zone="" href="#servicios"><span><ArrowDown size={15} /></span>Explorar los servicios</a>
-            <div className="entry-lighting" data-exposure-zone="">
-              <ThemeToggle transitionStyle="architecture" />
-            </div>
           </div>
         </section>
 

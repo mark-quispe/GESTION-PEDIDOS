@@ -21,12 +21,12 @@ function FloorPlan() {
       <g fill="none" stroke="currentColor">
         <path opacity=".4" strokeDasharray="10 6 2 6" d="M110 28V512M330 28V512M710 28V512M56 70H764M56 316H764M56 470H764"/>
         <path d="M110 43H710M105 48l10-10M325 48l10-10M705 48l10-10M78 70V470M73 75l10-10M73 475l10-10"/>
-        <path fill="white" stroke="none" d="M110 70H710V470H110Z"/>
+        <path fill="var(--entry-surface)" stroke="none" d="M110 70H710V470H110Z"/>
         <path strokeWidth="8" d="M710 270V70H110V470H330V190M395 215H640M330 215H110M504 70V215"/>
-        <path stroke="#5082a3" strokeWidth="3" d="M330 470H710V270M330 465H710V270"/>
+        <path stroke="var(--entry-muted)" strokeWidth="3" d="M330 470H710V270M330 465H710V270"/>
         <path d="M380 470v-50a50 50 0 0 1 50 50M143 256h70v180h-70zM178 420V274l-6 8m6-8 6 8"/>
         {Array.from({length:15},(_,i)=><path key={i} d={`M143 ${266+i*11}h70`}/>)}
-        <g fill="#eef1f4">
+        <g fill="var(--desk)">
           <rect x="514" y="315" width="150" height="48" rx="5"/>
           <rect x="514" y="315" width="150" height="11" rx="4"/>
           <rect x="544" y="388" width="90" height="30" rx="4"/>
@@ -75,7 +75,8 @@ export function StudioViewer() {
       const {top,height} = node.getBoundingClientRect();
       if (top > innerHeight || top + height < 0) setManual(null);
       const distance = height - node.firstElementChild!.clientHeight;
-      if (distance > 0) setStep(Math.max(0,Math.min(3,Math.floor((innerHeight*.06-top)/distance*4))));
+      const pin = parseFloat(getComputedStyle(node.firstElementChild!).top) || 0;
+      if (distance > 0) setStep(Math.max(0,Math.min(3,Math.floor((pin-top)/distance*4))));
     };
     update();
     window.addEventListener("scroll",update,{passive:true});
@@ -95,7 +96,6 @@ export function StudioViewer() {
     <section id="modelo" className="bim entry-wrap" ref={section} aria-labelledby="bim-title">
       <div className="bim-pin" data-exposure-zone="">
         <header><h2 id="bim-title">Del concepto al modelo.</h2>
-          <p>Explora la casa desde el primer plano hasta el render final.</p>
         </header>
         <div className="bim-window">
           <div className="bim-bar"><Cuboid size={20}/> Casa Patio <span>/</span> Arquitectura

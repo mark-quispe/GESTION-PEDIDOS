@@ -91,11 +91,12 @@ export function ServiceStack({ categories }: { categories: Category[] }) {
     };
     const measure = () => {
       const height = panel.offsetHeight;
-      const enabled = !mouse.matches && !reduced.matches && categories.length > 1 && height < innerHeight - 20;
+      const header = rail.closest(".entry-page")?.querySelector("header")?.offsetHeight ?? 0;
+      const enabled = !mouse.matches && !reduced.matches && categories.length > 1 && height < innerHeight - header - 20;
       stride.current = enabled ? Math.round(Math.min(220, innerHeight * .22)) : 0;
       rail.toggleAttribute("data-guided", enabled);
       rail.style.setProperty("--travel", Math.max(0, categories.length - 1) * stride.current + "px");
-      rail.style.setProperty("--pin", Math.round((innerHeight - height) / 2) + "px");
+      rail.style.setProperty("--pin", Math.round((innerHeight + header - height) / 2) + "px");
       update();
     };
     const observer = new ResizeObserver(measure);
