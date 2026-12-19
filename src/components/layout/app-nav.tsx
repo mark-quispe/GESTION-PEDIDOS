@@ -341,7 +341,7 @@ export function MobileTabs({ user, studioName, system }: { user: NavUser; studio
                 {showAdmin && system && <SystemCard status={system} />}
               </div>
               <footer className="flex items-center justify-between gap-2">
-                <ThemeToggle mobile />
+                <ThemeToggle />
                 <form action={logout}>
                   <button type="submit" className="press flex h-11 items-center gap-2 px-2 text-sm font-medium">
                     <LogOut size={17} /> Salir
