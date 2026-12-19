@@ -523,3 +523,17 @@
   .jobs-preview > div:first-child p { margin-bottom: 6px; overflow-wrap: anywhere; }
   .jobs-preview h2 { font-size: 20px; overflow-wrap: anywhere; }
 }
+
+@container (max-width: 330px) {
+  .jobs-preview .preview-overview { grid-template-columns: 1fr; gap: 6px; }
+  .jobs-preview .preview-overview > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 10px 12px;
+    min-height: 48px;
+  }
+  .jobs-preview .preview-overview h3 { margin: 0; }
+}
