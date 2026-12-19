@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { enterDev } from "@/actions/session";
+import { VIEW_COOKIE } from "@/lib/auth-guard";
 import { connection } from "next/server";
 import { ArrowDown, ArrowUpRight, Box, ClipboardPlus, FileSearch, MessageCircle, PencilRuler, Ruler } from "lucide-react";
 import { asc, eq } from "drizzle-orm";
-import { db } from "@/db";
+import { db, isLocalDb } from "@/db";
 import { users } from "@/db/schema";
 import { devLoginEnabled, SIN_ACCESO_COOKIE } from "@/auth";
 import { StaffAccess } from "@/components/entry/staff-access";
@@ -18,6 +20,26 @@ import { SOCIAL_LABEL, SocialIcon, socialHref, type SocialKey } from "@/componen
 import { getTarifario } from "@/lib/queries/catalog";
 import { getSettings } from "@/lib/settings";
 import "@/components/entry/entry-skin.css";
+
+async function localAdminAvailable() {
+  if (process.env.NODE_ENV !== "development" || !isLocalDb) return false;
+  const host = (await headers()).get("host") ?? "";
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)) return false;
+  const account = await db.query.users.findFirst({
+    where: eq(users.email, "mark@estudio.test"),
+    columns: { active: true, roles: true },
+  });
+  return account?.active && account.roles.includes("admin");
+}
+
+async function enterLocalAdmin() {
+  "use server";
+  if (!(await localAdminAvailable())) throw new Error("Acceso local no disponible");
+  (await cookies()).delete(VIEW_COOKIE);
+  const data = new FormData();
+  data.set("email", "mark@estudio.test");
+  await enterDev(data);
+}
 
 export const metadata: Metadata = {
   title: "Acceso al estudio",
@@ -77,6 +99,11 @@ export default async function EntryPage({ searchParams }: PageProps<"/entrar">) 
           <a href="#pedidos">Contacto</a>
           <div className="entry-lighting">
             <ThemeToggle transitionStyle="architecture" />
+            {await localAdminAvailable() && (
+              <form action={enterLocalAdmin}>
+                <button className="entry-dev-admin" type="submit" title="Entrar como admin de prueba">Admin</button>
+              </form>
+            )}
           </div>
         </nav>
       </header>

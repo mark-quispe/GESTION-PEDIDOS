@@ -288,7 +288,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
           <p className="mt-1.5 text-[15px] text-muted">Todos los trabajos del estudio, organizados por estado y entrega.</p>
         </header>
 
-        <div className="jobs-kpis grid grid-cols-2 gap-3.5 lg:grid-cols-5">
+        <div className="jobs-kpis grid grid-cols-2 gap-3.5 xl:grid-cols-5">
           {kpis.map((k, i) => (
             <button
               key={k.k}

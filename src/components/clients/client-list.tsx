@@ -53,7 +53,7 @@ export function ClientList({ rows }: { rows: ClientRow[] }) {
   }, [visible]);
 
   return (
-    <section ref={entryRef} aria-label="Lista de clientes" className={cn("clients-directory flex min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-2xl border bg-surface md:sticky md:top-5 md:h-[calc(100dvh-40px)]", onDetail && "hidden md:flex")}>
+    <section ref={entryRef} aria-label="Lista de clientes" className={cn("clients-directory flex min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-2xl border bg-surface lg:sticky lg:top-5 lg:h-[calc(100dvh-40px)]", onDetail && "hidden xl:flex")}>
       <header className="flex flex-col gap-3.5 border-b px-4 pt-4 pb-4 md:px-5 md:pt-6">
         <div className="flex items-end justify-between">
           <div>

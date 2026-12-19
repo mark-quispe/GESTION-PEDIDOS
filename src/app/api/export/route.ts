@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
   } else {
     const t = { clientes: tables.includes("clientes"), trabajos: tables.includes("trabajos"), pagos: tables.includes("pagos") };
     data = await buildDataWorkbook(await loadExportData(range, t), { lists: await loadSheetLists() });
-    name = `pedidos-${todayLima()}.xlsx`;
+    name = `pedidos-${range.from && range.from === range.to ? range.from : todayLima()}.xlsx`;
   }
   await audit({ entity: "configuracion", entityId: "exportacion", action: "descargar", summary: `descargó ${name}`, after: { ...range, tables }, userId: user.id });
   return new NextResponse(new Uint8Array(data), {

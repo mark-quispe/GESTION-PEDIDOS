@@ -142,7 +142,7 @@ export function HomeBoard({ d, canTake, admin }: { d: Dashboard; canTake: boolea
 
           <WeekAgenda week={d.week} />
 
-          <div className="kpi-row grid min-h-0 flex-1 gap-5 md:grid-cols-2">
+          <div className="kpi-row home-split grid min-h-0 flex-1 gap-5">
             <DonePanel d={d} admin={admin} />
             <Panel icon={<Clock className="size-6 text-danger" />} title="Atrasados" count={d.late.length} countTone="danger" className="min-h-[200px]">
               {d.late.length === 0 && <Empty>Nada atrasado. Bien ahí.</Empty>}
@@ -392,12 +392,12 @@ function DonePanel({ d, admin }: { d: Dashboard; admin: boolean }) {
     ...(admin && d.money ? [{ k: "pagos" as const, label: "Pagos hoy", n: d.money.todayCount }] : []),
   ];
   return (
-    <section className="enter flex min-h-[200px] flex-col overflow-hidden rounded-xl border bg-surface">
+    <section className="home-done-panel enter flex min-h-[200px] flex-col overflow-hidden rounded-xl border bg-surface">
       <header className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-3">
         <span className="hidden size-6 shrink-0 place-items-center 2xl:grid">
           {tab === "finalizados" ? <CircleCheck className="size-6 text-success" /> : tab === "cobrar" ? <Coins className="size-6 text-warning" /> : <Coins className="size-6 text-muted" />}
         </span>
-        <Segmented<DoneTab> label="Qué ver" value={tab} onChange={(next) => {
+        <Segmented<DoneTab> label="Qué ver" className="home-done-segments" value={tab} onChange={(next) => {
           if (tab === next) return;
           setDirection(tabs.findIndex((item) => item.k === next) > tabs.findIndex((item) => item.k === tab) ? 1 : -1);
           setTab(next);

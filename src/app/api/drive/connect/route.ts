@@ -20,6 +20,6 @@ export async function GET(request: NextRequest) {
     prompt: "consent",
     state,
   });
-  if (user.email) params.set("login_hint", user.email);
+  if (user.email && !user.email.endsWith(".test")) params.set("login_hint", user.email);
   return NextResponse.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
 }

@@ -112,7 +112,7 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
           </D.Close>
         </header>
 
-        <div className="payment-layout scroll-thin grid min-h-0 flex-1 gap-5 overflow-y-auto px-5 pb-5 md:grid-cols-[minmax(0,1fr)_310px]">
+        <div className="payment-layout scroll-thin grid min-h-0 flex-1 gap-5 overflow-y-auto px-5 pb-5 lg:grid-cols-[minmax(0,1fr)_310px]">
           <div className="flex min-w-0 flex-col gap-4">
             <Block icon={<FileText strokeWidth={1.6} />} title="Trabajo">
               <div data-field="payJob" className="relative rounded-lg">
@@ -480,18 +480,18 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
                   </span>
                 </p>
               </div>
-              <dl className="grid grid-cols-3 gap-6 text-center md:border-l md:border-line md:pl-6">
+              <dl className="grid grid-cols-3 gap-3 text-center sm:gap-6 md:border-l md:border-line md:pl-6">
                 <div>
                   <dt className="text-[14px] text-muted">Precio</dt>
-                  <dd className="mt-1 text-[20px] font-semibold tabular-nums">{formatMoney(m.total)}</dd>
+                  <dd className="mt-1 text-[17px] font-semibold tabular-nums sm:text-[20px]">{formatMoney(m.total)}</dd>
                 </div>
                 <div>
                   <dt className="text-[14px] text-muted">Pagado</dt>
-                  <dd className="mt-1 text-[20px] font-semibold tabular-nums">{formatMoney(m.paid)}</dd>
+                  <dd className="mt-1 text-[17px] font-semibold tabular-nums sm:text-[20px]">{formatMoney(m.paid)}</dd>
                 </div>
                 <div>
                   <dt className="text-[14px] text-muted">{over > 0 ? "Pagado de más" : "Pendiente"}</dt>
-                  <dd className={cn("mt-1 text-[20px] font-semibold tabular-nums", (over > 0 || m.pending > 0) && "text-warning")}>{formatMoney(over > 0 ? over : m.pending)}</dd>
+                  <dd className={cn("mt-1 text-[17px] font-semibold tabular-nums sm:text-[20px]", (over > 0 || m.pending > 0) && "text-warning")}>{formatMoney(over > 0 ? over : m.pending)}</dd>
                 </div>
               </dl>
             </div>
@@ -579,8 +579,8 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
               <p className="flex items-center gap-2.5 text-[18px] font-semibold">
                 <Coins className="size-5 text-muted" strokeWidth={1.6} /> Detalles de la devolución
               </p>
-              <div className="grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_1fr_1fr_1fr] lg:items-end">
-                <div>
+              <div className="grid gap-3 sm:grid-cols-3 sm:items-end lg:grid-cols-[minmax(0,1.2fr)_1fr_1fr_1fr] lg:items-end">
+                <div className="sm:col-span-3 lg:col-span-1">
                   <p className="mb-2 text-[14px] text-muted">Monto a devolver</p>
                   <div data-field="refundAmount" className="rounded-lg">
                     <Stepper label="Monto a devolver" value={amount} prefix="S/" step={1} decimals={2} max={m.paid} onChange={(v) => (setCustom(true), setAmount(v))} className="h-12 bg-bg/60" />

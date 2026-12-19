@@ -1,0 +1,366 @@
+.del-board {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  --del-accent: #b4c1d1;
+  --del-active: rgb(180 193 209 / 12%);
+  --del-edge: #647386;
+}
+:root[data-theme="light"] .del-board {
+  --del-accent: #007aff;
+  --del-active: #eaf3ff;
+  --del-edge: #c1dbff;
+}
+.del-board .design-page {
+  container: deleted / inline-size;
+}
+.del-board .design-card {
+  padding: 0;
+}
+.del-board, .del-dialog {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.del-board button, .del-dialog button {
+  cursor: pointer;
+}
+.del-board svg, .del-dialog svg {
+  flex-shrink: 0;
+}
+.del-board .design-page-actions {
+  width: min(390px, 100%);
+}
+.del-search, .del-action, .del-sort, .del-dialog footer button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-weight: 500;
+}
+.del-search {
+  height: 42px;
+  width: 100%;
+  padding: 0 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.del-search input {
+  min-width: 0;
+  flex: 1;
+  color: var(--fg);
+}
+.del-search input::placeholder {
+  color: var(--muted);
+}
+.del-board .del-search input:focus-visible {
+  outline: none;
+}
+.del-search:focus-within {
+  border-color: var(--info);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 14%, transparent);
+}
+.del-search button {
+  padding: 8px;
+  margin-right: -7px;
+}
+.del-board .del-filters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 8px;
+  gap: 6px;
+}
+.del-filter {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  border-radius: 11px;
+  padding: 15px clamp(10px, 1.4cqw, 24px);
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.del-filter strong {
+  color: var(--fg);
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+.del-filter[aria-pressed="true"] {
+  color: var(--fg);
+  border-color: var(--del-edge);
+  background: var(--del-active);
+}
+.del-filter[aria-pressed="true"] :is(svg, strong) {
+  color: var(--del-accent);
+}
+.del-results {
+  --del-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, .9fr) 144px;
+  --del-inset: clamp(18px, 2.2cqw, 40px);
+}
+.del-board .del-results h2 {
+  margin: 0;
+  color: var(--fg);
+  font-size: 16px;
+  letter-spacing: -.015em;
+}
+.del-results h2 span {
+  margin-left: 6px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.del-sort {
+  justify-self: end;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--fg-2);
+}
+.del-head, .del-row {
+  display: grid;
+  grid-template-columns: var(--del-columns);
+  align-items: center;
+  gap: 20px;
+  padding-inline: 10px;
+  text-align: left;
+}
+.del-head, .del-list {
+  margin-inline: calc(var(--del-inset) - 10px);
+}
+.del-head {
+  color: var(--muted);
+  font-size: 13px;
+  padding-block: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.del-list {
+  padding-block: 5px 10px;
+}
+.del-list li + li {
+  border-top: 1px solid var(--line);
+}
+.del-row {
+  width: 100%;
+  position: relative;
+  border-radius: 12px;
+  padding-block: 16px;
+  overflow-wrap: anywhere;
+  color: var(--fg-2);
+}
+.del-record {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.del-icon {
+  flex: none;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--hover);
+  color: var(--fg-2);
+  place-items: center;
+}
+.del-title {
+  display: flex;
+  align-items: baseline;
+  gap: 2px 8px;
+  flex-wrap: wrap;
+}
+.del-title strong {
+  color: var(--fg);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -.015em;
+}
+.del-title small, .del-muted, .del-sub, .del-actor time, .del-caption {
+  font-size: 13px;
+  color: var(--muted);
+}
+.del-actor time, .del-sub {
+  display: block;
+  margin-top: 2px;
+}
+.del-caption {
+  display: none;
+}
+.del-action {
+  min-height: 36px;
+  color: var(--fg);
+  justify-self: end;
+  padding-inline: 12px;
+}
+.del-empty {
+  padding: 36px 16px 48px;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 12px;
+  color: var(--muted);
+}
+.del-empty button {
+  color: var(--info);
+  font-weight: 500;
+}
+.del-row:focus-visible, .del-sort:hover, .del-filter[aria-pressed="false"][data-hover-priority] {
+  background: var(--hover);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .del-row, .del-filter {
+    transition: scale 220ms cubic-bezier(.32,.72,0,1), opacity 220ms, background-color 150ms, box-shadow 220ms;
+  }
+  :root:not([data-scroll-active]) .del-list:not(:focus-within) .del-row[data-hover-priority] {
+    background: var(--hover);
+    scale: 1.02;
+    z-index: 1;
+    box-shadow: 0 10px 28px rgb(0 0 0 / 18%);
+  }
+  :root:not([data-scroll-active]) .del-list:not(:focus-within):has([data-hover-priority]) .del-row:not([data-hover-priority]) {
+    opacity: .25;
+  }
+  :root:not([data-scroll-active]) .del-filter[data-hover-priority] {
+    scale: 1.025;
+  }
+}
+.del-dialog.modal {
+  --surface: #171718;
+  --border: rgb(255 255 255 / 10%);
+  --line: rgb(255 255 255 / 8%);
+  max-height: calc(100dvh - 24px);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--fg);
+  border-color: var(--border);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+:root[data-theme="light"] .del-dialog {
+  --surface: #fff;
+  --border: #d8dee8;
+  --hover: #edf1f7;
+  --line: #e2e7ef;
+  --fg: #111418;
+  --fg-2: #303946;
+  --muted: #566174;
+  box-shadow: 0 24px 72px rgb(16 24 40 / 20%), 0 8px 24px rgb(16 24 40 / 10%);
+}
+.del-dialog > :is(header,footer) {
+  border-color: var(--line);
+  flex-shrink: 0;
+  background: var(--surface);
+}
+.del-effect {
+  margin-top: 16px;
+  color: var(--fg-2);
+  line-height: 1.5;
+}
+.del-dialog > .scroll-thin {
+  padding-block: 20px;
+}
+.del-dialog dl {
+  margin-top: 18px;
+}
+.del-dialog dl > div {
+  display: grid;
+  grid-template-columns: minmax(90px, 30%) minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+  gap: 12px;
+  padding-block: 9px;
+}
+.del-dialog dt {
+  color: var(--muted);
+}
+.del-dialog [role="alert"] {
+  margin-top: 10px;
+  color: var(--danger);
+}
+.del-dialog footer button {
+  padding: 0 14px;
+  min-height: 40px;
+}
+.del-dialog button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+.del-dialog button:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+
+@container deleted (max-width: 980px) {
+  .del-filter {
+    grid-template-columns: auto 1fr;
+    gap: 6px;
+    font-size: 12px;
+    padding: 12px;
+  }
+  .del-filter strong {
+    grid-column: 1 / -1;
+  }
+}
+@container deleted (max-width: 810px) {
+  .del-board .design-page-actions {
+    width: 100%;
+  }
+  .del-results { --del-columns: minmax(0, 1.5fr) minmax(0, 1fr) 116px; }
+  .del-head {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .del-head > span { display: none; }
+  .del-reason {
+    grid-area: 2 / 1 / 3 / -1;
+    font-size: 13px;
+  }
+  .del-caption { display: block; }
+  .del-reason .del-caption { color: var(--muted); }
+  .del-row { gap: 8px 14px; }
+}
+@container deleted (max-width: 650px) {
+  .del-board .del-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .del-filter, .del-filter strong {
+    grid-column: auto;
+  }
+  .del-filter {
+    grid-template-columns: auto 1fr auto;
+    padding: 10px;
+  }
+  .del-filter:first-child { grid-column: 1 / -1; }
+  .del-filter strong { font-size: 19px; }
+  .del-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    padding-block: 14px;
+  }
+  .del-record, .del-reason { grid-column: 1 / -1; }
+  .del-actor { font-size: 13px; }
+  .del-action { padding-inline: 10px; min-height: 44px; }
+  .del-sort { min-height: 44px; }
+  .del-results > header { padding-block: 12px; gap: 6px; }
+  .del-board .del-results h2 { font-size: 14px; }
+  .del-search { font-size: 16px; height: 44px; }
+  .del-filter { min-height: 44px; }
+}
+@container deleted (max-width: 379px) {
+  .del-filter:not(:first-child) svg { display: none; }
+  .del-filter:not(:first-child) { grid-template-columns: 1fr auto; padding: 8px 5px; }
+}
+@media (max-width: 639px) {
+  .del-dialog > :is(header,footer) { padding-inline: 16px; }
+  .del-dialog > .scroll-thin { padding-inline: 12px; }
+  .del-dialog footer button { min-height: 44px; padding-inline: 10px; }
+}

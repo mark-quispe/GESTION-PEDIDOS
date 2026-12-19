@@ -229,12 +229,12 @@ export function AgendaBoard({
           )}
 
           <section className="agenda-calendar enter flex min-w-0 flex-col rounded-xl border bg-surface" style={{ "--i": 2 } as React.CSSProperties}>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-6">
               <div>
                 <h2 className="text-[22px] font-semibold tracking-[-0.01em]">{mes ? `${monthName[0].toUpperCase()}${monthName.slice(1)} ${center.slice(0, 4)}` : thisWeek ? "Esta semana" : "Semana"}</h2>
                 <p className="mt-1 text-[15px] text-muted">{mes ? `${rows.length} entrega${rows.length === 1 ? "" : "s"} en el mes` : fRangeLong(days[0], days[6])}</p>
               </div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button type="button" onClick={() => setLateOpen(true)} className="summary-color inline-flex h-11 items-center gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 text-sm font-medium text-danger"><AlarmClock className="size-4" />Atrasados · {late.length}</button>
                 <CalendarViewControl value={activeView} onChange={(next) => {
                   startViewTransition(() => {
