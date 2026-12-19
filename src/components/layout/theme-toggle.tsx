@@ -89,34 +89,37 @@ function navigateOptions(event: KeyboardEvent<HTMLButtonElement>, index: number,
 }
 
 /** RF-54: selector de tres iconos (claro, oscuro, sistema). */
-export function ThemeToggle({ className, transitionStyle = "ink" }: { className?: string; transitionStyle?: "ink" | "architecture" }) {
+export function ThemeToggle({ className, mobile = false, transitionStyle = "ink" }: { mobile?: boolean; className?: string; transitionStyle?: "ink" | "architecture" }) {
   const [pref, setPref] = useState<ThemePref | null>(null);
 
   const architecture = transitionStyle === "architecture";
-  const options = architecture ? SCENE_OPTIONS : OPTIONS;
+  const options = architecture || mobile ? SCENE_OPTIONS : OPTIONS;
 
   useLayoutEffect(() => {
     const sync = () => {
       const saved = readPref(architecture);
-      setPref(saved);
+      setPref(mobile ? resolveTheme(saved) : saved);
       apply(saved);
     };
     sync();
     const onStorage = (event: StorageEvent) => {
       if (event.key === THEME_KEY || event.key === null) {
         const saved = readPref(architecture);
-        setPref(saved);
+        setPref(mobile ? resolveTheme(saved) : saved);
         apply(saved, architecture);
       }
     };
-    const onLocalChange = () => setPref(readPref(architecture));
+    const onLocalChange = () => {
+      const saved = readPref(architecture);
+      setPref(mobile ? resolveTheme(saved) : saved);
+    };
     window.addEventListener("theme-preference", onLocalChange);
     window.addEventListener("storage", onStorage);
     return () => {
       window.removeEventListener("theme-preference", onLocalChange);
       window.removeEventListener("storage", onStorage);
     };
-  }, [architecture]);
+  }, [architecture, mobile]);
 
   useEffect(() => {
     if (pref !== "system") return;
@@ -140,7 +143,7 @@ export function ThemeToggle({ className, transitionStyle = "ink" }: { className?
     <div role="radiogroup" aria-label={architecture ? "Iluminación de la escena" : "Tema"} className={cn(architecture ? "entry-theme-toggle" : "inline-flex gap-0.5 rounded-lg border p-[3px]", className)}>
       {options.map(({ value, label, sceneLabel, icon: Icon }, index) => {
         const active = pref === value;
-        const name = architecture ? sceneLabel : label;
+        const name = architecture || mobile ? sceneLabel : label;
         return (
           <button
             key={value}
@@ -160,6 +163,7 @@ export function ThemeToggle({ className, transitionStyle = "ink" }: { className?
           >
             <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
             {architecture && <span className="entry-theme-label">{name}</span>}
+            {mobile && <span>{name}</span>}
           </button>
         );
       })}
