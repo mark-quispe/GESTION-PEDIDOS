@@ -225,6 +225,9 @@
   }
   .jobs-skin .jobs-kpis > button[data-hover-priority] { flex-grow: 1.7; }
   .jobs-skin .jobs-kpis > button > svg { flex-shrink: 0; }
+  /* Mark, 18/12: en 1280 el número no se corta; «Último trabajo» cede el espacio y recorta su título. */
+  .jobs-skin .jobs-kpis > button { min-width: max-content; }
+  .jobs-skin .jobs-kpis > a { flex: 1.3 1 0; min-width: 210px; }
 }
 .jobs-skin .jobs-group-content {
   display: grid;
@@ -483,4 +486,15 @@
   :root:not([data-hover-muted]) .jobs-skin .jobs-take-inline:not(:disabled):not([data-taken]) {
     animation: jobs-take-pulse 1400ms ease-in-out infinite;
   }
+}
+
+/* Mark, 18/12 (iPad): el resumen se acomoda a su propio ancho, no al de la pantalla.
+   Angosto: estado/prioridad/pago/asignado en 2 columnas y las cifras una debajo de otra, sin cortarse. */
+.jobs-master .jobs-preview { container-type: inline-size; }
+@container (max-width: 540px) {
+  .jobs-preview .preview-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 520px) {
+  .jobs-preview .preview-metrics { grid-template-columns: minmax(0, 1fr); }
+  .jobs-preview .preview-metrics > div { min-height: 0; }
 }

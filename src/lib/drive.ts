@@ -115,6 +115,17 @@ async function json<T>(res: Response, what: string): Promise<T> {
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     console.error(`Drive: ${what} falló`, res.status, text);
+    // Solo mensajes controlados de la aplicación llegan al historial del estudio.
+    if (/"reason"\s*:\s*"storageQuotaExceeded"/.test(text)) {
+      throw new DriveError("Drive se quedó sin espacio. Libera espacio y vuelve a intentarlo.");
+    }
+    if (res.status === 429 || /"reason"\s*:\s*"(userRateLimitExceeded|rateLimitExceeded)"/.test(text)) {
+      throw new DriveError("Drive limitó las solicitudes. Espera unos minutos y vuelve a intentarlo.");
+    }
+    if (/"reason"\s*:\s*"(insufficientFilePermissions|insufficientPermissions)"/.test(text)) {
+      throw new DriveError(`Faltan permisos para ${what}. Revisa el acceso a la carpeta en Drive.`);
+    }
+    if (res.status >= 500) throw new DriveError("Drive tuvo un error temporal. Vuelve a intentarlo en unos minutos.");
     throw new DriveError(`Drive no pudo ${what}.`);
   }
   return (await res.json()) as T;

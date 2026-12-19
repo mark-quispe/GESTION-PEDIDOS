@@ -30,6 +30,8 @@ const securityHeaders = [
 // depende de la sesión y así evitamos envolver cada lectura de sesión en <Suspense>.
 const nextConfig: NextConfig = {
   allowedDevOrigins: ["127.0.0.1"],
+  // Planillas de hasta 4 MB más el encabezado multipart. La acción valida el tamaño del archivo.
+  experimental: { serverActions: { bodySizeLimit: 4 * 1024 * 1024 + 20 * 1024 } },
   // PGlite (base local de desarrollo) trae su propio WebAssembly: no se empaqueta.
   serverExternalPackages: ["@electric-sql/pglite"],
   turbopack: {

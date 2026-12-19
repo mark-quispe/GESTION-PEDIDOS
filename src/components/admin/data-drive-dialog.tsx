@@ -22,7 +22,11 @@ export function DataDriveDialog({ children }: { children: ReactNode }) {
           onEscapeKeyDown={(event) => { if (pickerOpen) event.preventDefault(); }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-node="drive"]')?.focus());
+            requestAnimationFrame(() => {
+              if (!document.querySelector(".data-drive-dialog")) {
+                document.querySelector<HTMLButtonElement>('[data-node="drive"]')?.focus({ preventScroll: true });
+              }
+            });
           }}
         >
           <header className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-6 py-5">

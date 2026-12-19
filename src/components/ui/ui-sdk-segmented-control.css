@@ -75,3 +75,25 @@
   .sdk-segmented-control { border: 1px solid ButtonText; }
   .sdk-segmented-indicator { border: 1px solid Highlight; }
 }
+
+/* Mark, 18/12 (iPad y celular): si las opciones no caben, ninguna se monta sobre otra.
+   Cada opción conserva el ancho de su texto y el selector se desliza de lado, sin barra visible. */
+.sdk-segmented-control:not([data-orientation="vertical"]) {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.sdk-segmented-control::-webkit-scrollbar { display: none; }
+.sdk-segmented-control:not([data-orientation="vertical"]) > .sdk-segmented-item:not([data-icon-only]) { min-width: max-content; }
+.sdk-segmented-control:not([data-orientation="vertical"]) > .sdk-segmented-item:focus-visible { outline-offset: -2px; }
+/* Con solo dos opciones no hace falta deslizar: el texto baja a una segunda línea. */
+.sdk-segmented-control:not([data-orientation="vertical"]):not(:has(> .sdk-segmented-item:nth-of-type(3))) > .sdk-segmented-item:not([data-icon-only]) {
+  min-width: 0;
+  height: auto;
+  min-height: 40px;
+  padding-block: 6px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+}

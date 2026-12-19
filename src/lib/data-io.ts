@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db, batch } from "@/db";
 import {
   auditLog,
@@ -21,7 +21,7 @@ import {
 import { audit } from "@/lib/audit";
 import { addDays, limaInstant, todayLima, yearLima } from "@/lib/dates";
 import { METHODS, METHOD_LABEL, STATUS_LABEL, URGENCIES, URGENCY_LABEL, academicTermFor, cycleFactor, formatPhone, jobCode, lineAmount, normalizePhone, normalizeText, round2 } from "@/lib/domain";
-import { deleteFile, ensureBackupsFolder, getFile, listChildren, uploadSpreadsheet } from "@/lib/drive";
+import { deleteFile, DriveError, ensureBackupsFolder, getFile, listChildren, uploadSpreadsheet } from "@/lib/drive";
 import { getSettings } from "@/lib/settings";
 import { CONTINGENCY, PAYMENT_TYPES, buildContingencyWorkbook, buildDataWorkbook, type ExportData, type SheetLists, type SheetRow } from "@/lib/sheets";
 
@@ -40,13 +40,13 @@ export async function countExport(range: ExportRange = {}) {
   const [c, j, p] = await Promise.all([
     db.select({ n: sql<number>`count(*)::int` }).from(clients).where(and(isNull(clients.deletedAt), inDays(clients.createdAt, range))),
     db.select({ n: sql<number>`count(*)::int` }).from(jobs).where(and(isNull(jobs.deletedAt), inDays(jobs.createdAt, range))),
-    db.select({ n: sql<number>`count(*)::int` }).from(payments).where(and(isNull(payments.deletedAt), inDays(payments.paidAt, range))),
+    db.select({ n: sql<number>`count(*)::int` }).from(payments).where(and(isNull(payments.deletedAt), isNull(payments.voidedAt), inDays(payments.paidAt, range))),
   ]);
   return { clientes: c[0].n, trabajos: j[0].n, pagos: p[0].n };
 }
 
 function inDays(col: typeof clients.createdAt | typeof jobs.createdAt | typeof payments.paidAt, r: ExportRange) {
-  return and(r.from ? gte(col, limaInstant(r.from)) : undefined, r.to ? lte(col, limaInstant(addDays(r.to, 1))) : undefined);
+  return and(r.from ? gte(col, limaInstant(r.from)) : undefined, r.to ? lt(col, limaInstant(addDays(r.to, 1))) : undefined);
 }
 
 export async function loadExportData(range: ExportRange = {}, tables: ExportTables = { clientes: true, trabajos: true, pagos: true }): Promise<Partial<ExportData>> {
@@ -181,7 +181,25 @@ async function lastCodes() {
 }
 
 /** RF-32 y RF-33: respaldo diario en «Respaldos» (30 días) y la única planilla de contingencia. */
-export async function runBackup() {
+export async function runBackup(userId: string | null = null) {
+  try {
+    return await createBackup(userId);
+  } catch (error) {
+    // lastBackupAt conserva la fecha de la última copia correcta.
+    const reason = error instanceof DriveError ? error.message
+      : error instanceof Error && error.name === "TimeoutError" ? "Se agotó el tiempo de espera. Vuelve a intentarlo."
+      : error instanceof TypeError && error.message === "fetch failed" ? "No se pudo establecer la conexión. Revisa la red y vuelve a intentarlo."
+      : "El sistema no identificó la causa. Revisa el registro del servidor antes de reintentar.";
+    await audit({
+      entity: "configuracion", entityId: "respaldo", action: "respaldo_fallido",
+      after: { reason },
+      summary: userId ? "falló el respaldo manual" : "falló el respaldo automático", userId,
+    }).catch((e) => console.error("No se pudo registrar el intento de respaldo", e));
+    throw error;
+  }
+}
+
+async function createBackup(userId: string | null) {
   const today = todayLima();
   const folderId = await ensureBackupsFolder();
   const backup = await uploadSpreadsheet({ name: `Respaldo ${today}`, parentId: folderId, data: await buildDataWorkbook(await loadExportData(), {
@@ -216,7 +234,14 @@ export async function runBackup() {
   const existing = contingencyId ? await getFile(contingencyId) : null;
   if (existing && !existing.trashed) await uploadSpreadsheet({ name: "Planilla de contingencia", data: contingency, fileId: existing.id });
   else contingencyId = (await uploadSpreadsheet({ name: "Planilla de contingencia", parentId: folderId, data: contingency })).id;
-  await db.update(settings).set({ driveContingencyFileId: contingencyId, lastBackupAt: new Date(), lastBackupOk: true }).where(eq(settings.id, 1));
+  await batch([
+    db.update(settings).set({ driveContingencyFileId: contingencyId, lastBackupAt: new Date(), lastBackupOk: true }).where(eq(settings.id, 1)),
+    audit({
+      entity: "configuracion", entityId: "respaldo", action: "respaldo", userId,
+      summary: userId ? "hizo un respaldo a mano" : "se completó el respaldo automático",
+      after: { backupId: backup.id },
+    }),
+  ]);
   return { backupId: backup.id, removed };
 }
 
@@ -227,7 +252,25 @@ export async function listBackups() {
   return files
     .map((f) => ({ id: f.id, name: f.name, day: /(\d{4}-\d{2}-\d{2})/.exec(f.name)?.[1] ?? null, link: f.webViewLink ?? `https://docs.google.com/spreadsheets/d/${f.id}`, createdAt: f.createdTime ?? null }))
     .filter((f) => f.day)
-    .sort((a, b) => b.day!.localeCompare(a.day!));
+    .sort((a, b) => b.day!.localeCompare(a.day!) || (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+}
+
+/** Incluye los fallos aunque no se haya creado el archivo en Drive. */
+export async function backupActivity() {
+  const events = await db.select({
+    at: auditLog.createdAt, action: auditLog.action, after: auditLog.after, userId: auditLog.userId,
+  }).from(auditLog).where(and(
+    eq(auditLog.entity, "configuracion"), eq(auditLog.entityId, "respaldo"),
+    inArray(auditLog.action, ["respaldo", "respaldo_fallido"]),
+    gte(auditLog.createdAt, limaInstant(addDays(todayLima(), -30))),
+  )).orderBy(desc(auditLog.createdAt));
+  return events.map((event) => ({
+    at: event.at.toISOString(),
+    manual: !!event.userId,
+    failed: event.action === "respaldo_fallido",
+    reason: (event.after as { reason?: string } | null)?.reason ?? null,
+    fileId: (event.after as { backupId?: string } | null)?.backupId ?? null,
+  })).filter((event) => event.failed || event.fileId);
 }
 
 /* ---------- Lectura de lo escrito a mano ---------- */
@@ -342,7 +385,7 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     else if (whatsapp.length !== 9) it.error = "WhatsApp no válido (9 dígitos)";
     else if (newClients.has(whatsapp)) it.error = "WhatsApp repetido en el archivo";
     else if (ctx.clientByWhatsapp.has(whatsapp)) {
-      it.action = "Ya existe: se usa el registrado (RF-36)";
+      it.action = "Cliente existente · Se conserva su ficha";
       continue;
     }
     if (it.error) continue;

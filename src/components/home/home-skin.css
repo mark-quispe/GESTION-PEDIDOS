@@ -235,3 +235,24 @@
     opacity: .25;
   }
 }
+
+/* Mark, 18/12 (iPad): Por cobrar | Finalizados | Pagos hoy no se montan cuando la casilla es angosta.
+   Se compacta según el ancho de la casilla y, si aun así no cabe, se desliza de lado en vez de encimarse. */
+.home-done-panel > header { container-type: inline-size; }
+@container (max-width: 420px) {
+  .home-done-segments > .sdk-segmented-item { padding-inline: 10px; gap: 5px; font-size: 13px; }
+}
+@container (max-width: 330px) {
+  .home-done-segments > .sdk-segmented-item { padding-inline: 8px; gap: 4px; }
+}
+
+/* Mark, 18/12: Por cobrar y Atrasados van lado a lado solo si la columna tiene espacio para los dos
+   (pantallas anchas). En iPad y laptops de 1280 se apilan y nada se recorta. Las cifras de arriba
+   dejan que su nombre baje a una segunda línea en vez de terminar en «…». */
+.left-col { container-type: inline-size; }
+@container (min-width: 720px) {
+  .home-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 760px) {
+  .left-col > .kpi-row:first-child > a .truncate { white-space: normal; text-overflow: clip; }
+}

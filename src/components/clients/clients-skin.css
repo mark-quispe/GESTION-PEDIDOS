@@ -207,3 +207,11 @@
   font-size: 12px;
   gap: 4px;
 }
+
+/* Mark, 18/12 (celular): en dos columnas angostas el monto no se corta; el ícono pasa arriba
+   y el detalle (códigos pendientes) baja de línea en vez de terminar en «…». */
+@media (max-width: 479px) {
+  .clients-skin .client-kpi { flex-direction: column; align-items: flex-start; }
+  .clients-skin .client-kpi > span:last-child { width: 100%; }
+  .clients-skin .client-kpi > span:last-child > span:last-child { white-space: normal; }
+}

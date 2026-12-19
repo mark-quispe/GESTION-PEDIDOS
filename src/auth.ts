@@ -8,8 +8,9 @@ import { users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { authConfig } from "./auth.config";
 
-/** Acceso de prueba: solo en desarrollo o si se enciende a propósito (nunca en producción real). */
-export const devLoginEnabled = process.env.NODE_ENV === "development" || process.env.ENABLE_DEV_LOGIN === "1";
+/** Acceso de prueba: solo en desarrollo o si se enciende a propósito fuera de Vercel.
+ * En Vercel (VERCEL=1) nunca se activa, aunque alguien ponga ENABLE_DEV_LOGIN. */
+export const devLoginEnabled = !process.env.VERCEL && (process.env.NODE_ENV === "development" || process.env.ENABLE_DEV_LOGIN === "1");
 /** RF-53 y RNF-20: la demo tiene su interruptor y viene apagada; solo se enciende en su propio despliegue. */
 export const demoEnabled = process.env.DEMO_ENABLED === "1";
 export const googleEnabled = !!(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET);
@@ -40,7 +41,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
     // RF-01: solo nombre y correo. El permiso de Drive es aparte (RF-22).
     ...(googleEnabled ? [Google] : []),
-    Credentials({
+    // Los accesos de prueba y de demo solo existen donde están encendidos: en producción ni se registran.
+    ...(devLoginEnabled ? [Credentials({
       id: "dev",
       name: "Acceso de prueba",
       credentials: { email: {} },
@@ -51,8 +53,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         await logLogin(u.id, "acceso de prueba");
         return { id: u.id, name: u.name, email: u.email };
       },
-    }),
-    Credentials({
+    })] : []),
+    ...(demoEnabled ? [Credentials({
       id: "demo",
       name: "Demo",
       credentials: {},
@@ -64,7 +66,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         await audit({ entity: "sesion", entityId: u.id, action: "entrar", summary: "demo", userId: u.id });
         return { id: u.id, name: u.name, email: u.email, demo: true };
       },
-    }),
+    })] : []),
   ],
   callbacks: {
     ...authConfig.callbacks,

@@ -1,14 +1,39 @@
 "use client";
 import { Segmented } from "@/components/ui/segmented";
 
+import { DesignPage } from "./design-page";
+import { useEntryStagger } from "@/lib/use-entry-stagger";
+import { useHoverPriority } from "@/lib/use-hover-priority";
+import "./history-board.css";
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { Check, Download, Search } from "lucide-react";
+import { useState, useRef, useLayoutEffect } from "react";
+import {
+  Check,
+  Download,
+  Search,
+  ArrowLeftRight,
+  Tags,
+  Wallet,
+  Trash2,
+  UserRoundCheck,
+  ListChecks,
+  KeyRound,
+  Users,
+  History,
+  ChevronRight,
+  LockKeyhole,
+  ChevronDown,
+  SlidersHorizontal,
+  RotateCcw,
+  X,
+  ArrowRight,
+  Undo2,
+} from "lucide-react";
 import type { JobStatus } from "@/db/schema";
 import type { HistoryGroup, HistoryRow } from "@/lib/queries/history";
-import { STATUS_LABEL, firstName, initials, normalizeText } from "@/lib/domain";
-import { addDays, dayKey, timeLima, todayLima, weekdayLong } from "@/lib/dates";
-import { cn, formatMoney } from "@/lib/utils";
+import { STATUS_LABEL, initials, normalizeText } from "@/lib/domain";
+import { addDays, dayKey, timeLima, todayLima, weekdayLong, dayLabel, dayMonth, limaInstant } from "@/lib/dates";
+import { formatMoney } from "@/lib/utils";
 
 const GROUPS: { g: HistoryGroup; label: string }[] = [
   { g: "estados", label: "Estados" },
@@ -23,24 +48,24 @@ const GROUPS: { g: HistoryGroup; label: string }[] = [
 type Range = "hoy" | "7d" | "mes";
 const DANGER = new Set(["anular", "eliminar", "anular_pago"]);
 
-function dayTitle(day: string) {
-  const t = todayLima();
-  const d = new Date(`${day}T12:00:00-05:00`);
-  const rest = `${weekdayLong(d)} ${Number(day.slice(8))}`.toUpperCase();
-  if (day === t) return `HOY · ${rest}`;
-  if (day === addDays(t, -1)) return `AYER · ${rest}`;
-  return rest;
-}
-
 /** Lo que va a la derecha: el cambio de valor, si lo hay. */
 function change(r: HistoryRow): { from?: string; to: string; danger?: boolean } | null {
   const b = (r.before ?? {}) as Record<string, unknown>;
   const a = (r.after ?? {}) as Record<string, unknown>;
-  if (typeof a.status === "string") return { from: typeof b.status === "string" ? STATUS_LABEL[b.status as JobStatus] : undefined, to: STATUS_LABEL[a.status as JobStatus], danger: a.status === "cancelado" };
-  if (typeof a.price === "number" && typeof b.price === "number" && a.price !== b.price) return { from: formatMoney(b.price), to: formatMoney(a.price) };
-  if (typeof a.amount === "number" && typeof b.amount === "number") return { from: formatMoney(b.amount), to: formatMoney(a.amount) };
-  if (typeof a.basePrice === "number" && typeof b.basePrice === "number") return { from: formatMoney(b.basePrice), to: formatMoney(a.basePrice) };
-  if (Array.isArray(a.roles) && Array.isArray(b.roles)) return { from: b.roles.join(" + "), to: a.roles.join(" + ") };
+  if (typeof a.status === "string")
+    return {
+      from: typeof b.status === "string" ? STATUS_LABEL[b.status as JobStatus] : undefined,
+      to: STATUS_LABEL[a.status as JobStatus],
+      danger: a.status === "cancelado",
+    };
+  if (typeof a.price === "number" && typeof b.price === "number" && a.price !== b.price)
+    return { from: formatMoney(b.price), to: formatMoney(a.price) };
+  if (typeof a.amount === "number" && typeof b.amount === "number")
+    return { from: formatMoney(b.amount), to: formatMoney(a.amount) };
+  if (typeof a.basePrice === "number" && typeof b.basePrice === "number")
+    return { from: formatMoney(b.basePrice), to: formatMoney(a.basePrice) };
+  if (Array.isArray(a.roles) && Array.isArray(b.roles))
+    return { from: b.roles.join(" + "), to: a.roles.join(" + ") };
   if (r.group === "pagos") {
     const m = r.summary.match(/S\/\s?[\d.,]+/);
     if (m) return { to: m[0] };
@@ -48,123 +73,349 @@ function change(r: HistoryRow): { from?: string; to: string; danger?: boolean } 
   return null;
 }
 
-/** RF-21: Historial, igual al Design final. No se puede editar ni borrar. */
-export function HistoryBoard({ rows }: { rows: HistoryRow[] }) {
-  const [range, setRange] = useState<Range>("7d");
-  const [off, setOff] = useState<HistoryGroup[]>(["accesos"]);
-  const [who, setWho] = useState<string[]>([]);
-  const [q, setQ] = useState("");
+const rangeLength = { hoy: 1, "7d": 7, mes: 31 };
+const groupIcons = {
+  estados: ArrowLeftRight,
+  precios: Tags,
+  pagos: Wallet,
+  eliminados: Trash2,
+  tomados: UserRoundCheck,
+  items: ListChecks,
+  accesos: KeyRound,
+  otros: Users,
+};
+const countLabel = (n: number) => (n === 1 ? "1 registro" : n + " registros");
 
+function dayTitle(day: string) {
   const t = todayLima();
-  const from = range === "hoy" ? t : range === "7d" ? addDays(t, -6) : addDays(t, -30);
-  const inRange = rows.filter((r) => dayKey(r.at) >= from);
-  const term = normalizeText(q);
-  const searched = term ? inRange.filter((r) => normalizeText(`${r.jobCode ?? ""} ${r.clientName ?? ""} ${r.summary}`).includes(term)) : inRange;
-  const shown = searched.filter((r) => !off.includes(r.group) && (!who.length || who.includes(r.userId ?? "")));
+  const d = limaInstant(day, "12:00");
+  const prefix = day === t ? "Hoy · " : day === addDays(t, -1) ? "Ayer · " : "";
+  const title = prefix + weekdayLong(d) + " " + dayMonth(d);
+  return title.charAt(0).toUpperCase() + title.slice(1);
+}
 
-  const people = useMemo(() => {
-    const m = new Map<string, { id: string; name: string; n: number }>();
-    for (const r of searched.filter((r) => !off.includes(r.group))) {
-      const k = r.userId ?? "";
-      m.set(k, { id: k, name: r.userName, n: (m.get(k)?.n ?? 0) + 1 });
-    }
-    return [...m.values()].sort((a, b) => b.n - a.n);
-  }, [searched, off]);
+function slotOf(row: HistoryRow, hourly: boolean) {
+  return hourly ? timeLima(row.at).slice(0, 2) : dayKey(row.at);
+}
 
-  const days = useMemo(() => {
-    const m = new Map<string, HistoryRow[]>();
-    for (const r of shown) m.set(dayKey(r.at), [...(m.get(dayKey(r.at)) ?? []), r]);
-    return [...m.entries()];
-  }, [shown]);
-
+function Activity({
+  rows,
+  range,
+  from,
+  selected,
+  onSelect,
+}: {
+  rows: HistoryRow[];
+  range: Range;
+  from: string;
+  selected: string;
+  onSelect: (slot: string) => void;
+}) {
+  const hourly = range === "hoy";
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const slot = slotOf(row, hourly);
+    counts.set(slot, (counts.get(slot) ?? 0) + 1);
+  }
+  const peak = Math.max(1, ...counts.values());
+  const bins = Array.from({ length: hourly ? 24 : rangeLength[range] }, (_, i) => {
+    const slot = hourly ? String(i).padStart(2, "0") : addDays(from, i);
+    const label = hourly ? slot + ":00" : dayLabel(slot);
+    const caption = hourly ? slot + ":00 – " + slot + ":59" : dayTitle(slot);
+    return { slot, label, caption, n: counts.get(slot) ?? 0 };
+  });
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[18px] [&_*]:leading-[normal]">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="font-mono text-[11px] text-muted">11 · Historial</p>
-          <h1 className="mt-2 mb-1 text-[32px] font-medium tracking-[-0.025em]">Historial</h1>
-          <p className="text-sm text-muted">Quién cambió qué y cuándo. No se puede editar ni borrar.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <label className="flex h-9 w-[240px] items-center gap-2 rounded-md border bg-bg px-3 text-[13px] focus-within:border-muted">
-            <Search className="size-3.5 text-faint" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Código o cliente" aria-label="Buscar en el historial" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint" />
-          </label>
-          <a href={`/api/export?tablas=historial&desde=${from}`} className="press inline-flex h-10 items-center gap-2 rounded-md border bg-surface px-3.5 text-sm font-medium">
-            <Download className="size-4" /> Exportar
-          </a>
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1 flex-col gap-7 lg:flex-row">
-        <aside className="flex shrink-0 flex-col gap-[22px] lg:w-[230px]">
-          <div>
-            <p className="font-mono text-[11px] text-muted">FECHAS</p>
-            <Segmented<Range> label="Fechas" value={range} onChange={setRange} className="mt-2" options={[
-              { value: "hoy", label: "Hoy" },
-              { value: "7d", label: "7 días" },
-              { value: "mes", label: "Mes" },
-            ]} />
-          </div>
-          <div>
-            <p className="font-mono text-[11px] text-muted">QUÉ</p>
-            <div className="mt-1.5">
-              {GROUPS.map(({ g, label }) => {
-                const on = !off.includes(g);
-                const n = searched.filter((r) => r.group === g).length;
-                return (
-                  <label key={g} className={cn("flex cursor-pointer items-center justify-between py-[7px] text-sm", on ? "text-fg" : "text-muted")}>
-                    <span className="flex items-center gap-2.5">
-                      <input type="checkbox" className="sr-only" checked={on} onChange={() => setOff((o) => (on ? [...o, g] : o.filter((x) => x !== g)))} />
-                      <span className={cn("grid size-[15px] place-items-center rounded-[4px] border transition-colors", on ? "border-fg bg-fg text-bg" : "border-[#4a4a4a]")}>{on && <Check className="size-2.5" strokeWidth={3.5} />}</span>
-                      {label}
-                    </span>
-                    <span className="font-mono text-[11px] text-faint">{n}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-          <div>
-            <p className="font-mono text-[11px] text-muted">QUIÉN</p>
-            <div className="mt-1.5">
-              {people.map((p) => {
-                const on = who.includes(p.id);
-                return (
-                  <button
-                    key={p.id}
-                    onClick={() => setWho((w) => (on ? w.filter((x) => x !== p.id) : [...w, p.id]))}
-                    aria-pressed={on}
-                    className={cn("flex w-full items-center justify-between rounded-md py-1.5 text-left text-sm transition-colors", who.length && !on ? "text-muted" : "text-fg")}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <span className={cn("grid size-[22px] shrink-0 place-items-center rounded-full border bg-line text-[7px] font-semibold", on && "border-fg")}>{initials(p.name)}</span>
-                      {p.name}
-                    </span>
-                    <span className="font-mono text-[11px] text-faint">{p.n}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </aside>
-
-        <div className="flex min-w-0 flex-1 flex-col gap-2 lg:overflow-y-auto lg:pr-1">
-          {days.length === 0 && <p className="mt-1.5 rounded-lg border border-dashed px-4 py-12 text-center text-[13px] text-muted">No hay cambios con estos filtros.</p>}
-          {days.map(([day, list]) => (
-            <div key={day} className="flex flex-col gap-2">
-              <p className="mt-1.5 font-mono text-[11px] text-muted">{dayTitle(day)}</p>
-              {list.map((r) => (
-                <Entry key={r.id} r={r} />
-              ))}
-            </div>
-          ))}
-        </div>
+    <section className="design-card hist-activity" aria-label="Actividad del periodo">
+      <div>
+        <h2>Actividad</h2>
+        <strong>{rows.length}</strong>
+        <p>
+          {rows.length === 1 ? "registro" : "registros"} {hourly ? "hoy" : "en el periodo"}
+        </p>
       </div>
-    </div>
+      <div className="hist-bins" data-range={range}>
+        {bins.map(({ slot, label, caption, n }, i) => (
+          <button
+            type="button"
+            key={slot}
+            aria-pressed={selected === slot}
+            aria-label={caption + ", " + countLabel(n)}
+            onClick={() => onSelect(selected === slot ? "" : slot)}
+          >
+            <span
+              className="hist-bar"
+              style={{ height: n ? Math.max(3, (46 * n) / peak) : 0 }}
+              data-peak={n === peak}
+            >
+              {n > 0 && <span className="hist-count">{n}</span>}
+            </span>
+            <span className="hist-label">
+              {range === "7d" ? label : hourly ? (i % 3 ? "" : slot + "h") : i % 5 ? "" : slot.slice(8)}
+            </span>
+            <span className="hist-hint" aria-hidden="true">
+              {caption} · {countLabel(n)}
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
+export function HistoryBoard({ rows, demo }: { rows: HistoryRow[]; demo: boolean }) {
+  const today = todayLima();
+  const [range, setRange] = useState<Range>(() => {
+    const start = addDays(today, -6);
+    const week = rows.filter((r) => r.group !== "accesos" && dayKey(r.at) >= start);
+    return week.length && week.every((r) => dayKey(r.at) === today) ? "hoy" : "7d";
+  });
+  const [off, setOff] = useState<HistoryGroup[]>(["accesos"]);
+  const [who, setWho] = useState<string[]>([]);
+  const [q, setQ] = useState("");
+  const [slot, setSlot] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const feed = useRef<HTMLDivElement>(null);
+  useHoverPriority(root, ".hist-entry, .hist-option");
+  useEntryStagger(root, ".design-card, .hist-entry", ".design-card");
+
+  const from = addDays(today, 1 - rangeLength[range]);
+  const term = normalizeText(q.trim());
+  const matches = rows.filter(
+    (r) =>
+      dayKey(r.at) >= from &&
+      (!term ||
+        normalizeText([r.jobCode, r.jobTitle, r.clientName, r.userName, r.summary].join(" ")).includes(term)),
+  );
+  const active = matches.filter((r) => !off.includes(r.group));
+  const filtered = active.filter((r) => !who.length || who.includes(r.userId ?? ""));
+  const shown = slot ? filtered.filter((r) => slotOf(r, range === "hoy") === slot) : filtered;
+  const days = new Map<string, HistoryRow[]>();
+  for (const r of shown) {
+    const day = dayKey(r.at);
+    if (!days.has(day)) days.set(day, []);
+    days.get(day)!.push(r);
+  }
+  const people = new Map<string, { name: string; n: number }>();
+  for (const r of active) {
+    const id = r.userId ?? "";
+    people.set(id, { name: r.userName, n: (people.get(id)?.n ?? 0) + 1 });
+  }
+  // Keep a zero-result selection reachable after a search or date change.
+  for (const id of who) {
+    if (!people.has(id))
+      people.set(id, { name: rows.find((r) => (r.userId ?? "") === id)?.userName ?? "Sistema", n: 0 });
+  }
+  const defaultFilters = off.length === 1 && off[0] === "accesos" && !who.length;
+  const reset = () => {
+    setOff(["accesos"]);
+    setWho([]);
+    setSlot("");
+    setQ("");
+  };
+  useLayoutEffect(() => {
+    feed.current?.scrollTo(0, 0);
+  }, [range, off, who, term, slot]);
+
+  return (
+    <div className="hist-board" ref={root}>
+      <DesignPage
+        title="Historial"
+        description={
+          <>
+            {from !== today && dayMonth(limaInstant(from, "12:00")) + " – "}
+            {dayMonth(limaInstant(today, "12:00"))} {today.slice(0, 4)}
+            <span className="hist-readonly">
+              <LockKeyhole size={13} /> Solo lectura
+            </span>
+          </>
+        }
+        actions={
+          <>
+            <Segmented<Range>
+              label="Periodo"
+              value={range}
+              onChange={(v) => {
+                setRange(v);
+                setSlot("");
+              }}
+              options={[
+                { value: "hoy", label: "Hoy" },
+                { value: "7d", label: "7 días" },
+                { value: "mes", label: "31 días" },
+              ]}
+            />
+            {!demo && (
+              <a
+                className="hist-export"
+                title="Descargar todo el periodo, sin los filtros de la lista"
+                href={`/api/export?tablas=historial&desde=${from}`}
+              >
+                <Download size={16} />{" "}
+                <span>
+                  Exportar<span className="hist-period"> periodo</span>
+                </span>
+              </a>
+            )}
+          </>
+        }
+      >
+        <Activity rows={filtered} range={range} from={from} selected={slot} onSelect={setSlot} />
+        <div className="hist-layout">
+          <aside className="design-card hist-filters" data-open={filtersOpen}>
+            <div className="hist-heading">
+              <h2>Filtros</h2>
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                aria-controls="hist-options"
+                className="hist-mobile"
+                onClick={() => setFiltersOpen(!filtersOpen)}
+              >
+                <SlidersHorizontal size={16} />
+                Filtros
+                <ChevronDown size={16} />
+              </button>
+              <button type="button" className="hist-reset" disabled={defaultFilters && !slot && !q} onClick={reset}>
+                <RotateCcw size={13} />
+                Restablecer
+              </button>
+            </div>
+            <div id="hist-options" className="scroll-thin">
+              <div className="hist-section">
+                <h3>Tipo de cambio</h3>
+                <button type="button" onClick={() => setOff(off.length ? [] : GROUPS.map((x) => x.g))}>
+                  {off.length ? "Todos" : "Ninguno"}
+                </button>
+              </div>
+              {GROUPS.map(({ g, label }) => {
+                const on = !off.includes(g);
+                return (
+                  <div key={g} className="hist-option">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        className="sr-only"
+                        onChange={() => setOff(on ? [...off, g] : off.filter((x) => x !== g))}
+                      />
+                      <span className="hist-checkbox">{on && <Check size={13} strokeWidth={3} />}</span>
+                      {label}
+                      <small>{matches.filter((r) => r.group === g).length}</small>
+                    </label>
+                    <button
+                      type="button"
+                      className="hist-only"
+                      aria-label={"Solo " + label}
+                      onClick={() => setOff(GROUPS.map((x) => x.g).filter((x) => x !== g))}
+                    >
+                      Solo
+                    </button>
+                  </div>
+                );
+              })}
+              <div className="hist-section">
+                <h3>Personas</h3>
+                {who.length > 0 && (
+                  <button type="button" onClick={() => setWho([])}>
+                    Todas
+                  </button>
+                )}
+              </div>
+              {[...people]
+                .sort((a, b) => b[1].n - a[1].n)
+                .map(([id, p]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className="hist-option hist-person"
+                    aria-pressed={who.includes(id)}
+                    onClick={() => setWho(who.includes(id) ? who.filter((x) => x !== id) : [...who, id])}
+                  >
+                    <span>{initials(p.name)}</span>
+                    {p.name}
+                    <small>{p.n}</small>
+                  </button>
+                ))}
+              {!people.size && <p className="hist-none">Sin coincidencias</p>}
+            </div>
+          </aside>
+          <section className="design-card hist-list">
+            <div className="hist-heading">
+              <h2>
+                Registro <span aria-live="polite">{shown.length}</span>
+              </h2>
+              {slot && (
+                <button
+                  type="button"
+                  className="hist-slot"
+                  onClick={() => setSlot("")}
+                  aria-label="Volver al periodo completo"
+                >
+                  {range === "hoy" ? slot + ":00 – " + slot + ":59" : dayLabel(slot)} <X size={14} />
+                </button>
+              )}
+              <div className="hist-search">
+                <Search size={17} />
+                <input
+                  ref={search}
+                  aria-label="Buscar en el historial"
+                  placeholder="Buscar en el historial"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setQ("");
+                  }}
+                />
+                {q && (
+                  <button
+                    type="button"
+                    aria-label="Borrar búsqueda"
+                    onClick={() => {
+                      setQ("");
+                      search.current?.focus();
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="hist-feed scroll-thin" ref={feed}>
+              {!shown.length && (
+                <div className="hist-empty">
+                  <History size={28} />
+                  <p>
+                    {defaultFilters && !slot && !q
+                      ? "Sin actividad visible en este periodo."
+                      : "No hay registros con estos filtros."}
+                  </p>
+                  {(!defaultFilters || slot || q) && (
+                    <button type="button" onClick={reset}>
+                      Restablecer filtros
+                    </button>
+                  )}
+                </div>
+              )}
+              {[...days].map(([day, list]) => (
+                <section key={day}>
+                  <h3>
+                    {dayTitle(day)}
+                    <span>{countLabel(list.length)}</span>
+                  </h3>
+                  {list.map((r) => (
+                    <Entry key={r.id} r={r} />
+                  ))}
+                </section>
+              ))}
+            </div>
+          </section>
+        </div>
+      </DesignPage>
+    </div>
+  );
+}
 function Entry({ r }: { r: HistoryRow }) {
   const [sentence, ...rest] = r.summary.split(" · ");
   const ch = change(r);
@@ -176,50 +427,57 @@ function Entry({ r }: { r: HistoryRow }) {
     if (a.faltan?.length) details.push(["Falta", `${a.faltan.join(" · ")} → volvió a Por tomar`]);
     if (a.nota) details.push(["Nota", `«${a.nota}»`]);
   } else if (rest.length) {
-    rest.forEach((x, i) => details.push([x.startsWith("«") ? "Nota" : i === 0 && danger ? "Motivo" : "Detalle", x]));
+    rest.forEach((x, i) =>
+      details.push([x.startsWith("«") ? "Nota" : i === 0 && danger ? "Motivo" : "Detalle", x]),
+    );
   }
-  const sub = [timeLima(r.at), r.jobTitle, r.clientName].filter(Boolean).join(" · ");
+  const Icon =
+    r.action === "descargar"
+      ? Download
+      : r.action === "restaurar" || r.action === "devolucion"
+        ? Undo2
+        : groupIcons[r.group];
+  const meta = [r.jobCode, r.jobTitle, r.clientName].filter(Boolean).join(" · ");
+  let action = sentence;
+  if (ch?.from && action.includes(" → ")) action = action.split(": ")[0];
+  if (ch && !ch.from && r.group === "pagos" && action.endsWith(" de " + ch.to))
+    action = action.slice(0, -ch.to.length - 4);
   const body = (
     <>
-      <span className="grid size-[30px] shrink-0 place-items-center rounded-full border bg-line text-[10px] font-semibold">{initials(r.userName)}</span>
-      <div className="min-w-0">
-        <p className="text-sm">
-          <span className="font-medium">{firstName(r.userName)}</span> <span className="text-muted">{sentence.replace(/:.*$/, "")}</span>
-          {r.jobCode && <span className="ml-1 font-mono text-[13px]">{r.jobCode}</span>}
+      <time dateTime={r.at}>{timeLima(r.at)}</time>
+      <span className="hist-symbol" title={GROUPS.find((item) => item.g === r.group)?.label}>
+        <Icon size={17} strokeWidth={1.7} />
+      </span>
+      <div className="hist-copy">
+        <p>
+          <strong>{r.userName}</strong> {action}
         </p>
-        <p className="mt-0.5 truncate text-xs text-faint">{sub}</p>
-        {details.length > 0 && (
-          <div className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-[3px] text-xs">
-            {details.map(([k, v], i) => (
-              <span key={i} className="contents">
-                <span className="text-faint">{k}</span>
-                <span className={k === "Motivo" ? "text-fg" : k === "Falta" ? "text-warning" : "text-muted"}>{v}</span>
-              </span>
-            ))}
-          </div>
-        )}
+        {meta && <p className="hist-meta">{meta}</p>}
+        {details.map(([key, value], i) => (
+          <p className="hist-meta" key={i}>
+            <b>{key}</b> · {value}
+          </p>
+        ))}
       </div>
-      {ch ? (
-        <span className="inline-flex h-[26px] items-center gap-2 rounded-md border bg-bg px-2.5 font-mono text-xs whitespace-nowrap">
+      {ch && (
+        <span className="hist-change">
           {ch.from && (
             <>
-              <span className="text-[#8a8a8a]">{ch.from}</span>
-              <span className="text-faint">→</span>
+              <span>{ch.from}</span>
+              <ArrowRight size={15} aria-label="cambió a" />
             </>
           )}
-          <span className={ch.danger ? "text-danger" : undefined}>{ch.to}</span>
+          <strong className={ch.danger ? "text-danger" : undefined}>{ch.to}</strong>
         </span>
-      ) : (
-        <span className="h-px w-3 self-center bg-border" />
       )}
+      {r.jobCode && <ChevronRight className="hist-arrow" size={16} />}
     </>
   );
-  const cls = cn("row grid grid-cols-[30px_minmax(0,1fr)_auto] gap-3.5 rounded-lg border bg-surface px-4 py-3", details.length ? "items-start" : "items-center", danger && "border-danger-line");
   return r.jobCode ? (
-    <Link href={`/trabajos/${r.jobCode}`} className={cls}>
+    <Link className="hist-entry" href={`/trabajos/${r.jobCode}`}>
       {body}
     </Link>
   ) : (
-    <article className={cls}>{body}</article>
+    <article className="hist-entry">{body}</article>
   );
 }

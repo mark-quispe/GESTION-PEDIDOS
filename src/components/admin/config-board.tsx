@@ -1,13 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useRef, useState, useTransition, type ReactNode } from "react";
 import { AlertTriangle, ExternalLink, HardDrive, ImageUp, X } from "lucide-react";
 import { toast } from "sonner";
 import { disconnectDrive, setDriveRoot } from "@/actions/drive";
-import { backupNow } from "@/actions/data";
-import { saveAlerts, saveStudio, setBackupEnabled } from "@/actions/settings";
+import { saveStudio, setBackupEnabled } from "@/actions/settings";
 import type { DriveState } from "@/lib/drive";
 import { initials } from "@/lib/domain";
 import { dayKey, timeLima, todayLima } from "@/lib/dates";
@@ -17,22 +15,20 @@ import { Switch } from "@/components/ui/switch";
 import { DrivePickerContext } from "./data-drive-dialog";
 import { openPicker } from "@/components/admin/google-picker";
 
-export type ConfigTab = "drive" | "estudio" | "respaldo" | "avisos";
+export type ConfigTab = "drive" | "estudio" | "respaldo";
 type Drive = {
   state: DriveState;
   account: string | null;
   rootName: string | null;
   rootUrl: string | null;
   backupsUrl: string | null;
-  contingencyUrl: string | null;
   connectedAt: string | null;
   disconnectedAt: string | null;
   quota: { used: number; limit: number | null } | null;
   shared: { id: string; name: string; email: string; shared: boolean }[] | null;
 };
 type Studio = { studioName: string; whatsapp: string; contactEmail: string; academicTerm: string; instagram: string; tiktok: string; facebook: string; logoUrl: string };
-type Backup = { enabled: boolean; lastAt: string | null; lastOk: boolean | null; lastCode: string | null };
-type Alerts = { quoteDays: number; pendingDays: number; driveFullGb: number; quoteOn: boolean; pendingOn: boolean; driveOn: boolean; backupFailed: boolean };
+type Backup = { enabled: boolean; lastAt: string | null; lastCode: string | null };
 
 const FLASH: Record<string, [string, "ok" | "error"]> = {
   conectado: ["Drive conectado. Ahora elige la carpeta raíz.", "ok"],
@@ -100,7 +96,7 @@ function StatusPill({ tone, children }: { tone: "success" | "danger" | "muted"; 
 }
 
 /** Ajustes del estudio integrados en Datos; Drive también se monta en su ventana. */
-export function ConfigBoard({ tab, flash, meEmail, drive, studio, backup, alerts }: { tab: ConfigTab; flash: string | null; meEmail: string; drive: Drive; studio: Studio; backup: Backup; alerts: Alerts }) {
+export function ConfigBoard({ tab, flash, meEmail, drive, studio, backup }: { tab: ConfigTab; flash: string | null; meEmail: string; drive: Drive; studio: Studio; backup: Backup }) {
   const root = useRef<HTMLDivElement>(null);
   useEntryStagger(root, ".data-config-card", ".data-config-card");
   const msg = flash ? FLASH[flash] : null;
@@ -109,7 +105,6 @@ export function ConfigBoard({ tab, flash, meEmail, drive, studio, backup, alerts
     {tab === "drive" && <DriveTab drive={drive} meEmail={meEmail} />}
     {tab === "estudio" && <StudioTab init={studio} />}
     {tab === "respaldo" && <BackupTab backup={backup} drive={drive} />}
-    {tab === "avisos" && <AlertsTab init={alerts} />}
   </div>;
 }
 
@@ -119,10 +114,11 @@ function DriveTab({ drive, meEmail }: { drive: Drive; meEmail: string }) {
   const setPickerOpen = useContext(DrivePickerContext);
   const router = useRouter();
   const [pending, start] = useTransition();
-  const chooseFolder = () =>
+  const chooseFolder = () => {
+    // Libera el foco antes de la transición, sin esperar al cierre del selector.
+    setPickerOpen?.(true);
     start(async () => {
       try {
-        setPickerOpen?.(true);
         const doc = await openPicker("folder", "Elige la carpeta raíz del estudio");
         if (!doc) return;
         const r = await setDriveRoot(doc.id);
@@ -135,6 +131,7 @@ function DriveTab({ drive, meEmail }: { drive: Drive; meEmail: string }) {
         setPickerOpen?.(false);
       }
     });
+  };
   const icon = (
     <span className="grid size-10 shrink-0 place-items-center rounded-lg border">
       <HardDrive className="size-[18px] text-muted" />
@@ -341,7 +338,7 @@ function StudioTab({ init }: { init: Studio }) {
         </div>
       </Card>
       <Card>
-        <Head title="Redes del estudio" sub="Solo se muestran las que estén llenas (RF-55)." />
+        <Head title="Redes del estudio" sub="Solo se muestran las redes que completes." />
         <div className="grid gap-x-4 gap-y-3.5 pt-2 md:grid-cols-3">
           {field("instagram", "Instagram", "instagram.com/estudio")}
           {field("tiktok", "TikTok", "tiktok.com/@estudio")}
@@ -354,7 +351,7 @@ function StudioTab({ init }: { init: Studio }) {
         <KV k="Hora" v="Lima, Perú (UTC−5)" />
         <KV k="Formato de fecha" v={dmy(new Date().toISOString())} mono />
       </Card>
-      <div className="flex gap-2">
+      <div className="dt-studio-actions flex gap-2">
         <button disabled={pending || !dirty} onClick={save} className="press h-10 rounded-md border border-primary bg-primary px-4 text-sm font-medium text-on-primary disabled:opacity-45">
           Guardar
         </button>
@@ -371,13 +368,12 @@ function StudioTab({ init }: { init: Studio }) {
 function BackupTab({ backup, drive }: { backup: Backup; drive: Drive }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const connected = drive.state === "conectado";
   const last = backup.lastAt ? `${dayKey(backup.lastAt) === todayLima() ? "Hoy" : dmy(backup.lastAt)} ${timeLima(backup.lastAt)}` : null;
   return (
     <>
       <Card>
-        <Head title="Respaldo diario" sub="Copia de clientes, trabajos y pagos como Google Sheets en Drive › Respaldos." />
-        <Row title="Hacer respaldo cada noche" sub="Se guardan los últimos 30 días; los más antiguos se borran solos.">
+        <Head title="Respaldo diario" sub="Guarda clientes, trabajos y pagos en Google Sheets. Cada respaldo actualiza también la planilla de contingencia." />
+        <Row title="Hacer respaldo cada noche" sub="Cada copia se conserva durante 30 días.">
           <Switch
             size="md"
             on={backup.enabled}
@@ -392,125 +388,19 @@ function BackupTab({ backup, drive }: { backup: Backup; drive: Drive }) {
             }
           />
         </Row>
-        <Row title="Hora" sub="De madrugada, cuando nadie usa el sistema. La fija el servidor.">
+        <Row title="Hora" sub="Hora de Lima, programada en el servidor.">
           <span className="inline-flex h-10 items-center rounded-md border bg-bg px-3 font-mono text-sm">03:00</span>
         </Row>
-        <Row
-          title="Último respaldo"
-          sub={
-            last ? (
-              <span className="inline-flex items-center gap-1.5">
-                <span className={cn("size-1.5 rounded-full", backup.lastOk === false ? "bg-danger" : "bg-success")} />
-                {last} · {backup.lastOk === false ? "falló" : "sin errores"}
-              </span>
-            ) : (
-              "Todavía no se hizo ninguno"
-            )
-          }
-        >
-          <button
-            disabled={pending || !connected}
-            title={connected ? undefined : "Conecta Drive primero"}
-            onClick={() =>
-              start(async () => {
-                const r = await backupNow();
-                if (!r.ok) return void toast.error(r.error);
-                toast.success("Respaldo guardado en Drive.");
-                router.refresh();
-              })
-            }
-            className="press h-9 rounded-md border bg-surface px-3 text-[13px] font-medium disabled:opacity-45"
-          >
-            Hacer uno ahora
-          </button>
-        </Row>
+        <KV k="Última copia correcta" v={last ?? "Sin registro"} />
         <Row title="Carpeta" sub={drive.rootName ? `Mi unidad › ${drive.rootName} › Respaldos` : "Se crea al conectar Drive"}>
           {drive.backupsUrl && (
-            <a href={drive.backupsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[13px] text-muted hover-fine:hover:text-fg">
+            <a href={drive.backupsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[13px] text-muted">
               Abrir <ExternalLink className="size-3" />
             </a>
           )}
         </Row>
+        <KV k="Último código de trabajo" v={backup.lastCode ?? "—"} />
       </Card>
-      <Card>
-        <Head title="Planilla de contingencia" sub="La que se usa si el sistema se cae. Se actualiza sola cada noche con el último código de cada servicio." />
-        <Row title="Estado" sub={drive.contingencyUrl ? `Al día · último código ${backup.lastCode ?? "—"}` : "Se crea con el primer respaldo"}>
-          {drive.contingencyUrl && (
-            <a href={drive.contingencyUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[13px] text-muted hover-fine:hover:text-fg">
-              Abrir <ExternalLink className="size-3" />
-            </a>
-          )}
-        </Row>
-        <Row title="Cuando el sistema vuelva" sub="Importa la copia que usaron desde Datos.">
-          <Link href="/datos" className="text-[13px] text-muted hover-fine:hover:text-fg">
-            Ir a Datos →
-          </Link>
-        </Row>
-      </Card>
-    </>
-  );
-}
-
-/* ---------- Avisos ---------- */
-
-function AlertsTab({ init }: { init: Alerts }) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  const [v, setV] = useState(init);
-  const dirty = JSON.stringify(v) !== JSON.stringify(init);
-  const num = (k: "quoteDays" | "pendingDays" | "driveFullGb", unit: string) => (
-    <>
-      <input
-        type="number"
-        min={1}
-        value={v[k]}
-        onChange={(e) => setV((x) => ({ ...x, [k]: Number(e.target.value) }))}
-        aria-label={unit}
-        className="h-9 w-24 rounded-md border bg-bg px-3 font-mono text-sm outline-none focus:border-muted"
-      />
-      <span className="w-6 text-[13px] text-muted">{unit}</span>
-    </>
-  );
-  const sw = (k: "quoteOn" | "pendingOn" | "driveOn" | "backupFailed", label: string) => <Switch size="md" on={v[k]} label={label} onChange={(on) => setV((x) => ({ ...x, [k]: on }))} />;
-  return (
-    <>
-      <Card>
-        <Head title="Cuándo avisar" sub="Los avisos salen en el Inicio. Nadie recibe correos ni mensajes." />
-        <Row title="Cotización sin respuesta" sub="Pasa a «Cotizaciones sin respuesta» después de">
-          {num("quoteDays", "días")}
-          {sw("quoteOn", "Avisar cotizaciones sin respuesta")}
-        </Row>
-        <Row title="Pendiente por cobrar" sub="Se marca en ámbar si sigue sin pagarse después de entregar por">
-          {num("pendingDays", "días")}
-          {sw("pendingOn", "Avisar pendientes por cobrar")}
-        </Row>
-        <Row title="Espacio en Drive" sub="Aviso en la tarjeta Sistema al llegar a">
-          {num("driveFullGb", "GB")}
-          {sw("driveOn", "Avisar espacio en Drive")}
-        </Row>
-        <Row title="Respaldo que falló" sub="Punto ámbar en la tarjeta Sistema si el respaldo de la noche no se hizo">
-          {sw("backupFailed", "Avisar respaldo fallido")}
-        </Row>
-      </Card>
-      <div className="flex gap-2">
-        <button
-          disabled={pending || !dirty}
-          onClick={() =>
-            start(async () => {
-              const r = await saveAlerts(v);
-              if (!r.ok) return void toast.error(r.error);
-              toast.success("Avisos guardados.");
-              router.refresh();
-            })
-          }
-          className="press h-10 rounded-md border border-primary bg-primary px-4 text-sm font-medium text-on-primary disabled:opacity-45"
-        >
-          Guardar
-        </button>
-        <OutlineBtn disabled={pending || !dirty} onClick={() => setV(init)}>
-          Cancelar
-        </OutlineBtn>
-      </div>
     </>
   );
 }

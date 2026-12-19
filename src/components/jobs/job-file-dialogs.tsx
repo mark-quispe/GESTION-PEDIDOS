@@ -356,7 +356,7 @@ function CorrectionForm({ job, close, me, externos, driveReady }: { job: JobJSON
 
             <div className="payment-block rounded-xl border bg-surface p-5">
               {lbl(<Layers strokeWidth={1.6} className="text-warning" />, outside ? "¿Por qué otra corrección?" : "¿Se cobra?")}
-              <div role="radiogroup" aria-label="¿Se cobra?" className="grid grid-cols-2 gap-3">
+              <div role="radiogroup" aria-label="¿Se cobra?" className="grid gap-3 min-[420px]:grid-cols-2">
                 {chargeOpts.map(([v, t, d, icon]) => {
                   const on = charge === v;
                   return (
@@ -1074,18 +1074,18 @@ function CancelForm({ job, close, driveReady }: { job: JobJSON; close: () => voi
                 </span>
               </p>
             </div>
-            <dl className="grid grid-cols-3 gap-6 text-center md:border-l md:border-line md:pl-6">
+            <dl className="grid grid-cols-3 gap-3 text-center sm:gap-6 md:border-l md:border-line md:pl-6">
               <div>
                 <dt className="text-[14px] text-muted">Precio</dt>
-                <dd className="mt-1 text-[20px] font-semibold tabular-nums">{formatMoney(m.total)}</dd>
+                <dd className="mt-1 text-[17px] font-semibold tabular-nums sm:text-[20px]">{formatMoney(m.total)}</dd>
               </div>
               <div>
                 <dt className="text-[14px] text-muted">Pagado</dt>
-                <dd className="mt-1 text-[20px] font-semibold tabular-nums">{formatMoney(m.paid)}</dd>
+                <dd className="mt-1 text-[17px] font-semibold tabular-nums sm:text-[20px]">{formatMoney(m.paid)}</dd>
               </div>
               <div>
                 <dt className="text-[14px] text-muted">Pendiente</dt>
-                <dd className={cn("mt-1 text-[20px] font-semibold tabular-nums", m.pending > 0 && "text-warning")}>{formatMoney(m.pending)}</dd>
+                <dd className={cn("mt-1 text-[17px] font-semibold tabular-nums sm:text-[20px]", m.pending > 0 && "text-warning")}>{formatMoney(m.pending)}</dd>
               </div>
             </dl>
           </div>

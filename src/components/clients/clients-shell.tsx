@@ -10,6 +10,7 @@ import { ArrowUpRight, Clock3, Layers, Users } from "lucide-react";
 import type { ClientRow } from "@/lib/queries/clients";
 import { initials } from "@/lib/domain";
 import { dayMonth } from "@/lib/dates";
+import { cn } from "@/lib/utils";
 
 export function ClientsShell({ rows, children }: { rows: ClientRow[]; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -47,7 +48,8 @@ export function ClientsShell({ rows, children }: { rows: ClientRow[]; children: 
       root.removeEventListener("pointerout", out);
     };
   }, [pathname]);
-  return <div ref={ref} className="payment-skin clients-skin grid min-h-0 flex-1 items-start gap-5 p-4 md:grid-cols-[340px_minmax(0,1fr)] md:p-5 2xl:grid-cols-[380px_minmax(0,1fr)]">
+  // En iPad la lista y la ficha no caben juntas: la ficha va sola hasta xl (Mark, 18/12).
+  return <div ref={ref} className={cn("payment-skin clients-skin grid min-h-0 flex-1 items-start gap-5 p-4 md:p-5 2xl:grid-cols-[380px_minmax(0,1fr)]", pathname === "/clientes" ? "lg:grid-cols-[340px_minmax(0,1fr)]" : "xl:grid-cols-[340px_minmax(0,1fr)]")}>
     {children}
     {pathname === "/clientes" && <ClientsOverview rows={rows} />}
   </div>;

@@ -35,8 +35,7 @@ export async function exportToSheets(input: z.input<typeof exportSchema>): Promi
 export async function backupNow(): Promise<ActionResult> {
   try {
     const user = await assertRealAdmin();
-    await runBackup();
-    await audit({ entity: "configuracion", entityId: "respaldo", action: "respaldo", summary: "hizo un respaldo a mano", userId: user.id });
+    await runBackup(user.id);
     revalidatePath("/", "layout");
     return { ok: true };
   } catch (e) {
