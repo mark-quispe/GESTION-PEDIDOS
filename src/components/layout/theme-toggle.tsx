@@ -11,13 +11,11 @@ const options: { value: ThemePref; label: string; icon: typeof Sun }[] = [
   { value: "dark", label: "Noche", icon: Moon },
 ];
 
-function readPref(architecture: boolean): ThemePref {
+function readPref(): ThemePref {
   try {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved === "light" || saved === "dark") return saved;
-    if (saved === "system") return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    if (localStorage.getItem(THEME_KEY) === "dark") return "dark";
   } catch {}
-  return architecture ? "light" : "dark";
+  return "light";
 }
 
 function apply(pref: ThemePref, animate = false) {
@@ -87,20 +85,20 @@ export function ThemeToggle({ className, transitionStyle = "ink" }: { className?
 
   useLayoutEffect(() => {
     const sync = () => {
-      const saved = readPref(architecture);
+      const saved = readPref();
       setPref(saved);
       apply(saved);
     };
     sync();
     const onStorage = (event: StorageEvent) => {
       if (event.key === THEME_KEY || event.key === null) {
-        const saved = readPref(architecture);
+        const saved = readPref();
         setPref(saved);
         apply(saved, architecture);
       }
     };
     const onLocalChange = () => {
-      const saved = readPref(architecture);
+      const saved = readPref();
       setPref(saved);
     };
     window.addEventListener("theme-preference", onLocalChange);
@@ -134,7 +132,7 @@ export function ThemeToggle({ className, transitionStyle = "ink" }: { className?
             aria-label={name}
             title={name}
             data-value={value}
-            tabIndex={active || (!pref && value === (architecture ? "light" : "dark")) ? 0 : -1}
+            tabIndex={active || (!pref && value === "light") ? 0 : -1}
             onKeyDown={(e) => navigateOptions(e, index, options.length)}
             onClick={(e) => choose(value, e)}
             className={architecture ? "entry-theme-option" : cn(
