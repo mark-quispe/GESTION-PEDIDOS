@@ -115,7 +115,7 @@ export function HomeBoard({ d, canTake, admin }: { d: Dashboard; canTake: boolea
           <h1 className="mt-1.5 text-[32px] font-semibold tracking-[-0.025em]">INICIO</h1>
           <p className="mt-1 text-[15px] text-muted">Aquí un resumen de tu estudio.</p>
         </div>
-        <div className="top-actions flex flex-wrap items-center gap-3">
+        <div className="top-actions flex min-w-0 max-w-full flex-wrap items-center gap-3">
           <form
             onSubmit={(e) => {
               e.preventDefault();

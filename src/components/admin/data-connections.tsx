@@ -32,94 +32,200 @@
  * SOFTWARE.
  */
 
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useLayoutEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Cloud, Database, FileSpreadsheet, HardDrive, RefreshCw, Unplug } from "lucide-react";
+import { AlertCircle, CheckCircle2, Cloud, Database, FileSpreadsheet, HardDrive, RefreshCw, Settings2, Unplug } from "lucide-react";
 import type { DriveState } from "@/lib/drive";
 import { DesignCard } from "./design-page";
 
 type NodeId = "system" | "drive" | "backup" | "contingency";
-type Status = "ready" | "warning" | "error";
-type Connector = { id: string; path: string; from: NodeId; to: NodeId; available: boolean };
+type Status = "ready" | "warning" | "error" | "blocked";
+export type SheetStatus = "pending" | "ready" | "missing" | "unknown";
+const routes = [
+  { from: "system", to: "drive" },
+  { from: "drive", to: "backup" },
+  { from: "drive", to: "contingency" },
+] as const;
+type Route = (typeof routes)[number];
+type Point = { x: number; y: number };
+type Connector = Route & { path: string; start: Point; end: Point };
 
-/** Adaptación del Flowchart de Avara UI. Las líneas unen nodos reales, sin simular transferencias. */
-export function DataConnections({ drive, backupCount, lastBackupDay, lastBackupOk, contingencyId, onRefresh, refreshing }: {
-  drive: DriveState; backupCount: number | null; lastBackupDay: string | null; lastBackupOk: boolean | null;
-  contingencyId: string | null; onRefresh: () => void; refreshing: boolean;
+// Usamos coordenadas de layout para que la animación de entrada no desplace los puertos.
+function measureRoutes(canvas: HTMLDivElement): Connector[] {
+  const box = (id: NodeId) => {
+    const el = canvas.querySelector<HTMLElement>(`[data-node="${id}"]`)!;
+    return {
+      left: el.offsetLeft, right: el.offsetLeft + el.offsetWidth,
+      top: el.offsetTop, bottom: el.offsetTop + el.offsetHeight,
+      x: el.offsetLeft + el.offsetWidth / 2, y: el.offsetTop + el.offsetHeight / 2,
+    };
+  };
+  const port = 4;
+  return routes.map((route) => {
+    const a = box(route.from);
+    const b = box(route.to);
+    if (b.left > a.right) {
+      const branch = Math.sign(b.y - a.y);
+      const start = { x: a.right + port, y: a.y + branch * 10 };
+      const end = { x: b.left - port, y: b.y };
+      const mid = (start.x + end.x) / 2;
+      const path = branch
+        ? `M ${start.x} ${start.y} H ${mid} V ${end.y} H ${end.x}`
+        : `M ${start.x} ${start.y} H ${end.x}`;
+      return { ...route, path, start, end };
+    }
+    // En móvil los dos destinos se bifurcan bajo Drive.
+    const branch = route.from === "drive" ? Math.sign(b.x - a.x) : 0;
+    const start = { x: a.x + branch * 10, y: a.bottom + port };
+    const end = { x: b.x, y: b.top - port };
+    const mid = (start.y + end.y) / 2;
+    const path = branch
+      ? `M ${start.x} ${start.y} V ${mid} H ${end.x} V ${end.y}`
+      : `M ${start.x} ${start.y} V ${end.y}`;
+    return { ...route, path, start, end };
+  });
+}
+
+function FlowConnection({ edge, active }: { edge: Connector; active: boolean }) {
+  return (
+    <g data-active={active} fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d={edge.path} pathLength={1} className="data-flow-track" />
+      <circle cx={edge.start.x} cy={edge.start.y} r="3.5" />
+      <circle cx={edge.end.x} cy={edge.end.y} r="3.5" />
+      <g className="data-flow-overlay">
+        {active && <>
+          <path d={edge.path} className="data-flow-glow" />
+          <path d={edge.path} className="data-flow-stream" />
+        </>}
+      </g>
+    </g>
+  );
+}
+
+type ConnectionData = {
+  drive: DriveState;
+  backupCount: number | null;
+  lastBackupDay: string | null;
+  lastBackupOk: boolean | null;
+  sheetStatus: SheetStatus;
+};
+
+const nodes = [
+  { id: "system", title: "Gestión de pedidos", icon: Database },
+  { id: "drive", title: "Google Drive", icon: Cloud },
+  { id: "backup", title: "Respaldos", icon: HardDrive },
+  { id: "contingency", title: "Contingencia", icon: FileSpreadsheet },
+] as const;
+
+// La cuenta por sí sola no habilita el flujo. Cada destino requiere su propia comprobación.
+function connectionState({ drive, backupCount, lastBackupDay, lastBackupOk, sheetStatus }: ConnectionData):
+  Record<NodeId, { status: Status; label: string }> & { message: string; action: string } {
+  const system = { status: "ready", label: "Disponible" } as const;
+  const blocked = { status: "blocked", label: "Requiere Drive" } as const;
+  if (drive !== "conectado") {
+    const config = {
+      sin_conectar: { status: "warning", label: "Sin conectar", action: "Conectar Drive", message: "Conecta Google Drive para guardar las copias y la planilla de contingencia." },
+      sin_carpeta: { status: "warning", label: "Falta elegir carpeta", action: "Elegir carpeta", message: "La cuenta está vinculada. Elige la carpeta donde se guardarán los respaldos." },
+      desconectado: { status: "error", label: "Acceso interrumpido", action: "Reconectar Drive", message: "Vuelve a autorizar la cuenta de Google Drive para recuperar el acceso." },
+    } as const;
+    const setup = config[drive];
+    return { system, drive: setup, backup: blocked, contingency: blocked, message: setup.message, action: setup.action };
+  }
+
+  const verified = backupCount !== null || sheetStatus === "ready";
+  const backup: { status: Status; label: string } = backupCount === null
+    ? { status: "error", label: "No se pudo consultar" }
+    : lastBackupOk === false
+      ? { status: "error", label: "Último intento fallido" }
+      : backupCount > 0
+        ? { status: "ready", label: `${backupCount} ${backupCount === 1 ? "copia disponible" : "copias disponibles"}` }
+        : { status: "warning", label: "Sin copias todavía" };
+  const contingency = {
+    ready: { status: "ready", label: "Planilla disponible" },
+    pending: { status: "warning", label: "Pendiente de respaldo" },
+    missing: { status: "error", label: "Planilla no encontrada" },
+    unknown: { status: "error", label: "Sin verificar" },
+  } as const;
+  const date = lastBackupDay?.split("-").reverse().join("/");
+  let message = date ? `Última copia disponible del ${date}.` : "Las conexiones están disponibles.";
+  if (!verified) message = "No se pudo verificar el acceso a Drive. Actualiza el estado o revisa los permisos.";
+  else if (backupCount === null) message = "No se pudo leer la carpeta de respaldos. Revisa sus permisos.";
+  else if (lastBackupOk === false) message = "El último respaldo falló. Revisa el motivo en Copias de seguridad.";
+  else if (sheetStatus === "unknown") message = "No se pudo verificar la planilla de contingencia. Actualiza el estado.";
+  else if (sheetStatus === "missing") message = "La planilla no está disponible. El próximo respaldo volverá a crearla.";
+  else if (!backupCount || sheetStatus === "pending") message = "Haz un respaldo en Copias de seguridad para completar la configuración.";
+
+  return {
+    system,
+    drive: { status: verified ? "ready" : "error", label: verified ? "Conectado" : "Sin verificar" },
+    backup,
+    contingency: contingency[sheetStatus],
+    message,
+    action: "Configurar Drive",
+  };
+}
+
+export function DataConnections({ onRefresh, refreshing, ...data }: ConnectionData & {
+  onRefresh: () => void;
+  refreshing: boolean;
 }) {
-  const router = useRouter();
   const root = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState<NodeId>("drive");
   const [connectors, setConnectors] = useState<Connector[]>([]);
-  const connected = drive === "conectado";
-  const backupReady = connected && backupCount !== null && backupCount > 0 && lastBackupOk !== false;
-  const contingencyReady = connected && !!contingencyId;
-  const driveLabel = { conectado: "Conectado", sin_conectar: "Sin conectar", sin_carpeta: "Falta elegir carpeta", desconectado: "Reconectar cuenta" }[drive];
-  const backupStatus: Status = connected && (backupCount === null || lastBackupOk === false) ? "error" : backupReady ? "ready" : "warning";
-  const date = lastBackupDay ? `${lastBackupDay.slice(8, 10)}/${lastBackupDay.slice(5, 7)}/${lastBackupDay.slice(0, 4)}` : null;
-  const nodes = [
-    { id: "system" as const, title: "Gestión de pedidos", subtitle: "Sistema", icon: Database, status: "ready" as Status, label: "Disponible", detail: "La información del estudio se consulta desde el sistema. Exportar, importar y hacer respaldos son acciones independientes." },
-    { id: "drive" as const, title: "Google Drive", subtitle: "Almacenamiento", icon: Cloud, status: (connected ? "ready" : drive === "desconectado" ? "error" : "warning") as Status, label: driveLabel, detail: connected ? "La cuenta y la carpeta de Drive están configuradas. Los resultados de exportación y respaldo confirman cada operación; esta vista no es una sincronización continua." : drive === "sin_carpeta" ? "La cuenta está vinculada. Elige una carpeta desde la casilla Almacenamiento para guardar exportaciones y respaldos." : "Conecta o vuelve a autorizar Google Drive desde la casilla Almacenamiento. Puedes seguir descargando e importando archivos locales." },
-    { id: "backup" as const, title: "Respaldos", subtitle: "Copia de seguridad", icon: HardDrive, status: backupStatus, label: !connected ? "Requiere Drive" : backupCount === null ? "No se pudo consultar" : lastBackupOk === false ? "Último intento fallido" : backupReady ? `${backupCount} ${backupCount === 1 ? "copia disponible" : "copias disponibles"}` : "Sin copias todavía", detail: !connected ? "Conecta Drive para consultar y guardar respaldos." : backupCount === null ? "No se pudo leer la carpeta de respaldos. Actualiza el estado o revisa la conexión desde la casilla Almacenamiento." : lastBackupOk === false ? "El último respaldo falló. Las copias anteriores, si existen, se conservan; revisa la conexión e intenta hacer un respaldo." : date ? `Última copia disponible: ${date}. Puedes abrir los archivos o crear una copia desde Respaldos diarios.` : "Todavía no hay copias. Puedes crear el primer respaldo desde Respaldos diarios." },
-    { id: "contingency" as const, title: "Contingencia", subtitle: "Planilla de trabajo", icon: FileSpreadsheet, status: (contingencyReady ? "ready" : "warning") as Status, label: !connected ? "Requiere Drive" : contingencyReady ? "Planilla creada" : "Pendiente de respaldo", detail: !connected ? "Conecta Drive para acceder a la planilla de contingencia." : contingencyReady ? "La planilla se generó con un respaldo. Ábrela desde la sección de contingencia; sus cambios se incorporan al sistema solo después de revisar y confirmar la importación." : "La planilla se crea con el primer respaldo. Después podrás abrirla e importarla cuando lo necesites." },
-  ];
+  const state = connectionState(data);
 
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
-    const measure = () => {
-      const bounds = element.getBoundingClientRect();
-      const box = (id: NodeId) => element.querySelector<HTMLElement>(`[data-node="${id}"]`)!.getBoundingClientRect();
-      const edges: [NodeId, NodeId, boolean][] = [["system", "drive", connected], ["drive", "backup", backupReady], ["drive", "contingency", contingencyReady]];
-      setConnectors(edges.map(([from, to, available]) => {
-        const a = box(from), b = box(to);
-        let path: string;
-        if (b.left > a.right + 10) {
-          const x1 = a.right - bounds.left, y1 = a.top + a.height / 2 - bounds.top;
-          const x2 = b.left - bounds.left, y2 = b.top + b.height / 2 - bounds.top;
-          const mid = (x1 + x2) / 2;
-          path = `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
-        } else if (from === "drive" && to === "contingency") {
-          const x1 = a.left - bounds.left, y1 = a.top + a.height / 2 - bounds.top;
-          const x2 = b.left - bounds.left, y2 = b.top + b.height / 2 - bounds.top;
-          path = `M ${x1} ${y1} H 8 V ${y2} H ${x2}`;
-        } else {
-          const x1 = a.left + a.width / 2 - bounds.left, y1 = a.bottom - bounds.top;
-          const x2 = b.left + b.width / 2 - bounds.left, y2 = b.top - bounds.top;
-          const mid = (y1 + y2) / 2;
-          path = `M ${x1} ${y1} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`;
-        }
-        return { id: `${from}-${to}`, from, to, available, path };
-      }));
-    };
+    const measure = () => setConnectors(measureRoutes(element));
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     element.querySelectorAll("[data-node]").forEach((node) => observer.observe(node));
     measure();
     return () => observer.disconnect();
-  }, [connected, backupReady, contingencyReady]);
+  }, []);
 
-  const current = nodes.find((node) => node.id === active)!;
-  return <DesignCard className="data-connections">
-    <header className="data-section-header">
-      <div><h2>Estado de las conexiones</h2><p>Del sistema a tus copias, en una sola vista.</p></div>
-      <button type="button" onClick={onRefresh} disabled={refreshing} className="data-button"><RefreshCw className={refreshing ? "size-4 animate-spin" : "size-4"} />{refreshing ? "Actualizando…" : "Actualizar estado"}</button>
-    </header>
-    <div className="data-flowchart" ref={root} role="group" aria-label="Conexiones del sistema con Google Drive, respaldos y contingencia">
-      <svg aria-hidden="true" className="data-flow-canvas">
-        {connectors.map((edge) => <g key={edge.id} data-active={active === edge.from || active === edge.to} data-available={edge.available}>
-          <path d={edge.path} className="data-flow-track" />
-          {edge.available && <path d={edge.path} className="data-flow-stream" />}
-        </g>)}
-      </svg>
-      {nodes.map(({ id, title, subtitle, icon: Icon, status, label }) => {
-        const StatusIcon = status === "ready" ? CheckCircle2 : status === "error" ? Unplug : AlertCircle;
-        return <button key={id} type="button" data-node={id} data-status={status} aria-pressed={active === id} aria-controls="data-connection-detail" aria-haspopup={id === "drive" ? "dialog" : undefined} onClick={() => { setActive(id); if (id === "drive") router.push("/datos?tab=drive", { scroll: false }); }} className="data-flow-node">
-          <span className="data-flow-icon"><Icon className="size-5" strokeWidth={1.7} /></span>
-          <span className="data-flow-copy"><span className="data-flow-subtitle">{subtitle}</span><span className="data-flow-title">{title}</span><span className="data-flow-status"><StatusIcon className="size-3.5 shrink-0" />{label}</span></span>
-        </button>;
-      })}
-    </div>
-    <div id="data-connection-detail" className="data-connection-detail" aria-live="polite" aria-atomic="true"><strong>{current.title}</strong><p>{current.detail}</p></div>
-  </DesignCard>;
+  return (
+    <DesignCard className="data-connections">
+      <header className="data-section-header">
+        <div>
+          <h2>Estado de las conexiones</h2>
+          <p role="status">{state.message}</p>
+        </div>
+        <div className="dt-actions">
+          <Link id="data-drive-settings" className="data-button" href="/datos?tab=drive" scroll={false} aria-haspopup="dialog">
+            <Settings2 size={16} /> {state.action}
+          </Link>
+          <button type="button" onClick={onRefresh} disabled={refreshing} className="data-button data-refresh"
+            aria-label={refreshing ? "Actualizando estado" : "Actualizar estado"} title="Actualizar estado">
+            <RefreshCw className={refreshing ? "size-4 animate-spin" : "size-4"} />
+            <span>{refreshing ? "Actualizando…" : "Actualizar estado"}</span>
+          </button>
+        </div>
+      </header>
+      <div className="data-flowchart" role="group" aria-label="Conexiones de Google Drive" aria-busy={refreshing}>
+        <div className="data-flow-layout" ref={root}>
+          <svg aria-hidden="true" className="data-flow-canvas">
+            {connectors.map((edge) => (
+              <FlowConnection key={edge.to} edge={edge}
+                active={state[edge.from].status === "ready" && state[edge.to].status === "ready"} />
+            ))}
+          </svg>
+          {nodes.map(({ id, title, icon: Icon }) => {
+            const { status, label } = state[id];
+            const StatusIcon = status === "ready" ? CheckCircle2 : status === "error" ? Unplug : AlertCircle;
+            return (
+              <div key={id} data-node={id} data-status={status} className="data-flow-node">
+                <span className="data-flow-icon"><Icon /></span>
+                <span className="data-flow-copy">
+                  <span className="data-flow-title">{title}</span>
+                  <span className="data-flow-status"><StatusIcon />{label}</span>
+                </span>
+                {status === "ready" && <span aria-hidden="true" className="data-flow-dot" />}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </DesignCard>
+  );
 }

@@ -2,12 +2,14 @@
 
 import "./nav-skin.css";
 
+import * as Dialog from "@radix-ui/react-dialog";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ComponentType } from "react";
 import {
   CalendarDays,
   ChartColumn,
+  ChevronRight,
   ClipboardList,
   Database,
   Ellipsis,
@@ -28,7 +30,7 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { initials } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 
-type Icon = ComponentType<{ className?: string; strokeWidth?: number }>;
+type Icon = ComponentType<{ className?: string; size?: number; strokeWidth?: number }>;
 type Item = { href: string; label: string; icon: Icon };
 
 const MAIN: Item[] = [
@@ -261,75 +263,95 @@ export function MobileTabs({ user, studioName, system }: { user: NavUser; studio
   const [more, setMore] = useState(false);
   const showAdmin = user.isAdmin && !user.viewAsEmployee;
   const extra = showAdmin ? ADMIN : STAFF_EXTRA;
+  const closeButton = useRef<HTMLButtonElement>(null);
   const inMore = extra.some((it) => isActive(pathname, it.href));
+  const router = useRouter();
+  const [pending, start] = useTransition();
 
   useEffect(() => {
-    // Al navegar se cierra el menú Más.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMore(false);
-  }, [pathname]);
+    if (!more) return;
+    const desktop = matchMedia("(min-width: 48rem)");
+    const closeOnDesktop = () => { if (desktop.matches) setMore(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [more]);
 
+  const viewLabel = user.viewAsEmployee ? "Volver a administrador" : "Ver como empleado";
   return (
     <>
-      <header className="sticky top-0 z-30 flex items-center justify-between bg-bg/85 px-4 pt-[max(12px,env(safe-area-inset-top))] pb-2 backdrop-blur md:hidden">
-        <span className="flex items-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-md border">
-            <BrandMark size={18} />
-          </span>
-          <span className="font-medium">{studioName}</span>
+      <header className="nav-skin mobile-head sticky top-0 z-30 flex items-center justify-between gap-3 md:hidden">
+        <span className="flex min-w-0 items-center gap-2.5">
+          <BrandMark size={22} />
+          <span className="truncate text-base font-semibold tracking-tight">{studioName}</span>
         </span>
-        <span className="grid size-[34px] place-items-center rounded-full border bg-line text-[11px] font-semibold">{initials(user.name)}</span>
+        <span className="mobile-avatar" title={user.name}>{initials(user.name)}</span>
       </header>
-      <nav
-        aria-label="Principal"
-        className="fixed inset-x-0 bottom-0 z-40 flex border-t bg-side pb-[env(safe-area-inset-bottom)] md:hidden"
-      >
-        {MAIN.map((it) => {
-          const Icon = it.icon;
-          const active = isActive(pathname, it.href);
-          return (
-            <Link key={it.href} href={it.href} className={cn("flex h-[60px] flex-1 flex-col items-center gap-[3px] pt-2 text-[11px]", active ? "text-fg" : "text-faint")}>
-              <Icon className="size-[22px]" strokeWidth={1.7} />
-              {it.label}
-            </Link>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setMore((v) => !v)}
-          aria-expanded={more}
-          className={cn("flex h-[60px] flex-1 flex-col items-center gap-[3px] pt-2 text-[11px]", more || inMore ? "text-fg" : "text-faint")}
-        >
-          {more ? <X className="size-[22px]" strokeWidth={1.7} /> : <Ellipsis className="size-[22px]" strokeWidth={1.7} />}
-          Más
-        </button>
-      </nav>
-      {more && (
-        <div className="fixed inset-0 z-30 md:hidden" onClick={() => setMore(false)}>
-          <div className="overlay absolute inset-0 bg-scrim backdrop-blur-[2px]" data-state="open" />
-          <div
-            className="sheet-up absolute inset-x-2 bottom-[calc(68px+env(safe-area-inset-bottom))] flex flex-col gap-1 rounded-xl border bg-surface p-2"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {extra.map((it) => (
-              <NavLink key={it.href} item={it} active={isActive(pathname, it.href)} />
-            ))}
-            {showAdmin && system && (
-              <div className="mt-1">
-                <SystemCard status={system} />
+      <nav aria-label="Principal" className="nav-skin mobile-tabs fixed inset-x-0 bottom-0 z-40 flex md:hidden">
+        {MAIN.map(({ href, label, icon: Icon }) => (
+          <Link key={href} href={href} aria-current={isActive(pathname, href) ? "page" : undefined}>
+            <Icon size={22} strokeWidth={1.8} />
+            {label}
+          </Link>
+        ))}
+        <Dialog.Root open={more} onOpenChange={setMore}>
+          <Dialog.Trigger data-current={inMore}>
+            <Ellipsis size={22} strokeWidth={2.2} />
+            Más
+          </Dialog.Trigger>
+          <Dialog.Portal>
+            <Dialog.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
+            <Dialog.Content className="nav-skin mobile-more sheet-up fixed inset-x-0 bottom-0 z-50 mx-auto flex flex-col outline-none"
+              aria-describedby={undefined} onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                closeButton.current?.focus({ preventScroll: true });
+              }}>
+              <Dialog.Title className="sr-only">Más opciones</Dialog.Title>
+              <header className="flex items-center gap-3">
+                <span className="mobile-avatar">{initials(user.name)}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{user.name}</p>
+                  <p className="truncate text-[13px] text-muted">{user.viewAsEmployee ? "Viendo como empleado" : user.roleLabel}</p>
+                </div>
+                {user.isAdmin && (
+                  <button type="button" disabled={pending} aria-label={viewLabel} title={viewLabel}
+                    aria-pressed={user.viewAsEmployee}
+                    onClick={() => start(async () => {
+                      await setViewAsEmployee(!user.viewAsEmployee);
+                      setMore(false);
+                      router.refresh();
+                    })}>
+                    <Eye size={19} />
+                  </button>
+                )}
+                <Dialog.Close ref={closeButton} aria-label="Cerrar menú"><X size={20} /></Dialog.Close>
+              </header>
+              <div className="mobile-menu-scroll scroll-thin" onClick={(event) => {
+                // Incluye los enlaces del sistema que solo cambian la consulta de /datos.
+                if (event.target instanceof Element && event.target.closest("a[href]")) setMore(false);
+              }}>
+                <nav aria-label="Más secciones">
+                  {extra.map(({ href, label, icon: Icon }) => (
+                    <Link key={href} href={href} aria-current={isActive(pathname, href) ? "page" : undefined}>
+                      <Icon size={19} strokeWidth={1.7} />
+                      {label}
+                      <ChevronRight aria-hidden size={16} />
+                    </Link>
+                  ))}
+                </nav>
+                {showAdmin && system && <SystemCard status={system} />}
               </div>
-            )}
-            <div className="mt-1 flex items-center justify-between border-t px-1 pt-2">
-              <ThemeToggle />
-              <form action={logout}>
-                <button type="submit" className="press flex h-9 items-center gap-2 rounded-md px-3 text-sm text-muted">
-                  <LogOut className="size-4" /> Salir
-                </button>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
+              <footer className="flex items-center justify-between gap-2">
+                <ThemeToggle />
+                <form action={logout}>
+                  <button type="submit" className="press flex h-11 items-center gap-2 px-2 text-sm font-medium">
+                    <LogOut size={17} /> Salir
+                  </button>
+                </form>
+              </footer>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      </nav>
     </>
   );
 }

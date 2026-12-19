@@ -215,3 +215,13 @@
   .clients-skin .client-kpi > span:last-child { width: 100%; }
   .clients-skin .client-kpi > span:last-child > span:last-child { white-space: normal; }
 }
+
+@media (max-width: 390px) {
+  .clients-skin .client-tabs .sdk-segmented-item {
+    flex-direction: column;
+    height: 48px;
+    gap: 2px;
+    padding-inline: 3px;
+    line-height: 1.25;
+  }
+}

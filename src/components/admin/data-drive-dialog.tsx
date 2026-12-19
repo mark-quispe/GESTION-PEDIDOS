@@ -24,7 +24,7 @@ export function DataDriveDialog({ children }: { children: ReactNode }) {
             event.preventDefault();
             requestAnimationFrame(() => {
               if (!document.querySelector(".data-drive-dialog")) {
-                document.querySelector<HTMLButtonElement>('[data-node="drive"]')?.focus({ preventScroll: true });
+                document.getElementById("data-drive-settings")?.focus({ preventScroll: true });
               }
             });
           }}

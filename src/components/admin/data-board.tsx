@@ -7,19 +7,19 @@ import { useEntryStagger } from "@/lib/use-entry-stagger";
 import { useHoverPriority } from "@/lib/use-hover-priority";
 import type { DriveState } from "@/lib/drive";
 import { DesignCard } from "./design-page";
-import { DataConnections } from "./data-connections";
+import { DataConnections, type SheetStatus } from "./data-connections";
 import { BackupCalendar, type BackupData } from "./data-backup-calendar";
 import { ExportDialog, ImportDialog, type Counts } from "./data-transfer";
 import "./data-skin.css";
 import "./data-workspace.css";
 
 type Panel = "exportar" | "planilla" | "contingencia";
-type Props = BackupData & { counts: Counts; drive: DriveState; contingencyId: string | null };
+type Props = BackupData & { counts: Counts; drive: DriveState; contingencyId: string | null; sheetStatus: SheetStatus };
 
-export function DataBoard({ counts, drive, contingencyId, ...backup }: Props) {
+export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup }: Props) {
   const root = useRef<HTMLDivElement>(null);
-  useEntryStagger(root, ".design-card, .data-flow-node, .data-backup-row", ".design-card, .data-flowchart, .data-backup-list");
-  useHoverPriority(root, ".data-flow-node, .data-button, .dt-tool, .dt-day");
+  useEntryStagger(root, ".design-card:not(.data-connections), .data-backup-row", ".design-card, .data-backup-list");
+  useHoverPriority(root, ".data-button, .dt-tool, .dt-day");
   const router = useRouter();
   const [refreshing, refresh] = useTransition();
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -35,7 +35,15 @@ export function DataBoard({ counts, drive, contingencyId, ...backup }: Props) {
 
   return (
     <div ref={root} className="data-board flex min-w-0 flex-col gap-5 [&_*]:leading-[normal]">
-      <DataConnections drive={drive} backupCount={backups?.length ?? null} lastBackupDay={latest?.day ?? null} lastBackupOk={lastBackupOk} contingencyId={contingencyId} refreshing={refreshing} onRefresh={() => refresh(() => router.refresh())} />
+      <DataConnections
+        drive={drive}
+        backupCount={backups?.length ?? null}
+        lastBackupDay={latest?.day ?? null}
+        lastBackupOk={backup.activity.length ? !backup.activity[0].failed : lastBackupOk}
+        sheetStatus={sheetStatus}
+        refreshing={refreshing}
+        onRefresh={() => refresh(() => router.refresh())}
+      />
       {demo && <p className="dt-demo"><LockKeyhole size={15} /> Vista de demostración. Las operaciones con archivos requieren una cuenta de administrador.</p>}
       <div className="data-tools-grid">
         <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="exportar" onClick={() => setPanel("exportar")}>
