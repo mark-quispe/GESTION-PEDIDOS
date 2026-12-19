@@ -1,4 +1,4 @@
-export type ThemePref = "light" | "dark" | "system";
+export type ThemePref = "light" | "dark";
 export const THEME_KEY = "tema";
 
 /**
@@ -10,7 +10,10 @@ export const themeScript = `(function(){
   var landing = location.pathname === "/entrar" || location.pathname === "/entrar/";
   var pref;
   try { pref = localStorage.getItem("${THEME_KEY}"); } catch {}
-  var dark = landing ? pref === "dark" :
-    pref === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : pref !== "light";
+  if (pref === "system") {
+    pref = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    try { localStorage.setItem("${THEME_KEY}", pref); } catch {}
+  }
+  var dark = landing ? pref === "dark" : pref !== "light";
   document.documentElement.dataset.theme = dark ? "dark" : "light";
 })()`;

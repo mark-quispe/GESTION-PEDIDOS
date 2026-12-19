@@ -1,37 +1,28 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useState, type KeyboardEvent } from "react";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { useLayoutEffect, useState, type KeyboardEvent } from "react";
+import { Moon, Sun } from "lucide-react";
 import { THEME_KEY, type ThemePref } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import "./theme-ink.css";
 
-const OPTIONS: { value: ThemePref; label: string; sceneLabel: string; icon: typeof Sun }[] = [
-  { value: "light", label: "Claro", sceneLabel: "Día", icon: Sun },
-  { value: "dark", label: "Oscuro", sceneLabel: "Noche", icon: Moon },
-  { value: "system", label: "Sistema", sceneLabel: "Sistema", icon: Monitor },
+const options: { value: ThemePref; label: string; icon: typeof Sun }[] = [
+  { value: "light", label: "Día", icon: Sun },
+  { value: "dark", label: "Noche", icon: Moon },
 ];
-
-const SCENE_OPTIONS = OPTIONS.filter(option => option.value !== "system");
 
 function readPref(architecture: boolean): ThemePref {
   try {
-    const v = localStorage.getItem(THEME_KEY);
-    if (architecture) return v === "dark" ? "dark" : "light";
-    return v === "light" || v === "system" ? v : "dark";
-  } catch {
-    return architecture ? "light" : "dark";
-  }
-}
-
-function resolveTheme(pref: ThemePref) {
-  if (pref !== "system") return pref;
-  return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+    if (saved === "system") return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  } catch {}
+  return architecture ? "light" : "dark";
 }
 
 function apply(pref: ThemePref, animate = false) {
   const root = document.documentElement;
-  const theme = resolveTheme(pref);
+  const theme = pref;
   if (root.dataset.theme === theme) return;
   if (animate) {
     root.dataset.theme = theme;
@@ -49,7 +40,7 @@ function apply(pref: ThemePref, animate = false) {
  */
 function inkSwitch(pref: ThemePref, e?: React.MouseEvent) {
   const root = document.documentElement;
-  const theme = resolveTheme(pref);
+  const theme = pref;
   const same = root.dataset.theme === theme;
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } };
   if (same || !doc.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return apply(pref);
@@ -88,30 +79,29 @@ function navigateOptions(event: KeyboardEvent<HTMLButtonElement>, index: number,
   button?.click();
 }
 
-/** RF-54: selector de tres iconos (claro, oscuro, sistema). */
-export function ThemeToggle({ className, mobile = false, transitionStyle = "ink" }: { mobile?: boolean; className?: string; transitionStyle?: "ink" | "architecture" }) {
+export function ThemeToggle({ className, transitionStyle = "ink" }: { className?: string; transitionStyle?: "ink" | "architecture" }) {
   const [pref, setPref] = useState<ThemePref | null>(null);
 
   const architecture = transitionStyle === "architecture";
-  const options = architecture || mobile ? SCENE_OPTIONS : OPTIONS;
+
 
   useLayoutEffect(() => {
     const sync = () => {
       const saved = readPref(architecture);
-      setPref(mobile ? resolveTheme(saved) : saved);
+      setPref(saved);
       apply(saved);
     };
     sync();
     const onStorage = (event: StorageEvent) => {
       if (event.key === THEME_KEY || event.key === null) {
         const saved = readPref(architecture);
-        setPref(mobile ? resolveTheme(saved) : saved);
+        setPref(saved);
         apply(saved, architecture);
       }
     };
     const onLocalChange = () => {
       const saved = readPref(architecture);
-      setPref(mobile ? resolveTheme(saved) : saved);
+      setPref(saved);
     };
     window.addEventListener("theme-preference", onLocalChange);
     window.addEventListener("storage", onStorage);
@@ -119,15 +109,7 @@ export function ThemeToggle({ className, mobile = false, transitionStyle = "ink"
       window.removeEventListener("theme-preference", onLocalChange);
       window.removeEventListener("storage", onStorage);
     };
-  }, [architecture, mobile]);
-
-  useEffect(() => {
-    if (pref !== "system") return;
-    const mq = matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => apply("system", architecture);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, [pref, architecture]);
+  }, [architecture]);
 
   const choose = (value: ThemePref, e?: React.MouseEvent) => {
     try {
@@ -141,9 +123,8 @@ export function ThemeToggle({ className, mobile = false, transitionStyle = "ink"
 
   return (
     <div role="radiogroup" aria-label={architecture ? "Iluminación de la escena" : "Tema"} className={cn(architecture ? "entry-theme-toggle" : "inline-flex gap-0.5 rounded-lg border p-[3px]", className)}>
-      {options.map(({ value, label, sceneLabel, icon: Icon }, index) => {
+      {options.map(({ value, label: name, icon: Icon }, index) => {
         const active = pref === value;
-        const name = architecture || mobile ? sceneLabel : label;
         return (
           <button
             key={value}
@@ -163,7 +144,7 @@ export function ThemeToggle({ className, mobile = false, transitionStyle = "ink"
           >
             <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
             {architecture && <span className="entry-theme-label">{name}</span>}
-            {mobile && <span>{name}</span>}
+            {!architecture && <span>{name}</span>}
           </button>
         );
       })}

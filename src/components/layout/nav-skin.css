@@ -170,10 +170,10 @@
 .mobile-menu-scroll section a .font-mono { text-align: right; }
 .mobile-menu-scroll section a:active { opacity: .6; }
 .mobile-more footer { border-top: 1px solid var(--border); }
-.mobile-more [role="radiogroup"] { background: var(--line); border: 0; border-radius: 12px; padding: 3px; }
-.mobile-more [role="radio"] { display: flex; justify-content: center; align-items: center; gap: 5px; width: auto; padding-inline: 10px; height: 40px; font-size: 13px; font-weight: 500; border-radius: 9px; }
-.mobile-more [role="radio"] svg { width: 18px; height: 18px; }
-.mobile-more [aria-checked="true"] { background: var(--surface); box-shadow: 0 1px 4px rgb(0 0 0 / 16%); }
+.nav-skin [role="radiogroup"] { background: var(--line); border: 0; border-radius: 12px; padding: 3px; }
+.nav-skin [role="radio"] { display: flex; justify-content: center; align-items: center; gap: 5px; width: auto; padding-inline: 10px; height: 40px; font-size: 13px; font-weight: 500; border-radius: 9px; }
+.nav-skin [role="radio"] svg { width: 18px; height: 18px; }
+.nav-skin [role="radio"][aria-checked="true"] { background: var(--surface); box-shadow: 0 1px 4px rgb(0 0 0 / 16%); }
 @media (prefers-reduced-motion: reduce) {
   .mobile-more.sheet-up { animation: none; }
 }
