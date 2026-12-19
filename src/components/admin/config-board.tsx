@@ -225,7 +225,7 @@ function DriveTab({ drive, meEmail }: { drive: Drive; meEmail: string }) {
             )}
           </div>
         )}
-        <div className="flex flex-wrap gap-2 pt-3.5">
+        <div className="drive-account-actions flex flex-wrap gap-2 pt-3.5">
           {drive.rootUrl && !off && (
             <a href={drive.rootUrl} target="_blank" rel="noreferrer" className="press inline-flex h-10 items-center gap-2 rounded-md border bg-surface px-3.5 text-sm font-medium">
               <ExternalLink className="size-4" /> Abrir en Drive

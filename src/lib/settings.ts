@@ -5,6 +5,7 @@ import { db, dbReady } from "@/db";
 import { settings } from "@/db/schema";
 import { DEFAULT_CYCLE_FACTORS, DEFAULT_URGENCY } from "@/db/tarifario";
 import { dayKey, timeLima, todayLima, dayMonth } from "@/lib/dates";
+import { isDriveReady } from "@/lib/drive-status";
 import type { SystemStatus } from "@/components/layout/app-nav";
 
 export const getSettings = cache(async () => {
@@ -28,8 +29,8 @@ export const getSettings = cache(async () => {
 /** Ventanita Sistema del menú admin (RF-20, RF-56). */
 export async function getSystemStatus(): Promise<SystemStatus> {
   const s = await getSettings();
-  const driveOk = !!s.driveRefreshTokenEnc && !s.driveDisconnectedAt && !!s.driveRootFolderId;
-  const drive = !s.driveRefreshTokenEnc ? "Sin conectar" : s.driveDisconnectedAt ? "Desconectado" : "Conectado";
+  const driveOk = isDriveReady(s);
+  const drive = !s.driveRefreshTokenEnc ? "Sin conectar" : s.driveDisconnectedAt ? "Desconectado" : driveOk ? "Conectado" : "Falta elegir carpeta";
   let backup = "Aún no";
   let backupOk = false;
   if (s.lastBackupAt) {

@@ -256,3 +256,10 @@
 @container (max-width: 760px) {
   .left-col > .kpi-row:first-child > a .truncate { white-space: normal; text-overflow: clip; }
 }
+
+@media (max-width: 767px) {
+  .home-skin .top-actions, .home-skin .top-actions form, .home-skin .fog-actions { width: 100%; }
+  .home-skin .fog-actions { gap: 8px; }
+  .home-skin .fog-actions button { flex: 1 1 auto; padding-inline: 8px; font-size: 14px; min-height: 44px; }
+  .home-skin .kpi-row > :nth-child(5):last-child { grid-column: 1 / -1; }
+}

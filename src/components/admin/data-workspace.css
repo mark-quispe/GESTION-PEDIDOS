@@ -302,9 +302,11 @@
 }
 @container copies (max-width: 480px) {
   .dt-days { gap: 4px; }
-  .dt-month-head strong { font-size: 14px; }
+  .dt-month-head strong { font-size: 14px; min-width: 0; }
+  .dt-month-head button { min-width: 38px; min-height: 42px; }
   .dt-month-head button:nth-of-type(2) { padding: 0 6px; }
-  .dt-legend { gap: 8px; }
+  .dt-legend { gap: 6px; justify-content: space-between; }
+  .dt-legend span { gap: 4px; }
   .dt-top .dt-actions { width: 100%; }
   .dt-actions .data-button { flex: 1 1 auto; padding-inline: 10px; }
   .dt-tip { max-width: 130px; }
@@ -496,6 +498,11 @@
   .dt-history-dialog .data-backup-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
   .dt-history-dialog .dt-file-links { grid-area: 1 / 2 / 3 / 3; }
   .dt-modal .sdk-segmented-item { font-size: 13px; }
+  .dt-modal .data-config-card { padding: 14px; }
+  .dt-modal .data-config-row { overflow-wrap: anywhere; }
+  .dt-month-head { gap: 2px; }
+  .dt-day { min-height: 42px; }
+  .dt-failure-reason { overflow-wrap: anywhere; }
 }
 @media (prefers-reduced-motion: reduce) {
   .dt-modal, .dt-modal * { animation: none !important; transition: none !important; }

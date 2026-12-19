@@ -138,3 +138,8 @@
   }
   .production-sheet .prod-results:has(.row[data-active]) .row:not([data-active]) { opacity: .25; }
 }
+
+@media (max-width: 480px) {
+  .production-hours .sdk-segmented-control { width: 100%; }
+  .production-hours .sdk-segmented-item { flex: 1 1 auto; padding-inline: 3px; font-size: 13px; }
+}

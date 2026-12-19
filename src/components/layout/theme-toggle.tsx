@@ -109,8 +109,13 @@ export function ThemeToggle({ className, transitionStyle = "ink" }: { className?
         apply(saved, architecture);
       }
     };
+    const onLocalChange = () => setPref(readPref(architecture));
+    window.addEventListener("theme-preference", onLocalChange);
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("theme-preference", onLocalChange);
+      window.removeEventListener("storage", onStorage);
+    };
   }, [architecture]);
 
   useEffect(() => {
@@ -124,6 +129,7 @@ export function ThemeToggle({ className, transitionStyle = "ink" }: { className?
   const choose = (value: ThemePref, e?: React.MouseEvent) => {
     try {
       localStorage.setItem(THEME_KEY, value);
+      window.dispatchEvent(new Event("theme-preference"));
     } catch {}
     setPref(value);
     if (architecture) apply(value, true);
