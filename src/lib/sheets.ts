@@ -468,8 +468,8 @@ export async function buildContingencyTemplate(info: {
     "3. En «Ficha» eliges el trabajo y ves todo: cliente y WhatsApp, estado, fechas, ítems, pagos y lo pendiente. Usa las casillas para cambiar de estado o guardar un pago y elige Sí para completar un ítem.",
     "4. Todo lo que hace el menú queda como filas al final de las hojas del equipo (Trabajos nuevos, Ítems, Cambios de estado, Ítems hechos, Pagos). También se pueden escribir a mano.",
     "5. A mano: cliente nuevo en «Clientes nuevos»; trabajo nuevo en «Trabajos nuevos» con el siguiente código de la tabla de abajo y sus ítems en «Ítems», uno por fila.",
-    "6. A mano: cada avance de estado en «Cambios de estado» y cada adelanto, pago o devolución en «Pagos», también los de trabajos del sistema. Los ítems del sistema terminados van en «Ítems hechos».",
-    "7. Todo el equipo usa esta misma hoja: la Ficha es una sola para todos; si dos personas trabajan a la vez, usen las ventanas del menú.",
+    "6. Usa «Registrar pago» para los cobros. Elige 50 %, Todo o Personalizado. «Otro monto» tiene prioridad. Al crear un trabajo confirmado, «Guardar trabajo» guarda también su adelanto.",
+    "7. Cada formulario es compartido. Antes de editar, comprueba que nadie más esté completando esa misma pestaña.",
     "8. No borres ni reordenes filas. El administrador importa desde Datos → Contingencia → Importar cambios. Corrige lo ya importado en la app.",
     "«Trabajos del sistema», «Ítems del sistema» y «Pagos del sistema» son la copia de lo que estaba abierto o por cobrar en el último respaldo: solo se leen. Para lo anterior, abre el último «Respaldo» de esta carpeta. Las columnas grises se calculan solas.",
   ]);

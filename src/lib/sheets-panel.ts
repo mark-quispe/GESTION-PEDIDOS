@@ -118,9 +118,11 @@ const FICHA_CODE = "$K$3";
  * menú Trampil desmarca al terminar. Tomar pedido, los cuatro pasos de estado y Guardar pago.
  * Si cambian de sitio, actualiza FICHA en scripts/planilla/Codigo.gs.
  */
-export const FICHA_BUTTONS = ["G3", "B17", "D17", "B18", "D18", "J14", "G18"];
+const PAYMENT_BUTTONS = ["J14", "G18"];
+const PAYMENT_INPUTS = ["I13", "H14", "H15:I16"];
+export const FICHA_BUTTONS = ["G3", "B17", "D17", "B18", "D18", ...PAYMENT_BUTTONS];
 /** Celdas de la Ficha que se pueden editar (las lee el script del menú Trampil). */
-export const FICHA_INPUTS = ["C4:F4", "H4:I4", ...FICHA_BUTTONS, "H13:I13", "H14", "H15:I16", "C19:F19", "H22:H41"];
+export const FICHA_INPUTS = ["C4:F4", "H4:I4", ...FICHA_BUTTONS, "H13", ...PAYMENT_INPUTS, "C19:F19", "H22:H41"];
 /** «PA26-001 · Andrea Quispe · …» → «PA26-001». */
 const codeIn = (x: string) => `IFERROR(LEFT(${x},FIND(" · ",${x})-1),${x})`;
 
@@ -340,7 +342,7 @@ export function buildPanel(ws: ExcelJS.Worksheet, c: PanelContext) {
   const z = sizes(c);
   const cj = (letter: string) => `${q(CALC)}!$${letter}$2:$${letter}$${z.jobsEnd}`;
   const cp = (letter: string) => `${q(CALC)}!$${letter}$2:$${letter}$${z.paysEnd}`;
-  ws.views = [{ state: "frozen", ySplit: 3, showGridLines: false, zoomScale: 100 }];
+  ws.views = [{ showGridLines: false, zoomScale: 100 }];
   ws.columns = [{ width: 2.5 }, ...Array.from({ length: 12 }, () => ({ width: 14 })), ...Array.from({ length: 2 }, () => ({ width: 6, hidden: true }))];
   const L = (n: number) => col(n + 1); // B = 1
 
@@ -507,26 +509,66 @@ function formColumns() {
   return [2.5, 18, 26, 6, 26, 6.5, 19, 20, 22, 4, 6, 6].map((width, i) => ({ width, hidden: i >= 10 }));
 }
 
+function list(cell: ExcelJS.Cell, formula: string, title: string, error: string, strict = false) {
+  cell.dataValidation = { type: "list", allowBlank: true, formulae: [formula], showErrorMessage: true, errorStyle: strict ? "stop" : "warning", errorTitle: title, error };
+}
+const edit = { fill: C.field, size: 11, bold: true, box: true } as const;
+const button = { fill: C.fog, color: C.fogText, size: 12, bold: true } as const;
+const hide = (argb: string) => ({ fill: { type: "pattern" as const, pattern: "solid" as const, bgColor: { argb } }, font: { color: { argb } } });
+
+/** Las dos hojas comparten los campos y las casillas que atiende el Apps Script. */
+function paymentForm(ws: ExcelJS.Worksheet, c: PanelContext, mode: "ficha" | "adelanto") {
+  const advance = mode === "adelanto";
+  const jobsEnd = sizes(c).jobsEnd;
+  const cj = (letter: string) => `${q(CALC)}!$${letter}$2:$${letter}$${jobsEnd}`;
+  const inactive = advance ? '$C$14<>"Confirmado"' : '$K$4=""';
+  const base = advance ? "$H$8" : `IF($H$13="Devolución",INDEX(${cj(J.paid)},$K$4),INDEX(${cj(J.pending)},$K$4))`;
+  surface(ws, "G10:I18", C.pay);
+  block(ws, "G10", "I10", "Registrar pago", { bold: true, size: 14 });
+  if (advance) {
+    block(ws, "G11", "I11", "El adelanto se calcula sobre el total del trabajo.", { size: 10, color: C.hint });
+  } else {
+    block(ws, "G11", "I11", f(`IF($K$4="",IF(${FICHA_CODE}="","","Trabajo no encontrado. Revisa el código."),IF(INDEX(${cj(J.late)},$K$4)=1,"Entrega atrasada",IF($H$13="Devolución","El monto se calcula sobre lo pagado.","El monto se calcula sobre el saldo pendiente.")))`), { size: 10, color: C.hint });
+    ws.addConditionalFormatting({ ref: "G11:I11", rules: [{ type: "expression", priority: 1, formulae: ['OR($G$11="Entrega atrasada",LEFT($G$11,7)="Trabajo")'], style: { font: { color: { argb: C.redInk }, bold: true } } }] });
+  }
+  put(ws, "H12", "Tipo", { color: C.sub, size: 9 });
+  put(ws, "I12", "Medio", { color: C.sub, size: 9 });
+  if (advance) put(ws, "H13", "Adelanto", { size: 11, bold: true });
+  else list(put(ws, "H13", "Pago", edit), c.refs.types, "Tipo", "Adelanto, Pago o Devolución.");
+  list(put(ws, "I13", c.methods[0] ?? "", edit), c.refs.methods, "Medio", "Elige el medio de la lista.");
+  put(ws, "G14", "Monto", { color: C.sub, size: 10 });
+  list(put(ws, "H14", "", { ...edit, align: "center" }), `${q(CALC)}!$${A.amounts}$2:$${A.amounts}$4`, "Monto", "Elige 50 % o Todo, o escribe en «Otro monto».");
+  put(ws, "I14", f(`IF(${inactive},"",IF($H$15<>"","Limpiar monto →",IF(AND($H$14<>"50 %",$H$14<>"Todo"),"",ROUND(IF($H$14="Todo",1,0.5)*N(${base}),2))))`), { fmt: '"S/" #,##0.00"   × →"', size: 10, align: "right", color: C.sub });
+  // J14 limpia el atajo y el importe manual. El importe manual prevalece al guardar.
+  put(ws, "J14", false, { fill: C.pay, color: C.ink, align: "center" });
+  ws.addConditionalFormatting({ ref: "J14", rules: [{ type: "expression", priority: 1, formulae: [`OR(${inactive},AND($H$14="",$H$15=""))`], style: hide(C.canvas) }] });
+  // Al marcarla el monto se tacha al instante, antes de que el script lo borre.
+  ws.addConditionalFormatting({ ref: "I14", rules: [{ type: "expression", priority: 1, formulae: [`$J$14=TRUE`], style: { font: { color: { argb: C.faint }, strike: true } } }] });
+  put(ws, "G15", "Otro monto", { color: C.sub, size: 10 });
+  block(ws, "H15", "I15", "", { ...edit, fmt: MONEY, align: "left" });
+  ws.addConditionalFormatting({ ref: "H15:I15", rules: [{ type: "expression", priority: 1, formulae: [`AND(NOT(${inactive}),OR($H$14="Personalizado",N($H$15)>0))`], style: { font: { color: { argb: C.blue }, bold: true } } }] });
+  put(ws, "G16", "N.º de operación", { color: C.sub, size: 10 });
+  block(ws, "H16", "I16", "", { ...edit, fmt: "@" });
+  put(ws, "G17", "Se registrará", { color: C.hint, size: 11 });
+  const amount = 'IF($H$15<>"",IF(N($H$15)>0,ROUND($H$15,2),"Revisa el monto"),IF($I$14="",IF($H$14="Personalizado","Escribe otro monto","Elige o escribe el monto"),$I$14))';
+  block(ws, "H17", "I17", f(`IF($G$18=TRUE,"Guardando…",IF($J$14=TRUE,"Limpiando…",IF(${inactive},"${advance ? "Sin adelanto" : ""}",${amount})))`), { fmt: MONEY, align: "right", bold: true });
+  put(ws, "G18", false, { ...button, align: "right" });
+  block(ws, "H18", "I18", advance ? "Guardar trabajo" : "Guardar pago", button);
+}
+
 export function buildFicha(ws: ExcelJS.Worksheet, c: PanelContext) {
   const z = sizes(c);
   const cj = (letter: string) => `${q(CALC)}!$${letter}$2:$${letter}$${z.jobsEnd}`;
   const cp = (letter: string) => `${q(CALC)}!$${letter}$2:$${letter}$${z.paysEnd}`;
   const ci = (letter: string) => `${q(CALC)}!$${letter}$2:$${letter}$${z.itemsEnd}`;
-  ws.views = [{ state: "frozen", ySplit: 4, showGridLines: false, zoomScale: 100 }];
-  const list = (cell: ExcelJS.Cell, formula: string, title: string, error: string) =>
-    (cell.dataValidation = { type: "list", allowBlank: true, formulae: [formula], showErrorMessage: true, errorStyle: "warning", errorTitle: title, error });
-
+  ws.views = [{ showGridLines: false, zoomScale: 100 }];
   // Celdas que lee el Apps Script instalado. Las columnas K y L siguen ocultas.
   ws.columns = formColumns();
   ws.getCell("K1").value = f(`'Panel'!$M$2`);
   surface(ws, "A1:J61", C.canvas);
   for (const ref of ["B6:E14", "G6:I8", "B16:E19", "B20:I41", "B44:I60"]) surface(ws, ref, C.white);
-  surface(ws, "G10:I18", C.pay);
   const heights = [20, 32, 24, 32, 24, 31, 25, 31, 32, 30, 22, 24, 31, 30, 28, 30, 26, 32, 23, 31, 24];
   heights.forEach((height, i) => { ws.getRow(i + 1).height = height; });
-  const edit = { fill: C.field, size: 11, bold: true, box: true } as const;
-  const button = { fill: C.fog, color: C.fogText, size: 12, bold: true } as const;
-  const hide = (argb: string) => ({ fill: { type: "pattern" as const, pattern: "solid" as const, bgColor: { argb } }, font: { color: { argb } } });
   block(ws, "B1", "E1", { text: "← Volver al Panel", hyperlink: `#${q(PANEL)}!A1` }, { color: C.blue, size: 10 });
   block(ws, "B2", "E2", "Ficha del trabajo", { size: 22, bold: true });
   block(ws, "B3", "F3", "Elige el trabajo y tu nombre. Marca una casilla para guardar la acción.", { color: C.sub, size: 10 });
@@ -610,31 +652,7 @@ export function buildFicha(ws: ExcelJS.Worksheet, c: PanelContext) {
     put(ws, `G${r}`, label, { size: strong ? 12 : 11, bold: strong, color: strong ? C.ink : C.sub });
     put(ws, `I${r}`, v(letter), { fmt: MONEY, align: "right", bold: strong || i === 0, color: strong ? C.blue : C.ink, size: strong ? 16 : 12 });
   });
-  block(ws, "G10", "I10", "Registrar pago", { bold: true, size: 14 });
-  block(ws, "G11", "I11", f(`IF($K$4="",IF(${FICHA_CODE}="","","Trabajo no encontrado. Revisa el código."),IF(INDEX(${cj(J.late)},$K$4)=1,"Entrega atrasada",IF($H$13="Devolución","El monto se calcula sobre lo pagado.","El monto se calcula sobre el saldo pendiente.")))`), { size: 10, color: C.hint });
-  ws.addConditionalFormatting({ ref: "G11:I11", rules: [{ type: "expression", priority: 1, formulae: ['OR($G$11="Entrega atrasada",LEFT($G$11,7)="Trabajo")'], style: { font: { color: { argb: C.redInk }, bold: true } } }] });
-  put(ws, "H12", "Tipo", { color: C.sub, size: 9 });
-  put(ws, "I12", "Medio", { color: C.sub, size: 9 });
-  list(put(ws, "H13", "Pago", edit), c.refs.types, "Tipo", "Adelanto, Pago o Devolución.");
-  list(put(ws, "I13", c.methods[0] ?? "", edit), c.refs.methods, "Medio", "Elige el medio de la lista.");
-  put(ws, "G14", "Monto", { color: C.sub, size: 10 });
-  list(put(ws, "H14", "", { ...edit, align: "center" }), `${q(CALC)}!$${A.amounts}$2:$${A.amounts}$4`, "Monto", "Elige 50 % o Todo, o escribe en «Otro monto».");
-  const base = `IF($H$13="Devolución",INDEX(${cj(J.paid)},$K$4),INDEX(${cj(J.pending)},$K$4))`;
-  put(ws, "I14", f(`IF(N($H$15)>0,"Limpiar monto →",IF(OR($K$4="",AND($H$14<>"50 %",$H$14<>"Todo")),"",ROUND(IF($H$14="Todo",1,0.5)*N(${base}),2)))`), { fmt: '"S/" #,##0.00"   × →"', size: 10, align: "right", color: C.sub });
-  // J14 limpia el atajo y el importe manual. El importe manual prevalece al guardar.
-  put(ws, "J14", false, { fill: C.pay, color: C.ink, align: "center" });
-  ws.addConditionalFormatting({ ref: "J14", rules: [{ type: "expression", priority: 1, formulae: [`AND($I$14="",NOT(ISNUMBER($H$15)))`], style: hide(C.canvas) }] });
-  // Al marcarla el monto se tacha al instante, antes de que el script lo borre.
-  ws.addConditionalFormatting({ ref: "I14", rules: [{ type: "expression", priority: 1, formulae: [`$J$14=TRUE`], style: { font: { color: { argb: C.faint }, strike: true } } }] });
-  put(ws, "G15", "Otro monto", { color: C.sub, size: 10 });
-  block(ws, "H15", "I15", "", { ...edit, fmt: MONEY, align: "left" });
-  ws.addConditionalFormatting({ ref: "H15:I15", rules: [{ type: "expression", priority: 1, formulae: ['OR($H$14="Personalizado",N($H$15)>0)'], style: { font: { color: { argb: C.blue }, bold: true } } }] });
-  put(ws, "G16", "N.º de operación", { color: C.sub, size: 10 });
-  block(ws, "H16", "I16", "", { ...edit, fmt: "@" });
-  put(ws, "G17", "Se registrará", { color: C.hint, size: 11 });
-  block(ws, "H17", "I17", f(`IF($G$18=TRUE,"Guardando…",IF($J$14=TRUE,"Limpiando…",IF($K$4="","",IF(N($H$15)>0,$H$15,IF($I$14="",IF($H$14="Personalizado","Escribe otro monto","Elige o escribe el monto"),$I$14)))))`), { fmt: MONEY, align: "right", bold: true });
-  put(ws, "G18", false, { ...button, align: "right" });
-  block(ws, "H18", "I18", "Guardar pago", button);
+  paymentForm(ws, c, "ficha");
 
   // Ítems.
   const items = 20;
@@ -927,7 +945,7 @@ export function regeneratedRequests(wb: ExcelJS.Workbook, grids: Grid[], tabs: {
 function preserveFormValues(grids: Grid[], scratch: number) {
   const save: unknown[] = [];
   const restore: unknown[] = [];
-  function keep(title: string, ref: string, offset: number, inputs: string[]) {
+  function keep(title: string, ref: string, offset: number, inputs: string[], previous: Record<string, string> = {}) {
     const grid = grids.find(g => g.title === title);
     if (!grid?.gridProperties) return;
     const source = gridRange(grid.sheetId, ref);
@@ -940,13 +958,20 @@ function preserveFormValues(grids: Grid[], scratch: number) {
     save.push({ copyPaste: { source, destination: temp(source), pasteType: "PASTE_VALUES" } });
     for (const input of inputs) {
       const destination = gridRange(grid.sheetId, input);
-      restore.push({ copyPaste: { source: temp(destination), destination, pasteType: "PASTE_VALUES" } });
+      const from = previous[input] ? gridRange(grid.sheetId, previous[input]) : destination;
+      restore.push({ copyPaste: { source: temp(from), destination, pasteType: "PASTE_VALUES" } });
     }
   }
   // Solo valores editables. Nunca volver a marcar un botón ni pisar la fórmula «Hecho».
   keep(PANEL, "M2", 0, ["M2"]);
   keep(FICHA, "A1:J19", 0, ["C4", "H4", "H13:I13", "H14", "H15", "H16", "C19"]);
-  keep(REGISTRAR, "A1:I32", 20, ["H4", "C6", "C7", "E7", "C9", "C10:C14", "H11:H14", "B21:B32", "F21:F32"]);
+  // El medio del adelanto anterior ocupaba H13:I13. Tras la primera actualización
+  // H13 contiene el tipo fijo e I13 es un selector independiente.
+  const legacy = grids.find(g => g.title === REGISTRAR)?.merges?.some(m =>
+    m.startRowIndex === 12 && m.endRowIndex === 13 && m.startColumnIndex === 7 && m.endColumnIndex === 9);
+  keep(REGISTRAR, "A1:I32", 20,
+    ["H4", "C6", "C7", "E7", "C9", "C10:C14", "I13", "H14", "H15", "H16", "B21:B32", "F21:F32"],
+    legacy ? { I13: "H13", H14: "H11", H15: "H12", H16: "H14" } : {});
   if (save.length) {
     save.unshift({ addSheet: { properties: { sheetId: scratch, hidden: true, gridProperties: { rowCount: 52, columnCount: 13 } } } });
     restore.push({ deleteSheet: { sheetId: scratch } });
@@ -957,24 +982,19 @@ function preserveFormValues(grids: Grid[], scratch: number) {
 /* ---------- Registrar trabajo (como la Ficha: sin ventanas, funciona en el celular) ---------- */
 
 export const REGISTRAR = "Registrar trabajo";
-/** Casillas-botón de Registrar trabajo (Guardar trabajo). */
-export const REGISTRAR_BUTTONS = ["G17"];
+/** Limpiar monto y guardar el trabajo con su adelanto. */
+export const REGISTRAR_BUTTONS = PAYMENT_BUTTONS;
 /** Lo que se puede escribir en Registrar trabajo. Igual que REG en scripts/planilla/Codigo.gs. */
-export const REGISTRAR_INPUTS = ["H4:I4", "C6:F6", "C7:D7", "E7:F7", "C9:F9", "C10", "C11", "C12", "C13", "C14", "H11", "H12:I12", "H13:I13", "H14:I14", ...REGISTRAR_BUTTONS, "B21:E32", "F21:F32"];
+export const REGISTRAR_INPUTS = ["H4:I4", "C6:F6", "C7:D7", "E7:F7", "C9:F9", "C10", "C11", "C12", "C13", "C14", ...PAYMENT_INPUTS, ...REGISTRAR_BUTTONS, "B21:E32", "F21:F32"];
 const REG_ITEMS = { from: 21, to: 32 } as const;
 
 export function buildRegistrar(ws: ExcelJS.Worksheet, c: PanelContext) {
-  ws.views = [{ state: "frozen", ySplit: 4, showGridLines: false }];
+  ws.views = [{ showGridLines: false, zoomScale: 100 }];
   ws.columns = formColumns();
   ws.getCell("K1").value = f(`'Panel'!$M$2`);
   surface(ws, "A1:J33", C.canvas);
   for (const ref of ["B6:F14", "G6:I8", "B19:I32"]) surface(ws, ref, C.white);
-  surface(ws, "G10:I16", C.pay);
   surface(ws, "B20:I20", C.card);
-  const list = (cell: ExcelJS.Cell, formula: string, title: string, error: string, strict = false) =>
-    (cell.dataValidation = { type: "list", allowBlank: true, formulae: [formula], showErrorMessage: true, errorStyle: strict ? "stop" : "warning", errorTitle: title, error });
-  const edit = { fill: C.field, size: 11, bold: true, box: true } as const;
-  const button = { fill: C.fog, color: C.fogText, size: 12, bold: true } as const;
   const label = (addr: string, text: string) => put(ws, addr, text, { color: C.sub, size: 10 });
   const { from, to } = REG_ITEMS;
   const items = `$H$${from}:$H$${to}`;
@@ -1030,27 +1050,13 @@ export function buildRegistrar(ws: ExcelJS.Worksheet, c: PanelContext) {
   block(ws, "D14", "F14", f(`IF($C$14="Confirmado","Confirmado pide un adelanto del 50 % o más","")`), { color: C.sub, size: 9 });
 
   // Cuentas y adelanto, como en la Ficha.
-  const total = "$H$8";
   label("G6", "Subtotal");
   put(ws, "I6", f(`SUM(${items})`), { fmt: MONEY, align: "right" });
   label("G7", "Recargo");
   put(ws, "I7", f(`ROUND($I$6*IFERROR(VLOOKUP($C$11,${c.refs.urgencyTable},2,FALSE),0)/100,2)`), { fmt: MONEY, align: "right" });
   put(ws, "G8", "Total", { bold: true });
   block(ws, "H8", "I8", f(`$I$6+$I$7`), { fmt: MONEY, align: "right", color: C.blue, bold: true, size: 16 });
-  block(ws, "G10", "I10", "Adelanto", { bold: true, size: 14 });
-  label("G11", "Monto");
-  list(put(ws, "H11", "", { ...edit, align: "center" }), `${q(CALC)}!$${A.amounts}$2:$${A.amounts}$4`, "Monto", "Elige 50 % o Todo, o escribe en «Otro monto».");
-  put(ws, "I11", f(`IF(AND($H$11<>"50 %",$H$11<>"Todo"),"",ROUND(IF($H$11="Todo",1,0.5)*${total},2))`), { fmt: MONEY, align: "right", color: C.sub });
-  label("G12", "Otro monto");
-  block(ws, "H12", "I12", "", { ...edit, fmt: MONEY, align: "right" });
-  label("G13", "Medio");
-  list(block(ws, "H13", "I13", c.methods[0] ?? "", edit), c.refs.methods, "Medio", "Elige el medio de la lista.");
-  label("G14", "N.º de operación");
-  block(ws, "H14", "I14", "", { ...edit, fmt: "@" });
-  label("G15", "Se registrará");
-  block(ws, "H15", "I15", f(`IF(N($H$12)>0,$H$12,IF($I$11="",IF($C$14="Confirmado","Falta el adelanto","Sin adelanto"),$I$11))`), { fmt: MONEY, align: "right", bold: true });
-  put(ws, "G17", false, { ...button, align: "right" });
-  block(ws, "H17", "I17", f(`IF($G$17=TRUE,"Guardando…","Guardar trabajo")`), button);
+  paymentForm(ws, c, "adelanto");
   block(ws, "B17", "E17", { text: "Ver el último trabajo en la Ficha →", hyperlink: `#${q(FICHA)}!A1` }, { color: C.sub, size: 9 });
 
   // Ítems del tarifario: precio con el factor del ciclo si es «× ciclo».
@@ -1071,10 +1077,10 @@ export function buildRegistrar(ws: ExcelJS.Worksheet, c: PanelContext) {
   }
   // Adelanto y «Quién lo hace» solo cuentan con Confirmado (RF-58): con Cotización se ven apagados.
   const quiet = { fill: { type: "pattern" as const, pattern: "solid" as const, bgColor: { argb: C.card } }, font: { color: { argb: C.faint } } };
-  ws.addConditionalFormatting({ ref: "B13:C13 G10:I15", rules: [{ type: "expression", priority: 1, formulae: [`$C$14<>"Confirmado"`], style: quiet }] });
+  ws.addConditionalFormatting({ ref: "B13:C13 G10:I17", rules: [{ type: "expression", priority: 1, formulae: [`$C$14<>"Confirmado"`], style: quiet }] });
   block(ws, "B15", "E15", f(`IF($C$14="Cotización","El adelanto y la asignación se activan al elegir Confirmado.","")`), { color: C.sub, size: 10 });
   ws.addConditionalFormatting({ ref: "C13", rules: [{ type: "expression", priority: 1, formulae: ['$C$13="Por tomar"'], style: { fill: { type: "pattern", pattern: "solid", bgColor: { argb: C.amberFill } }, font: { color: { argb: C.amberInk }, bold: true } } }] });
-  const heights = [20, 32, 24, 32, 25, 30, 30, 28, 32, 30, 32, 32, 32, 32, 28, 10, 32, 14, 32, 22];
+  const heights = [20, 32, 24, 32, 25, 30, 30, 28, 32, 30, 32, 32, 32, 32, 28, 30, 26, 32, 32, 22];
   heights.forEach((height, i) => { ws.getRow(i + 1).height = height; });
   finishDesign(ws, 10, 33, "$K$1");
 }

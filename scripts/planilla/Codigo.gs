@@ -58,7 +58,8 @@ var FICHA = {
 var REG = {
   soy: "H4", aviso: "B5", codigo: "G2", cliente: "C6", nuevoNombre: "C7", nuevoWhatsapp: "E7", descripcion: "C9",
   ciclo: "C10", urgencia: "C11", entrega: "C12", quien: "C13", estado: "C14",
-  atajo: "H11", montoAtajo: "I11", otroMonto: "H12", medio: "H13", operacion: "H14", guardar: "G17", verFicha: "B17",
+  atajo: FICHA.atajo, limpiar: FICHA.limpiar, otroMonto: FICHA.otroMonto, medio: FICHA.medio,
+  operacion: FICHA.operacion, guardar: FICHA.guardar, verFicha: "B17",
   itemDesde: 21, itemHasta: 32,
 };
 
@@ -80,9 +81,12 @@ function onOpen() {
     .addToUi();
 }
 
-function abrirNuevoTrabajo() { ventana_("nuevo", "Nuevo trabajo", 560, 680); }
+function abrirNuevoTrabajo() { ir_(HOJA.registrar).getRange(REG.cliente).activate(); }
 function abrirCambiarEstado() { ventana_("estado", "Cambiar estado", 480, 520); }
-function abrirPago() { ventana_("pago", "Registrar pago o devolución", 480, 560); }
+function abrirPago() {
+  var hoja = ir_(HOJA.ficha);
+  hoja.getRange(codigoFicha_(hoja) ? FICHA.tipo : FICHA.trabajo).activate();
+}
 function abrirItems() { ventana_("items", "Marcar ítems hechos", 480, 560); }
 function abrirQuienSoy() { ventana_("soy", "Quién soy", 380, 260); }
 function irAlPanel() { ir_(HOJA.panel); }
@@ -93,10 +97,10 @@ function abrirAyuda() {
   var pasos = [
     ["Panel", "Atrasados, entregas de la semana, lo que falta cobrar, los cobros del día y lo que está por tomar. Se recalcula solo."],
     ["Quién soy", "La primera vez elige tu nombre (Trampil → Quién soy o la casilla «Soy» de la Ficha). Lo que anotes queda a tu nombre."],
-    ["Nuevo trabajo", "Trampil → Nuevo trabajo: cliente, ítems del tarifario, urgencia y adelanto. El total y el código salen solos."],
+    ["Nuevo trabajo", "Elige Confirmado para registrar el adelanto. Marca Guardar trabajo una vez para guardar el trabajo y el adelanto juntos."],
     ["Ficha", "Elige el trabajo arriba. Completa los campos con borde y marca la casilla de la acción para guardar. En Panel puedes elegir Día o Noche para el equipo."],
     ["Estado", "Marca uno de los pasos de «Cambiar estado». Solo aparecen los posibles, con las mismas reglas que la app."],
-    ["Pagos", "Elige 50 % o Todo (el monto aparece al lado) o escribe «Otro monto». Revisa «Se registrará» y marca «Guardar pago»."],
+    ["Pagos", "En Registrar pago elige 50 %, Todo o Personalizado. Otro monto tiene prioridad. La casilla junto al importe permite borrarlo. Revisa Se registrará antes de guardar."],
     ["Ítems", "En la Ficha elige «Sí» en la columna Hecho. Desmarcar se hace en la app."],
     ["Cuando vuelva el sistema", "El administrador importa todo desde Datos → Contingencia → Importar cambios."],
   ];
@@ -115,7 +119,14 @@ function ventana_(modo, titulo, ancho, alto) {
 
 function ir_(nombre) {
   var ss = SpreadsheetApp.getActive();
-  ss.setActiveSheet(ss.getSheetByName(nombre));
+  var hoja = ss.getSheetByName(nombre);
+  ss.setActiveSheet(hoja);
+  return hoja;
+}
+
+function limpiarMonto_(hoja) {
+  hoja.getRangeList([FICHA.atajo, FICHA.otroMonto]).clearContent();
+  hoja.getRange(FICHA.otroMonto).activate();
 }
 
 /* ---------------- Ficha: campos editables ---------------- */
@@ -152,12 +163,7 @@ function onEdit(e) {
       return aviso_(aplicarPaso(codigo, "Tomar pedido", ""));
     }
     if (a1 === FICHA.guardar) return pagoDesdeFicha_(hoja);
-    if (a1 === FICHA.limpiar) {
-      // Tachito: borra 50 % / Todo de una vez y lleva el cursor a «Otro monto».
-      hoja.getRangeList([FICHA.atajo, FICHA.otroMonto]).clearContent();
-      hoja.getRange(FICHA.otroMonto).activate();
-      return;
-    }
+    if (a1 === FICHA.limpiar) return limpiarMonto_(hoja);
     // El nombre del paso sale de Cálculos: la etiqueta de la Ficha dice «Guardando…» mientras tanto.
     var paso = SpreadsheetApp.getActive().getSheetByName(HOJA.calc).getRange(FICHA.colPaso + (2 + FICHA.pasos.indexOf(a1))).getDisplayValue();
     if (paso) aviso_(aplicarPaso(codigoFicha_(hoja), paso, ""));
@@ -170,16 +176,20 @@ function onEdit(e) {
 
 function registrarEdit_(e, hoja) {
   var a1 = e.range.getA1Notation();
+  // El script se instala antes del respaldo que sustituye la plantilla anterior.
+  var anterior = a1 === "G17" && hoja.getRange("G10").getDisplayValue() === "Adelanto";
+  var pago = anterior ? { atajo: "H11", otroMonto: "H12", medio: "H13", operacion: "H14", guardar: "G17" } : REG;
   if (a1 !== REG.aviso) hoja.getRange(REG.aviso).clearContent();
   try {
     if (a1 === REG.soy) return guardarSoy_(String(e.value || ""));
     // RF-57: al cambiar la urgencia, la entrega pasa al plazo de esa urgencia (luego se puede cambiar a mano).
     if (a1 === REG.urgencia) return entregaPorPlazo_(hoja);
-    if (a1 !== REG.guardar) return;
+    if (a1 !== pago.guardar && a1 !== REG.limpiar) return;
     var marcado = String(e.value).toUpperCase() === "TRUE";
     if (!marcado) return;
-    var r = crearTrabajo(formRegistrar_(hoja));
-    limpiarRegistrar_(hoja);
+    if (a1 === REG.limpiar) return limpiarMonto_(hoja);
+    var r = crearTrabajo(formRegistrar_(hoja, pago));
+    limpiarRegistrar_(hoja, pago);
     // «Ver en la Ficha»: deja el trabajo nuevo elegido en la Ficha y el enlace a mano.
     var ss = SpreadsheetApp.getActive();
     var ficha = ss.getSheetByName(HOJA.ficha);
@@ -195,12 +205,13 @@ function registrarEdit_(e, hoja) {
   } catch (err) {
     aviso_(err.message || String(err), true, hoja);
   } finally {
-    if (a1 === REG.guardar) e.range.setValue(false);
+    if (a1 === pago.guardar || a1 === REG.limpiar) e.range.setValue(false);
   }
 }
 
 /** Lee el formulario con las mismas reglas que Nuevo trabajo de la app (RF-58, RF-59, RF-60). */
-function formRegistrar_(hoja) {
+function formRegistrar_(hoja, pago) {
+  pago = pago || REG;
   var v = function (a1) { return hoja.getRange(a1).getValue(); };
   var txt = function (a1) { return String(hoja.getRange(a1).getDisplayValue() || "").trim(); };
   exigirSoy_();
@@ -233,20 +244,20 @@ function formRegistrar_(hoja) {
   var yo = confirmado && txt(REG.quien) === "Yo lo tomo";
   var adelanto = 0;
   if (confirmado) {
-    var otro = Number(v(REG.otroMonto)) || 0;
-    adelanto = otro > 0 ? otro : Number(v(REG.montoAtajo)) || 0;
+    adelanto = montoDe_(montoElegido_(hoja, pago), { pendiente: Number(v("H8")) }, "Adelanto");
     if (adelanto <= 0) throw new Error("Para confirmar falta el adelanto: elige 50 %, Todo u otro monto.");
   }
   return {
     cliente: cliente, descripcion: txt(REG.descripcion), ciclo: ciclo, urgencia: txt(REG.urgencia) || "Normal",
     entrega: Utilities.formatDate(entrega, SpreadsheetApp.getActive().getSpreadsheetTimeZone(), "yyyy-MM-dd'T'HH:mm"),
     items: items, estadoInicial: confirmado ? "Confirmado" : "Cotización", responsable: yo ? soy_() : "",
-    adelanto: adelanto, medio: confirmado ? txt(REG.medio) : "", operacion: confirmado ? txt(REG.operacion) : "",
+    adelanto: adelanto, medio: confirmado ? txt(pago.medio) : "", operacion: confirmado ? txt(pago.operacion) : "",
   };
 }
 
-function limpiarRegistrar_(hoja) {
-  [REG.cliente, REG.nuevoNombre, REG.nuevoWhatsapp, REG.descripcion, REG.ciclo, REG.entrega, REG.atajo, REG.otroMonto, REG.operacion].forEach(function (a1) { hoja.getRange(a1).clearContent(); });
+function limpiarRegistrar_(hoja, pago) {
+  pago = pago || REG;
+  [REG.cliente, REG.nuevoNombre, REG.nuevoWhatsapp, REG.descripcion, REG.ciclo, REG.entrega, pago.atajo, pago.otroMonto, pago.operacion].forEach(function (a1) { hoja.getRange(a1).clearContent(); });
   hoja.getRange("B" + REG.itemDesde + ":F" + REG.itemHasta).clearContent();
   hoja.getRange(REG.urgencia).setValue("Normal");
   entregaPorPlazo_(hoja);
@@ -293,14 +304,23 @@ function codigoFicha_(hoja) {
   return codigo_(hoja.getRange(FICHA.trabajo).getDisplayValue());
 }
 
-/** «Otro monto» manda; si está vacío, vale el atajo elegido (50 % o Todo). */
+/** «Otro monto» tiene prioridad en los dos formularios. */
+function montoElegido_(hoja, campos) {
+  var otro = hoja.getRange(campos.otroMonto).getValue();
+  if (otro !== "" && otro != null) {
+    if (typeof otro !== "number" || !(otro > 0)) throw new Error("Escribe un importe positivo en Otro monto.");
+    return otro;
+  }
+  var atajo = hoja.getRange(campos.atajo).getDisplayValue();
+  return atajo === "50 %" || atajo === "Todo" ? atajo : "";
+}
+
 function pagoDesdeFicha_(hoja) {
-  var otro = hoja.getRange(FICHA.otroMonto).getValue();
   var r = registrarPago({
     codigo: codigoFicha_(hoja),
     tipo: hoja.getRange(FICHA.tipo).getDisplayValue(),
     medio: hoja.getRange(FICHA.medio).getDisplayValue(),
-    monto: Number(otro) > 0 ? otro : hoja.getRange(FICHA.atajo).getDisplayValue(),
+    monto: montoElegido_(hoja, FICHA),
     operacion: hoja.getRange(FICHA.operacion).getDisplayValue(),
   });
   [FICHA.atajo, FICHA.otroMonto, FICHA.operacion].forEach(function (a1) { hoja.getRange(a1).clearContent(); });

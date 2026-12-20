@@ -62,8 +62,25 @@ stub("@/lib/drive", {
     assert.ok(restores.every(r => r.pasteType === "PASTE_VALUES"));
     assert.ok(restores.some(r => r.destination.sheetId === tab("Panel") && r.destination.startColumnIndex === 12));
     assert.ok(restores.some(r => r.destination.sheetId === tab("Ficha") && r.destination.startRowIndex === 14));
+    // Los borradores deben sobrevivir tanto al cambio de diseño como al siguiente respaldo.
+    function restoredPayment(batch) {
+      const addr = (g, offset = 0) => String.fromCharCode(g.startColumnIndex + 65) + (g.startRowIndex + 1 - offset);
+      return Object.fromEntries(batch.map(r => r.copyPaste)
+        .filter(r => r?.source.sheetId === scratch && r.destination.sheetId === tab("Registrar trabajo") && r.destination.startRowIndex >= 10 && r.destination.startRowIndex < 18)
+        .map(r => [addr(r.destination), addr(r.source, 20)]));
+    }
+    assert.deepEqual(restoredPayment(requests), { I13: "I13", H14: "H14", H15: "H15", H16: "H16" });
+    if (!refreshCount) {
+      const old = grids.map(g => g.title !== "Registrar trabajo" ? g : { ...g, merges: [
+        { startRowIndex: 12, endRowIndex: 13, startColumnIndex: 7, endColumnIndex: 9 },
+      ] });
+      assert.deepEqual(restoredPayment(build(old)), { I13: "H13", H14: "H11", H15: "H12", H16: "H14" });
+    }
     assert.ok(requests.some(r => r.deleteSheet?.sheetId === scratch));
-    for (const [name, buttons] of [["Ficha", 7], ["Registrar trabajo", 1], ["Panel", 0]]) {
+    for (const [name, buttons] of [["Ficha", 7], ["Registrar trabajo", 2], ["Panel", 0]]) {
+      const props = requests.find(r => r.addSheet?.properties.title === name).addSheet.properties;
+      assert.equal(props.gridProperties.frozenRowCount, 0);
+      assert.notEqual(book.getWorksheet(name).views[0].state, "frozen");
       const controls = requests.map(r => r.setDataValidation).filter(d => d?.range.sheetId === tab(name));
       assert.equal(controls.filter(d => d.rule.condition.type === "BOOLEAN").length, buttons);
       assert.ok(controls.some(d => d.rule.condition.type.startsWith("ONE_OF_")));
@@ -72,8 +89,22 @@ stub("@/lib/drive", {
     }
     assert.equal(book.getWorksheet("Panel").getCell("M2").text, "Día");
     assert.equal(book.getWorksheet("Cálculos").getCell("BK4").text, "Personalizado");
-    assert.match(book.getWorksheet("Ficha").getCell("H17").formula, /\$H\$15/);
-    assert.equal(book.getWorksheet("Ficha").getCell("H16").numFmt, "@");
+    for (const name of ["Ficha", "Registrar trabajo"]) {
+      const ws = book.getWorksheet(name);
+      assert.equal(ws.getCell("G10").text, "Registrar pago");
+      assert.equal(ws.getCell("I13").dataValidation.type, "list");
+      assert.equal(ws.getCell("H14").dataValidation.type, "list");
+      assert.equal(ws.getCell("H16").numFmt, "@");
+      assert.match(ws.getCell("H17").formula, /\$H\$15/);
+      assert.match(ws.getCell("H17").formula, /\$J\$14/);
+      assert.equal(ws.getCell("J14").value, false);
+      assert.equal(ws.getCell("G18").value, false);
+    }
+    const reg = book.getWorksheet("Registrar trabajo");
+    assert.equal(reg.getCell("H13").text, "Adelanto");
+    assert.equal(reg.getCell("H18").text, "Guardar trabajo");
+    assert.match(reg.getCell("I14").formula, /\$H\$8/);
+    assert.match(reg.getCell("H17").formula, /Sin adelanto/);
     refreshCount++;
   },
   exportSheetAsXlsx: async id => {
@@ -127,8 +158,52 @@ function testPaymentForm() {
   assert.equal(records.length, 6);
 }
 
+function testAdvance() {
+  const script = { Date };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "planilla", "Codigo.gs"), "utf8"), script);
+  const cells = { C6: "Cliente · 987654321", C10: 3, C12: new Date(Date.now() + 86400000),
+    C14: "Confirmado", H8: 40, H13: "Adelanto", I13: "Plin", H16: "00042" };
+  const saved = [];
+  const sheet = {
+    getName: () => "Registrar trabajo",
+    getRange: ref => ({
+      getSheet: () => sheet, getA1Notation: () => ref,
+      getValue: () => cells[ref], getDisplayValue: () => String(cells[ref] ?? ""),
+      getDisplayValues: () => [["VAL-01", "", "", "", 1]], activate() { cells.focus = ref; },
+      clearContent() { cells[ref] = ""; }, setValue(value) { cells[ref] = value; },
+    }),
+    getRangeList: refs => ({ clearContent() { refs.forEach(ref => sheet.getRange(ref).clearContent()); } }),
+  };
+  Object.assign(script, {
+    SpreadsheetApp: { flush() {}, getActive: () => ({ getSheetByName: () => null, getSpreadsheetTimeZone: () => "America/Lima" }) },
+    Utilities: { formatDate: () => "2030-04-01T10:00" },
+    exigirSoy_: () => "Admin", entregaPorPlazo_() {}, etiquetaTrabajo_() {}, aviso_(msg, error) { if (error) throw Error(msg); },
+    crearTrabajo(f) { saved.push(f); return { codigo: "VAL26-001", mensaje: "Listo" }; },
+  });
+  for (const [shortcut, amount, expected] of [["50 %", "", 20], ["Todo", "", 40], ["Personalizado", 28.25, 28.25], ["Todo", 30, 30]]) {
+    Object.assign(cells, { H14: shortcut, H15: amount });
+    const f = script.formRegistrar_(sheet);
+    assert.deepEqual([f.adelanto, f.medio, f.operacion], [expected, "Plin", "00042"]);
+  }
+  cells.C14 = "Cotización";
+  assert.equal(script.formRegistrar_(sheet).adelanto, 0);
+  cells.C14 = "Confirmado";
+  cells.H15 = -1;
+  assert.throws(() => script.formRegistrar_(sheet), /importe positivo/);
+  const click = ref => script.onEdit({ range: sheet.getRange(ref), value: "TRUE" });
+  click("J14");
+  assert.deepEqual([cells.H14, cells.H15, cells.J14, cells.focus, cells.H16], ["", "", false, "H15", "00042"]);
+  assert.throws(() => script.formRegistrar_(sheet), /falta el adelanto/);
+  cells.H15 = 25;
+  click("G18");
+  assert.equal(saved.length, 1);
+  assert.deepEqual([saved[0].adelanto, saved[0].medio, saved[0].operacion], [25, "Plin", "00042"]);
+  assert.deepEqual([cells.H15, cells.H16, cells.G18, cells.I13], ["", "", false, "Plin"]);
+}
+
 async function test() {
   testPaymentForm();
+  testAdvance();
   await dbReady();
   await db.update(settings).set({ driveRootFolderId: "test", driveRefreshTokenEnc: "test" });
   const first = await runBackup();
