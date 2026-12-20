@@ -1,6 +1,7 @@
 "use client";
 
 import { getPickerConfig } from "@/actions/drive";
+import { confirmBrave } from "./brave-dialog";
 
 /* Tipos mínimos del Google Picker (se carga desde apis.google.com). */
 export type PickerDoc = { id: string; name: string; mimeType: string };
@@ -59,6 +60,8 @@ function loadPicker() {
  * es lo que le da a la app permiso sobre ese elemento (drive.file). Devuelve null si se cierra.
  */
 export async function openPicker(kind: "folder" | "spreadsheet", title: string, fileId?: string): Promise<PickerDoc | null> {
+  // En Brave, antes avisa de los Escudos; si se cancela, no se abre nada.
+  if (!(await confirmBrave())) return null;
   const cfg = await getPickerConfig();
   if (!cfg.ok) throw new Error(cfg.error);
   await loadPicker();

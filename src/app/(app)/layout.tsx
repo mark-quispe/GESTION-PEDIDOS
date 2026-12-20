@@ -5,6 +5,7 @@ import { ContingencyProvider } from "@/components/layout/contingency-provider";
 import { MobileTabs, Sidebar, type NavUser } from "@/components/layout/app-nav";
 import { DemoBanner, ViewAsBanner } from "@/components/layout/banners";
 import { Toaster } from "@/components/ui/toaster";
+import { BraveDialog } from "@/components/admin/brave-dialog";
 import { JobDialogsProvider } from "@/components/jobs/job-dialogs";
 import { isDriveReady } from "@/lib/drive-status";
 
@@ -40,6 +41,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         </div>
       </ContingencyProvider>
       <Toaster />
+      <BraveDialog />
     </JobDialogsProvider>
   );
 }
