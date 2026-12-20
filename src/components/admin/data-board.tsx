@@ -9,6 +9,7 @@ import { useHoverPriority } from "@/lib/use-hover-priority";
 import type { DriveState } from "@/lib/drive";
 import { DesignCard } from "./design-page";
 import { DataConnections, type SheetStatus } from "./data-connections";
+import { useContingency } from "@/components/layout/contingency-provider";
 import { ContingencyStatus } from "./contingency-status";
 import { BackupCalendar, type BackupData } from "./data-backup-calendar";
 import { ExportDialog, ImportDialog, type Counts } from "./data-transfer";
@@ -23,6 +24,7 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
   useEntryStagger(root, ".design-card:not(.data-connections), .data-backup-row", ".design-card, .data-backup-list");
   useHoverPriority(root, ".data-button, .dt-tool, .dt-day");
   const router = useRouter();
+  const { refresh: refreshCounts } = useContingency();
   const [refreshing, refresh] = useTransition();
   const [panel, setPanel] = useState<Panel | null>(null);
   const { today, demo, backups, lastBackupOk } = backup;
@@ -43,6 +45,7 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
 
   function closePanel() {
     const trigger = root.current?.querySelector<HTMLButtonElement>('[data-tool="' + panel + '"]');
+    if (panel === "contingencia" || panel === "planilla") refreshCounts();
     setPanel(null);
     requestAnimationFrame(() => trigger?.focus({ preventScroll: true }));
   }
@@ -56,16 +59,16 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
         lastBackupOk={backup.activity.length ? !backup.activity[0].failed : lastBackupOk}
         sheetStatus={sheetStatus}
         refreshing={refreshing}
-        onRefresh={() => refresh(() => router.refresh())}
+        onRefresh={() => { refreshCounts(); refresh(() => router.refresh()); }}
       />
       {demo && <p className="dt-demo"><LockKeyhole size={15} /> Vista de demostración. Las operaciones con archivos requieren una cuenta de administrador.</p>}
       <DesignCard className="dt-emergency">
         <div className="dt-intro">
           <span className="dt-icon"><FileSpreadsheet /></span>
           <div>
-            <h2>Contingencia en Google Sheets</h2>
+            <h2 id="contingencia" className="scroll-mt-24">Contingencia en Google Sheets</h2>
             {sharedUrl && (connected
-              ? <ContingencyStatus key={contingencyId} paused={refreshing || panel !== null} />
+              ? <ContingencyStatus />
               : <p role="status">Conecta Drive para consultar los cambios pendientes.</p>)}
             <p>{sheetStatus === "missing" ? "Restaura la hoja original en Respaldos o revisa los permisos de Drive."
               : sharedUrl ? "Agreguen filas al final de la hoja compartida sin borrar ni reordenar las anteriores. Los respaldos conservan los cambios."

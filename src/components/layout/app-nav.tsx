@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { logout, setViewAsEmployee } from "@/actions/session";
 import { BrandMark, BrandTile } from "@/components/layout/brand";
+import { useContingency } from "./contingency-provider";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { initials } from "@/lib/domain";
 import { cn } from "@/lib/utils";
@@ -89,6 +90,23 @@ function NavLink({ item, active }: { item: Item; active: boolean }) {
   );
 }
 
+function ContingencySummary() {
+  const { counts, refresh } = useContingency();
+  return (
+    <div className="nav-contingency" role="status" aria-atomic="true">
+      {!counts ? "Consultando…"
+        : counts === "error" ? <button type="button" onClick={refresh}>No disponible · Reintentar</button>
+        : !counts.valid && !counts.errors ? <span>Sin pendientes</span>
+        : (
+          <Link href="/datos#contingencia" prefetch={false}>
+            {counts.valid > 0 && <span className="text-info">{counts.valid} por importar</span>}
+            {counts.errors > 0 && <span className="text-danger">{counts.errors} por corregir</span>}
+          </Link>
+        )}
+    </div>
+  );
+}
+
 /** Ventanita Sistema del menú admin (RF-20, RF-56). */
 function SystemCard({ status }: { status: SystemStatus }) {
   return (
@@ -121,6 +139,7 @@ function SystemCard({ status }: { status: SystemStatus }) {
           <span className="font-mono text-[11px] text-faint">{status.contingency.label}</span>
         )}
       </div>
+      {status.driveOk && status.contingency.href && <ContingencySummary />}
     </section>
   );
 }
