@@ -325,6 +325,12 @@ async function createBackup(userId: string | null) {
         eq(settings.id, 1), isNull(settings.driveContingencyFileId), eq(settings.driveRootFolderId, s.driveRootFolderId!),
       )).returning({ id: settings.id });
       if (!saved.length) await trashFile(created.id);
+      // El Excel no trae casillas, protecciones ni el formato condicional de Sheets: se aplican
+      // con la misma actualización de cada respaldo, así la hoja nueva queda igual que la anterior.
+      else await refreshReferences(created.id, grids => referenceRequests(template, grids)).catch((e) => {
+        console.error("Contingencia nueva sin botones", e);
+        referenceWarning = "La hoja compartida se creó, pero sin las casillas-botón. Vuelve a hacer un respaldo.";
+      });
     }
   } catch (error) {
     // La copia de los datos ya se guardó. Nunca sustituir la hoja como alternativa.

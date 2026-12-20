@@ -244,13 +244,13 @@ export async function uploadSpreadsheet(opts: { name: string; parentId: string; 
   return json<DriveFile>(res, "guardar la planilla");
 }
 
-export type SheetGrid = { sheetId: number; title: string; gridProperties: { rowCount: number; columnCount: number } };
+export type SheetGrid = { sheetId: number; title: string; hidden?: boolean; gridProperties: { rowCount: number; columnCount: number } };
 
 export async function refreshReferences(id: string, build: (grids: SheetGrid[]) => unknown[]) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}`;
   // Panel, Ficha y Cálculos van con fórmulas y formato: la petición es más grande.
   const signal = AbortSignal.timeout(30000);
-  const meta = await driveFetch(url + "?fields=properties(locale),sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))", { signal });
+  const meta = await driveFetch(url + "?fields=properties(locale),sheets(properties(sheetId,title,hidden,gridProperties(rowCount,columnCount)))", { signal });
   if (!meta.ok) throw new DriveError("Revisa los permisos y la activación de Google Sheets API.");
   const { properties, sheets } = await meta.json() as { properties?: { locale?: string }; sheets: { properties: SheetGrid }[] };
   const requests = build(sheets.map(sheet => sheet.properties));
