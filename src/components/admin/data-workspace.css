@@ -259,14 +259,14 @@
 }
 .data-backup-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(max-content, 1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 16px 8px;
 }
 .data-backup-row + .data-backup-row { border-top: 1px solid var(--line); }
 .dt-copy-date strong { display: block; font-weight: 500; }
-.dt-copy-date small { display: block; color: var(--muted); font-size: 13px; margin-top: 3px; }
+.dt-copy-date small { display: block; white-space: nowrap; color: var(--muted); font-size: 13px; margin-top: 3px; }
 .dt-result { font-size: 13px; color: var(--muted); gap: 6px; }
 .dt-result svg { flex-shrink: 0; }
 .dt-result[data-state="ready"] { color: var(--dt-jade); }
@@ -293,7 +293,7 @@
 }
 .dt-restore::before { content: ""; position: absolute; left: -9px; top: 10px; bottom: 10px; width: 1px; background: var(--border); }
 .data-backup-list { container: rows / inline-size; }
-@container rows (max-width: 600px) {
+@container rows (max-width: 720px) {
   .data-backup-row .dt-file-links { grid-column: 1 / -1; justify-content: flex-start; }
   .data-backup-row .dt-restore { margin-left: auto; }
   .data-backup-row .dt-restore::before { display: none; }

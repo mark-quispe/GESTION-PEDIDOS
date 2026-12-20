@@ -72,10 +72,10 @@ function BackupList({ entries, demo, onRestore }: { entries: Entry[]; demo: bool
             <strong>{dateText(day)}</strong>
             <small>{file ? "Versión guardada · " + origin : (time || "Hora no registrada") + " · " + origin}</small>
           </span>
-          {(!file || demo) && <span className="dt-result" data-state={failed ? "failed" : file ? "ready" : "unknown"}>
+          <span className="dt-result" data-state={failed ? "failed" : file ? "ready" : "unknown"}>
             {failed ? <CircleAlert size={15} /> : file ? <CircleCheck size={15} /> : <CloudOff size={15} />}
             {failed ? "Falló" : file ? "Disponible" : "Sin archivo visible"}
-          </span>}
+          </span>
           {failed && <span className="dt-failure-reason">{reason || "Este intento no tiene un motivo registrado."}</span>}
           {file && !demo && (
             <span className="dt-file-links">
