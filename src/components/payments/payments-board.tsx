@@ -38,7 +38,7 @@ import { Stepper } from "@/components/ui/stepper";
 import { VoidPaymentDialog } from "@/components/jobs/job-file-dialogs";
 
 export type Period = "dia" | "semana" | "mes";
-type Filter = "todos" | PaymentMethod | "revisar" | "precios";
+type Filter = "todos" | PaymentMethod | "revisar" | "precios" | "conComprobante" | "sinComprobante";
 type Change = {
   id: string;
   jobId: string | null;
@@ -110,9 +110,14 @@ export function PaymentsBoard({
   const selectedMethods = METHODS.filter((method) => filters.includes(method));
   const pricesOnly = filters.includes("precios") && filters.length === 1;
   const toggleFilter = (value: Filter) =>
-    setFilters((current) =>
-      value === "todos" ? [] : current.includes(value) ? current.filter((item) => item !== value) : [...current, value],
-    );
+    setFilters((current) => {
+      if (value === "todos") return [];
+      if (current.includes(value)) return current.filter((item) => item !== value);
+      if (value === "conComprobante" || value === "sinComprobante") {
+        return [...current.filter((item) => item !== "conComprobante" && item !== "sinComprobante"), value];
+      }
+      return [...current, value];
+    });
   const [selId, setSelId] = useState<string | null>();
   const [, start] = useTransition();
   const [savingReview, startReview] = useTransition();
@@ -153,6 +158,8 @@ export function PaymentsBoard({
       !pricesOnly &&
       matches([r.client, r.code, r.jobTitle, r.operationNumber]) &&
       (!selectedMethods.length || selectedMethods.includes(r.method)) &&
+      (!filters.includes("conComprobante") || !!r.receiptLink) &&
+      (!filters.includes("sinComprobante") || !r.receiptLink) &&
       (!filters.includes("revisar") || (!reviewed[r.id] && !r.voidedAt)),
   );
   const split = wide && selId !== null && !pricesOnly && rows.length > 0;
@@ -186,6 +193,8 @@ export function PaymentsBoard({
     ["todos", "Todos"],
     ...METHODS.map((m): [Filter, string] => [m, METHOD_LABEL[m]]),
     ["revisar", "Por revisar"],
+    ["conComprobante", "Con comprobante"],
+    ["sinComprobante", "Sin comprobante"],
     ["precios", "Precios cambiados (" + changes.length + ")"],
   ];
   const results = changes.filter((c) => matches([c.client, c.code, c.summary, c.who]));
