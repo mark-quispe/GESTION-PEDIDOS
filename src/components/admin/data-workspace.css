@@ -257,9 +257,12 @@
   padding: 0;
   font-size: 14px;
 }
+/* Las filas comparten columnas (subgrid): el estado y las acciones quedan alineados aunque una fila haya fallado. */
+.data-backup-list { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, max-content); column-gap: 12px; }
 .data-backup-row {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(max-content, 1fr) auto;
+  grid-template-columns: subgrid;
   align-items: center;
   gap: 12px;
   padding: 16px 8px;
@@ -271,7 +274,8 @@
 .dt-result svg { flex-shrink: 0; }
 .dt-result[data-state="ready"] { color: var(--dt-jade); }
 .dt-result[data-state="failed"] { color: var(--danger); }
-.dt-failure-reason { grid-column: 1 / -1; color: var(--fg-2); font-size: 13px; line-height: 1.45; }
+/* El motivo ocupa la columna de las acciones. */
+.dt-failure-reason { grid-column: 3; grid-row: 1; max-width: 330px; min-height: 44px; display: flex; align-items: center; color: var(--fg-2); font-size: 13px; line-height: 1.45; }
 /* Ver la copia (Google Sheets y descarga) y, aparte, Restaurar versión: otra acción. */
 .dt-file-links { gap: 8px; justify-content: end; flex-wrap: nowrap; }
 .dt-file-links a, .dt-restore { white-space: nowrap; }
@@ -294,6 +298,8 @@
 .dt-restore::before { content: ""; position: absolute; left: -9px; top: 10px; bottom: 10px; width: 1px; background: var(--border); }
 .data-backup-list { container: rows / inline-size; }
 @container rows (max-width: 720px) {
+  .data-backup-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .data-backup-row .dt-failure-reason { grid-column: 1 / -1; grid-row: auto; max-width: none; min-height: 0; }
   .data-backup-row .dt-file-links { grid-column: 1 / -1; justify-content: flex-start; }
   .data-backup-row .dt-restore { margin-left: auto; }
   .data-backup-row .dt-restore::before { display: none; }
