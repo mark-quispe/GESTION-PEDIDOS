@@ -1,5 +1,5 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { jobs, settings } from "@/db/schema";
 import { decrypt } from "@/lib/crypto";
@@ -217,31 +217,45 @@ export async function startResumableUpload(opts: { name: string; mimeType: strin
   return location;
 }
 
-/** Sube un .xlsx y pide convertirlo a Google Sheets. Con `fileId` reemplaza el contenido de uno existente. */
-export async function uploadSpreadsheet(opts: { name: string; parentId?: string; data: Buffer; fileId?: string }): Promise<DriveFile> {
+/** Solo creación. Un respaldo nunca debe reemplazar una hoja en uso. */
+export async function uploadSpreadsheet(opts: { name: string; parentId: string; data: Buffer }): Promise<DriveFile> {
   const boundary = `gp${crypto.randomUUID().replace(/-/g, "")}`;
-  const metadata = opts.fileId ? { name: opts.name } : { name: opts.name, mimeType: SHEET_MIME, parents: [opts.parentId] };
+  const metadata = { name: opts.name, mimeType: SHEET_MIME, parents: [opts.parentId] };
   const body = Buffer.concat([
     Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`),
     Buffer.from(`--${boundary}\r\nContent-Type: ${XLSX_MIME}\r\n\r\n`),
     opts.data,
     Buffer.from(`\r\n--${boundary}--`),
   ]);
-  const url = opts.fileId
-    ? `${UPLOAD}/files/${encodeURIComponent(opts.fileId)}?uploadType=multipart&fields=${FILE_FIELDS}`
-    : `${UPLOAD}/files?uploadType=multipart&fields=${FILE_FIELDS}`;
+  const url = `${UPLOAD}/files?uploadType=multipart&fields=${FILE_FIELDS}`;
   const res = await driveFetch(url, {
-    method: opts.fileId ? "PATCH" : "POST",
+    method: "POST",
     headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
     body: new Uint8Array(body),
   });
   return json<DriveFile>(res, "guardar la planilla");
 }
 
+export type SheetGrid = { sheetId: number; title: string; gridProperties: { rowCount: number; columnCount: number } };
+
+export async function refreshReferences(id: string, build: (grids: SheetGrid[]) => unknown[]) {
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}`;
+  const signal = AbortSignal.timeout(10000);
+  const meta = await driveFetch(url + "?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))", { signal });
+  if (!meta.ok) throw new DriveError("Revisa los permisos y la activación de Google Sheets API.");
+  const { sheets } = await meta.json() as { sheets: { properties: SheetGrid }[] };
+  const requests = build(sheets.map(sheet => sheet.properties));
+  const res = await driveFetch(url + ":batchUpdate", {
+    method: "POST", signal, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ requests }),
+  });
+  if (!res.ok) throw new DriveError("Revisa el acceso de edición a las pestañas de consulta.");
+}
+
 /** Lee una hoja de Google Sheets como .xlsx (RF-28, RF-34). */
 export async function exportSheetAsXlsx(fileId: string): Promise<Buffer> {
   const meta = await getFile(fileId);
-  if (!meta) throw new DriveError("No se encontró la planilla en Drive, o la app no tiene permiso para leerla.");
+  if (!meta || meta.trashed) throw new DriveError("No se encontró la planilla en Drive, o la app no tiene permiso para leerla.");
   const url =
     meta.mimeType === SHEET_MIME
       ? `${API}/files/${encodeURIComponent(fileId)}/export?mimeType=${encodeURIComponent(XLSX_MIME)}`
@@ -307,8 +321,14 @@ export async function ensureBackupsFolder() {
   if (!s.driveRootFolderId) throw new DriveNotConfiguredError();
   if (s.driveBackupsFolderId && (await folderExists(s.driveBackupsFolderId))) return s.driveBackupsFolderId;
   const id = await createFolder("Respaldos", s.driveRootFolderId);
-  await db.update(settings).set({ driveBackupsFolderId: id }).where(eq(settings.id, 1));
-  return id;
+  const saved = await db.update(settings).set({ driveBackupsFolderId: id }).where(and(
+    eq(settings.id, 1), eq(settings.driveRootFolderId, s.driveRootFolderId),
+    s.driveBackupsFolderId ? eq(settings.driveBackupsFolderId, s.driveBackupsFolderId) : isNull(settings.driveBackupsFolderId),
+  )).returning({ id: settings.id });
+  if (saved.length) return id;
+  const current = await db.query.settings.findFirst({ where: eq(settings.id, 1) });
+  if (!current?.driveBackupsFolderId || current.driveRootFolderId !== s.driveRootFolderId) throw new DriveNotConfiguredError();
+  return current.driveBackupsFolderId;
 }
 
 /* ---------- RF-22: la carpeta raíz se comparte con cada usuario con acceso ---------- */

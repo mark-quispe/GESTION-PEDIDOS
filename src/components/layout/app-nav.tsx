@@ -14,6 +14,8 @@ import {
   Database,
   Ellipsis,
   Eye,
+  FileSpreadsheet,
+  ExternalLink,
   History,
   LayoutDashboard,
   LogOut,
@@ -64,7 +66,7 @@ export type SystemStatus = {
   contingency: { label: string; href: string | null };
 };
 
-export type NavUser = { name: string; roleLabel: string; isAdmin: boolean; viewAsEmployee: boolean; demo: boolean };
+export type NavUser = { name: string; roleLabel: string; isAdmin: boolean; viewAsEmployee: boolean; demo: boolean; contingencyUrl: string | null };
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
@@ -205,6 +207,11 @@ export function Sidebar({ user, studioName, system }: { user: NavUser; studioNam
         <NavLink key={it.href} item={it} active={isActive(pathname, it.href)} />
       ))}
       {!showAdmin && STAFF_EXTRA.map((it) => <NavLink key={it.href} item={it} active={isActive(pathname, it.href)} />)}
+      {!showAdmin && user.contingencyUrl && (
+        <a className="row flex min-h-9 items-center gap-2.5 rounded-md px-3 text-sm text-fg-2 [&_svg]:text-muted" href={user.contingencyUrl} target="_blank" rel="noreferrer">
+          <FileSpreadsheet size={16} strokeWidth={1.7} /> Contingencia <ExternalLink size={13} />
+        </a>
+      )}
       {showAdmin && (
         <>
           <p className="mt-4 mb-1 px-3 font-mono text-[11px] text-muted">Administración</p>
@@ -337,6 +344,11 @@ export function MobileTabs({ user, studioName, system }: { user: NavUser; studio
                       <ChevronRight aria-hidden size={16} />
                     </Link>
                   ))}
+                  {!showAdmin && user.contingencyUrl && (
+                    <a href={user.contingencyUrl} target="_blank" rel="noreferrer">
+                      <FileSpreadsheet size={19} strokeWidth={1.7} /> Contingencia <ExternalLink aria-hidden size={16} />
+                    </a>
+                  )}
                 </nav>
                 {showAdmin && system && <SystemCard status={system} />}
               </div>

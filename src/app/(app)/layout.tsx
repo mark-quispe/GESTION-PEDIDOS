@@ -10,13 +10,15 @@ import { isDriveReady } from "@/lib/drive-status";
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
   const settings = await getSettings();
-  const system = user.isAdmin ? await getSystemStatus() : null;
+  const system = user.isAdmin && !user.demo ? await getSystemStatus() : null;
   const navUser: NavUser = {
     name: user.demo ? "Visitante" : user.name,
     roleLabel: user.demo ? "Demo · administrador" : rolesLabel(user.roles),
     isAdmin: user.isAdmin,
     viewAsEmployee: user.viewAsEmployee,
     demo: user.demo,
+    contingencyUrl: !user.demo && settings.driveContingencyFileId
+      ? `https://docs.google.com/spreadsheets/d/${settings.driveContingencyFileId}/edit` : null,
   };
 
   return (

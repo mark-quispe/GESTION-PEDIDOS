@@ -232,7 +232,8 @@ export function BackupCalendar({ today, enabled, connected, backups, lastBackupO
         const result = await backupNow();
         if (result.ok) {
           select(null);
-          toast.success("Copia guardada en Drive.");
+          if (result.data?.referenceWarning) toast.warning("Copia guardada en Drive. " + result.data.referenceWarning);
+          else toast.success("Copia guardada en Drive.");
         } else toast.error(result.error);
       } catch {
         toast.error("No se pudo verificar el respaldo. Revisa el historial antes de reintentar.");

@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ArrowUpFromLine, ExternalLink, FileSpreadsheet, LockKeyhole } from "lucide-react";
+import { ArrowRight, Copy, ExternalLink, FileSpreadsheet, LockKeyhole } from "lucide-react";
 import { useEntryStagger } from "@/lib/use-entry-stagger";
 import { useHoverPriority } from "@/lib/use-hover-priority";
 import type { DriveState } from "@/lib/drive";
@@ -26,6 +27,18 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
   const { today, demo, backups, lastBackupOk } = backup;
   const connected = drive === "conectado";
   const latest = backups?.[0];
+  const sharedUrl = contingencyId && !demo ? `https://docs.google.com/spreadsheets/d/${contingencyId}/edit` : null;
+  const warning = backup.activity.find(event => !event.failed)?.referenceWarning;
+
+  async function copyLink() {
+    if (!sharedUrl) return;
+    try {
+      await navigator.clipboard.writeText(sharedUrl);
+      toast.success("Enlace copiado. Se mantienen los permisos de Drive.");
+    } catch {
+      toast.error("Abre la hoja y copia el enlace desde el navegador.");
+    }
+  }
 
   function closePanel() {
     const trigger = root.current?.querySelector<HTMLButtonElement>('[data-tool="' + panel + '"]');
@@ -62,25 +75,31 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
         <div className="dt-intro">
           <span className="dt-icon"><FileSpreadsheet /></span>
           <div>
-            <h2>Contingencia</h2>
-            <p>{contingencyId
-              ? "Si el sistema falla, usen una misma copia en Google Sheets. Cuando vuelva, importa esa copia."
-              : "El primer respaldo crea la planilla de emergencia en Google Sheets. Si el sistema falla, trabaja en una copia."}</p>
+            <h2>Contingencia en Google Sheets</h2>
+            <p>{sheetStatus === "missing" ? "Restaura la hoja original en Respaldos o revisa los permisos de Drive."
+              : sharedUrl ? "Todo el equipo trabaja en esta hoja. Guarden el enlace y agreguen filas al final, sin borrar ni reordenar las anteriores. Los respaldos conservan los cambios pendientes."
+              : "El primer respaldo crea una hoja compartida para todo el equipo en la carpeta Respaldos."}</p>
+            {warning && sheetStatus !== "missing" && <p role="status" className="dt-warning">{warning}</p>}
           </div>
         </div>
         <div className="dt-actions">
-          {contingencyId && !demo && (
-            <a className="data-button" href={`https://docs.google.com/spreadsheets/d/${contingencyId}`} target="_blank" rel="noreferrer">
-              Abrir en Google Sheets <ExternalLink size={15} />
-            </a>
+          {sharedUrl && (
+            <>
+              <a className="data-button" href={sharedUrl} target="_blank" rel="noreferrer">
+                Abrir hoja compartida <ExternalLink size={15} />
+              </a>
+              <button type="button" className="data-button" aria-label="Copiar enlace" title="Copiar enlace" onClick={copyLink}>
+                <Copy size={16} />
+              </button>
+            </>
           )}
-          <button className="data-button" type="button" data-tool="contingencia" aria-haspopup="dialog" onClick={() => setPanel("contingencia")}>
-            <ArrowUpFromLine size={16} /> Importar cambios
+          <button className="data-button fog-button" type="button" data-tool="contingencia" aria-haspopup="dialog" onClick={() => setPanel("contingencia")}>
+            {sharedUrl ? "Revisar cambios" : "Importar copia anterior"} <ArrowRight size={16} />
           </button>
         </div>
       </DesignCard>
       {panel === "exportar" && <ExportDialog today={today} initial={counts} connected={connected} demo={demo} close={closePanel} />}
-      {panel && panel !== "exportar" && <ImportDialog mode={panel} connected={connected} demo={demo} close={closePanel} />}
+      {panel && panel !== "exportar" && <ImportDialog mode={panel} shared={panel === "contingencia" && !!sharedUrl} connected={connected} demo={demo} close={closePanel} />}
     </div>
   );
 }

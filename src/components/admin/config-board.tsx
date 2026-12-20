@@ -372,7 +372,7 @@ function BackupTab({ backup, drive }: { backup: Backup; drive: Drive }) {
   return (
     <>
       <Card>
-        <Head title="Respaldo diario" sub="Guarda clientes, trabajos y pagos en Google Sheets. Cada respaldo actualiza también la planilla de contingencia." />
+        <Head title="Respaldo diario" sub="Guarda clientes, trabajos y pagos en Google Sheets. Solo se actualizan las pestañas de consulta de la hoja compartida." />
         <Row title="Hacer respaldo cada noche" sub="Cada copia se conserva durante 30 días.">
           <Switch
             size="md"

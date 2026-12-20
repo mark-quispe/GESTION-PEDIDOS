@@ -152,7 +152,7 @@ function connectionState({ drive, backupCount, lastBackupDay, lastBackupOk, shee
   else if (backupCount === null) message = "No se pudo leer la carpeta de respaldos. Revisa sus permisos.";
   else if (lastBackupOk === false) message = "El último respaldo falló. Revisa el motivo en Copias de seguridad.";
   else if (sheetStatus === "unknown") message = "No se pudo verificar la planilla de contingencia. Actualiza el estado.";
-  else if (sheetStatus === "missing") message = "La planilla no está disponible. El próximo respaldo volverá a crearla.";
+  else if (sheetStatus === "missing") message = "La planilla no está disponible. Revisa sus permisos o restaura la hoja original en Drive.";
   else if (!backupCount || sheetStatus === "pending") message = "Haz un respaldo en Copias de seguridad para completar la configuración.";
 
   return {
