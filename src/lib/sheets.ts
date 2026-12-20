@@ -750,6 +750,8 @@ export function referenceRequests(wb: ExcelJS.Workbook, grids: import("./drive")
 function cellText(value: ExcelJS.CellValue): string {
   if (value === null || value === undefined) return "";
   if (value instanceof Date) {
+    // Una fórmula vacía con formato de fecha llega como fecha inválida (p. ej. la Ficha sin trabajo elegido).
+    if (Number.isNaN(value.getTime())) return "";
     // Las fechas llegan como medianoche UTC; si traen hora, se conserva.
     const iso = value.toISOString();
     return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : iso.slice(0, 16).replace("T", " ");
