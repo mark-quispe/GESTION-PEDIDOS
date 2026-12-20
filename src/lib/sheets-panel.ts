@@ -804,7 +804,7 @@ function sheetRequests(ws: ExcelJS.Worksheet, sheetId: number, index: number, gi
       if (rule.style?.font) format.textFormat = { ...(rule.style.font.color?.argb ? { foregroundColor: rgb(rule.style.font.color.argb) } : {}), ...(rule.style.font.bold ? { bold: true } : {}) };
       reqs.push({ addConditionalFormatRule: { index: order++, rule: {
         ranges: cf.ref.split(/\s+/).map((ref) => gridRange(sheetId, ref)),
-        booleanRule: { condition: { type: "CUSTOM_FORMULA", values: [{ userEnteredValue: "=" + rule.formulae[0] }] }, format },
+        booleanRule: { condition: { type: "CUSTOM_FORMULA", values: [{ userEnteredValue: "=" + otherSheetsIndirect(rule.formulae[0]) }] }, format },
       } } });
     }
   }
@@ -816,6 +816,12 @@ function sheetRequests(ws: ExcelJS.Worksheet, sheetId: number, index: number, gi
     } } });
   }
   return reqs;
+}
+
+/** Sheets no acepta referencias a otras pestañas en el formato condicional: van con INDIRECT. */
+function otherSheetsIndirect(formula: string) {
+  return formula.replace(/('[^']+'|[A-Za-zÁÉÍÓÚÑáéíóúñ_][\wÁÉÍÓÚÑáéíóúñ]*)!(\$?[A-Z]{1,3}\$?\d*(?::\$?[A-Z]{1,3}\$?\d*)?)/g,
+    (_, sheet: string, ref: string) => `INDIRECT("${sheet.replace(/"/g, '""')}!${ref}")`);
 }
 
 type Protect = "warn" | "ficha" | "registrar" | null;
@@ -868,7 +874,10 @@ export function regeneratedRequests(wb: ExcelJS.Workbook, grids: Grid[], tabs: {
     if (titles.has(g.title) || g.title === PANEL || g.title === FICHA || g.title === REGISTRAR) continue;
     requests.push({ updateSheetProperties: { properties: { sheetId: g.sheetId, hidden: true }, fields: "hidden" } });
   }
-  return requests;
+  // Primero se crean todas las pestañas: las listas de la Ficha y de Registrar apuntan a
+  // Cálculos, que va al final, y Sheets rechaza una validación hacia una pestaña que aún no existe.
+  const first = (r: unknown) => typeof r === "object" && r !== null && ("deleteSheet" in r || "addSheet" in r);
+  return [...requests.filter(first), ...requests.filter((r) => !first(r))];
 }
 
 /* ---------- Registrar trabajo (como la Ficha: sin ventanas, funciona en el celular) ---------- */
