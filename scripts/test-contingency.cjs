@@ -1,6 +1,9 @@
 // node --require tsx/cjs scripts/test-contingency.cjs
 /* eslint-disable @typescript-eslint/no-require-imports */
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
 delete process.env.DATABASE_URL;
 process.env.PGLITE_DIR = "memory://";
 global.fetch = async () => { throw new Error("Sin acceso a la red en esta prueba"); };
@@ -18,6 +21,7 @@ const uploads = [];
 let version = 1, downloads = 0;
 stub("@/lib/drive", {
   ...drive,
+  setPeruFormat: async () => {},
   ensureBackupsFolder: async () => "backups",
   listChildren: async () => sheetId ? [{ id: sheetId, name: "Respaldo 2020-01-01" }] : [],
   deleteFile: async () => { deleted = true; },
@@ -36,13 +40,40 @@ stub("@/lib/drive", {
   refreshReferences: async (id, build) => {
     assert.equal(id, sheetId);
     if (unavailable) throw new drive.DriveError("Sheets desactivado");
-    const grids = book.worksheets.map(ws => ({ sheetId: ws.id, title: ws.name, gridProperties: { rowCount: 2, columnCount: 3 } }));
-    const names = build(grids).map(request => {
-      const update = request.updateCells;
-      if (update) assert.equal(update.fields, "userEnteredValue");
-      return book.getWorksheet(update?.range.sheetId ?? request.appendDimension.sheetId).name;
-    });
-    assert.deepEqual([...new Set(names)].sort(), ["Cómo usar", "Listas", "Tarifario", "Clientes registrados"].sort());
+    const grids = book.worksheets.map(ws => ({ sheetId: ws.id, title: ws.name, hidden: ws.state === "hidden", gridProperties: { rowCount: ws.rowCount + 20, columnCount: ws.columnCount + 1 } }));
+    const requests = build(grids);
+    const tab = name => grids.find(g => g.title === name).sheetId;
+    const generated = ["Panel", "Ficha", "Registrar trabajo", "Cómo usar", "Trabajos del sistema", "Ítems del sistema", "Pagos del sistema", "Cálculos"];
+    const refs = ["Listas", "Tarifario", "Clientes registrados"];
+    const written = new Set();
+    const scratch = requests.find(r => r.addSheet && !r.addSheet.properties.title).addSheet.properties.sheetId;
+    for (const request of requests) {
+      const dest = request.updateCells?.range ?? request.copyPaste?.destination ?? request.appendDimension ?? request.deleteSheet;
+      if (!dest || dest.sheetId === scratch) continue;
+      const title = book.getWorksheet(dest.sheetId).name;
+      assert.ok(generated.includes(title) || refs.includes(title), "No tocar las filas del equipo en " + title);
+      if (request.updateCells) {
+        if (refs.includes(title)) assert.equal(request.updateCells.fields, "userEnteredValue");
+        written.add(title);
+      }
+    }
+    assert.deepEqual([...written].sort(), [...generated, ...refs].sort());
+    const restores = requests.map(r => r.copyPaste).filter(r => r?.source.sheetId === scratch);
+    assert.ok(restores.every(r => r.pasteType === "PASTE_VALUES"));
+    assert.ok(restores.some(r => r.destination.sheetId === tab("Panel") && r.destination.startColumnIndex === 12));
+    assert.ok(restores.some(r => r.destination.sheetId === tab("Ficha") && r.destination.startRowIndex === 14));
+    assert.ok(requests.some(r => r.deleteSheet?.sheetId === scratch));
+    for (const [name, buttons] of [["Ficha", 7], ["Registrar trabajo", 1], ["Panel", 0]]) {
+      const controls = requests.map(r => r.setDataValidation).filter(d => d?.range.sheetId === tab(name));
+      assert.equal(controls.filter(d => d.rule.condition.type === "BOOLEAN").length, buttons);
+      assert.ok(controls.some(d => d.rule.condition.type.startsWith("ONE_OF_")));
+      const cf = requests.map(r => r.addConditionalFormatRule?.rule).filter(r => r?.ranges[0].sheetId === tab(name));
+      assert.ok(cf.some(r => r.booleanRule.condition.values[0].userEnteredValue.includes('="Noche"')));
+    }
+    assert.equal(book.getWorksheet("Panel").getCell("M2").text, "Día");
+    assert.equal(book.getWorksheet("Cálculos").getCell("BK4").text, "Personalizado");
+    assert.match(book.getWorksheet("Ficha").getCell("H17").formula, /\$H\$15/);
+    assert.equal(book.getWorksheet("Ficha").getCell("H16").numFmt, "@");
     refreshCount++;
   },
   exportSheetAsXlsx: async id => {
@@ -58,7 +89,46 @@ const pending = tag => GET(new Request("http://localhost/api/contingencia/pendie
   headers: tag ? { "If-None-Match": tag } : {},
 }));
 
+// Ejecuta el mismo lector de la Ficha que está instalado en Apps Script, sin escribir en Drive.
+function testPaymentForm() {
+  const script = {};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "planilla", "Codigo.gs"), "utf8"), script);
+  const cells = { C4: "PC26-059 · Cliente", I13: "Yape" };
+  const form = { getRange: ref => ({
+    getValue: () => cells[ref], getDisplayValue: () => String(cells[ref] ?? ""),
+    clearContent: () => { cells[ref] = ""; },
+  }) };
+  const records = [];
+  const payments = { getRange: () => ({ setNumberFormat() {} }) };
+  Object.assign(script, {
+    SpreadsheetApp: { getActive: () => ({ getSheetByName: () => payments }) },
+    conCandado_: fn => fn(), exigirSoy_: () => "Admin", hoy_: () => new Date(),
+    trabajo_: codigo => ({ codigo, pendiente: 40, pagado: 12 }),
+    agregar_: (_, row) => records.push(row), columna_: () => 4, aviso_() {},
+  });
+  for (const [type, shortcut, amount, expected] of [
+    ["Pago", "50 %", "", 20], ["Pago", "Todo", "", 40], ["Adelanto", "Personalizado", 15, 15],
+    ["Pago", "Todo", 17.25, 17.25], ["Devolución", "50 %", "", 6], ["Devolución", "Todo", "", 12],
+  ]) {
+    Object.assign(cells, { H13: type, H14: shortcut, H15: amount, H16: "00042" });
+    script.pagoDesdeFicha_(form);
+    const saved = records.at(-1);
+    assert.equal(saved.Monto, expected);
+    assert.equal(saved["Código del trabajo"], "PC26-059");
+    assert.equal(saved["Número de operación"], "00042");
+    assert.equal(saved.Medio, "Yape");
+    assert.equal(saved.Tipo, type);
+    assert.deepEqual([cells.H14, cells.H15, cells.H16], ["", "", ""]);
+  }
+  cells.H14 = "Personalizado";
+  assert.throws(() => script.pagoDesdeFicha_(form), /Escribe el monto/);
+  cells.H15 = 13;
+  assert.throws(() => script.pagoDesdeFicha_(form), /devolver más/);
+  assert.equal(records.length, 6);
+}
+
 async function test() {
+  testPaymentForm();
   await dbReady();
   await db.update(settings).set({ driveRootFolderId: "test", driveRefreshTokenEnc: "test" });
   const first = await runBackup();
@@ -105,7 +175,7 @@ async function test() {
   payments.getCell("C3").value = "inválido";
   const backup = await runBackup();
   assert.equal(backup.referenceWarning, null);
-  assert.equal(refreshCount, 1);
+  assert.equal(refreshCount, 2); // La creación también aplica las casillas nativas de Sheets.
   assert.equal(deleted, false);
   assert.deepEqual(await listBackups(), []);
   assert.match((await applyImport(form)).error, /cambiaron/);

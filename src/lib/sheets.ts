@@ -465,7 +465,7 @@ export async function buildContingencyTemplate(info: {
     `Actualizada: ${info.updatedAt}. Úsala solo si el sistema está caído.`,
     "1. Empieza por «Panel»: atrasados, entregas de la semana, lo que falta cobrar, los cobros del día, la carga de cada responsable y lo que está por tomar. Se recalcula solo con lo que se anote.",
     "2. Un trabajo nuevo se anota en «Registrar trabajo» (también en el celular). Con el menú «Trampil» (arriba, junto a Ayuda) se trabaja como en la app: Nuevo trabajo, Cambiar estado (Tomar pedido, Marcar terminado, Finalizar…), Registrar pago o devolución y Marcar ítems hechos. Todo es con listas y el código sale solo. La primera vez elige «Quién soy».",
-    "3. En «Ficha» eliges el trabajo y ves todo: cliente y WhatsApp, estado, fechas, ítems, pagos y lo pendiente. En sus casillas grises puedes cambiar el estado, marcar un ítem como hecho o registrar un pago.",
+    "3. En «Ficha» eliges el trabajo y ves todo: cliente y WhatsApp, estado, fechas, ítems, pagos y lo pendiente. Usa las casillas para cambiar de estado o guardar un pago y elige Sí para completar un ítem.",
     "4. Todo lo que hace el menú queda como filas al final de las hojas del equipo (Trabajos nuevos, Ítems, Cambios de estado, Ítems hechos, Pagos). También se pueden escribir a mano.",
     "5. A mano: cliente nuevo en «Clientes nuevos»; trabajo nuevo en «Trabajos nuevos» con el siguiente código de la tabla de abajo y sus ítems en «Ítems», uno por fila.",
     "6. A mano: cada avance de estado en «Cambios de estado» y cada adelanto, pago o devolución en «Pagos», también los de trabajos del sistema. Los ítems del sistema terminados van en «Ítems hechos».",
@@ -694,8 +694,8 @@ export async function buildContingencyTemplate(info: {
   buildPanel(panelWs, ctx);
   buildFicha(fichaWs, ctx);
   buildRegistrar(registrarWs, ctx);
-  // Las casillas grises de la Ficha y de Registrar trabajo se pueden editar; lo demás se rehace en cada respaldo.
-  for (const [ws, inputs] of [[fichaWs, FICHA_INPUTS], [registrarWs, REGISTRAR_INPUTS]] as const) {
+  // Campos del equipo y tema compartido. El resto se calcula o se rellena desde la app.
+  for (const [ws, inputs] of [[panelWs, ["M2"]], [fichaWs, FICHA_INPUTS], [registrarWs, REGISTRAR_INPUTS]] as const) {
     for (const ref of inputs) {
       const [a, b = a] = ref.split(":");
       const [from, to] = [ws.getCell(a), ws.getCell(b)];

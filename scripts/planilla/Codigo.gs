@@ -94,7 +94,7 @@ function abrirAyuda() {
     ["Panel", "Atrasados, entregas de la semana, lo que falta cobrar, los cobros del día y lo que está por tomar. Se recalcula solo."],
     ["Quién soy", "La primera vez elige tu nombre (Trampil → Quién soy o la casilla «Soy» de la Ficha). Lo que anotes queda a tu nombre."],
     ["Nuevo trabajo", "Trampil → Nuevo trabajo: cliente, ítems del tarifario, urgencia y adelanto. El total y el código salen solos."],
-    ["Ficha", "Elige el trabajo arriba. Las casillas con borde se eligen; los botones oscuros se marcan y guardan; lo demás se actualiza solo."],
+    ["Ficha", "Elige el trabajo arriba. Completa los campos con borde y marca la casilla de la acción para guardar. En Panel puedes elegir Día o Noche para el equipo."],
     ["Estado", "Marca uno de los pasos de «Cambiar estado». Solo aparecen los posibles, con las mismas reglas que la app."],
     ["Pagos", "Elige 50 % o Todo (el monto aparece al lado) o escribe «Otro monto». Revisa «Se registrará» y marca «Guardar pago»."],
     ["Ítems", "En la Ficha elige «Sí» en la columna Hecho. Desmarcar se hace en la app."],
@@ -118,7 +118,7 @@ function ir_(nombre) {
   ss.setActiveSheet(ss.getSheetByName(nombre));
 }
 
-/* ---------------- Ficha: lo que se elige en las casillas grises ---------------- */
+/* ---------------- Ficha: campos editables ---------------- */
 
 function onEdit(e) {
   if (!e || !e.range) return;

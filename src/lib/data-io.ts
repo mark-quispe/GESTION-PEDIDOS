@@ -236,12 +236,17 @@ export async function exportToDrive(range: ExportRange, tables: ExportTables) {
   return uploadSpreadsheet({ name: `Exportación ${todayLima()}${suffix}`, parentId: s.driveRootFolderId!, data });
 }
 
-/** Solo desarrollo: la planilla de contingencia tal como saldría hoy, para revisarla sin Drive (ruta /api/dev/planilla). */
-export async function contingencyPreview() {
-  const wb = await buildContingencyTemplate({
-    ...(await lastCodes()), lists: await loadSheetLists(), snapshot: await loadContingencySnapshot(null),
+/** Una misma plantilla para el respaldo, las actualizaciones de diseño y la vista local. */
+export async function contingencyTemplate(fileId: string | null, lists: SheetLists) {
+  return buildContingencyTemplate({
+    ...(await lastCodes()), lists, snapshot: await loadContingencySnapshot(fileId),
     updatedAt: new Intl.DateTimeFormat("es-PE", { dateStyle: "long", timeStyle: "short", timeZone: "America/Lima" }).format(new Date()),
   });
+}
+
+/** Solo desarrollo: la planilla de contingencia tal como saldría hoy, para revisarla sin Drive (ruta /api/dev/planilla). */
+export async function contingencyPreview() {
+  const wb = await contingencyTemplate(null, await loadSheetLists());
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
@@ -316,10 +321,7 @@ async function createBackup(userId: string | null) {
 
   let referenceWarning: string | null = null;
   try {
-    const template = await buildContingencyTemplate({
-      ...(await lastCodes()), lists, snapshot: await loadContingencySnapshot(s.driveContingencyFileId),
-      updatedAt: new Intl.DateTimeFormat("es-PE", { dateStyle: "long", timeStyle: "short", timeZone: "America/Lima" }).format(new Date()),
-    });
+    const template = await contingencyTemplate(s.driveContingencyFileId, lists);
     if (s.driveContingencyFileId) {
       const existing = await getFile(s.driveContingencyFileId);
       if (!existing || existing.trashed || existing.mimeType !== SHEET_MIME || !existing.parents?.includes(folderId)) {
