@@ -58,6 +58,7 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
         onRefresh={() => refresh(() => router.refresh())}
       />
       {demo && <p className="dt-demo"><LockKeyhole size={15} /> Vista de demostración. Las operaciones con archivos requieren una cuenta de administrador.</p>}
+      <BackupCalendar {...backup} connected={connected} />
       <div className="data-tools-grid">
         <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="exportar" onClick={() => setPanel("exportar")}>
           <span className="dt-icon"><FileSpreadsheet /></span>
@@ -70,7 +71,6 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
           <ArrowRight size={19} />
         </button>
       </div>
-      <BackupCalendar {...backup} connected={connected} />
       <DesignCard className="dt-emergency">
         <div className="dt-intro">
           <span className="dt-icon"><FileSpreadsheet /></span>
