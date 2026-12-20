@@ -58,19 +58,6 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
         onRefresh={() => refresh(() => router.refresh())}
       />
       {demo && <p className="dt-demo"><LockKeyhole size={15} /> Vista de demostración. Las operaciones con archivos requieren una cuenta de administrador.</p>}
-      <BackupCalendar {...backup} connected={connected} />
-      <div className="data-tools-grid">
-        <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="exportar" onClick={() => setPanel("exportar")}>
-          <span className="dt-icon"><FileSpreadsheet /></span>
-          <span><strong>Exportar datos</strong><span>Filtra por fecha y categoría para exportar a Google Sheets o Excel.</span></span>
-          <ArrowRight size={19} />
-        </button>
-        <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="planilla" onClick={() => setPanel("planilla")}>
-          <span className="dt-icon"><FileSpreadsheet /></span>
-          <span><strong>Importar desde Google Sheets</strong><span>Carga clientes, trabajos y pagos desde otra hoja de Google Sheets o un archivo Excel.</span></span>
-          <ArrowRight size={19} />
-        </button>
-      </div>
       <DesignCard className="dt-emergency">
         <div className="dt-intro">
           <span className="dt-icon"><FileSpreadsheet /></span>
@@ -98,6 +85,19 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
           </button>
         </div>
       </DesignCard>
+      <BackupCalendar {...backup} connected={connected} />
+      <div className="data-tools-grid">
+        <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="exportar" onClick={() => setPanel("exportar")}>
+          <span className="dt-icon"><FileSpreadsheet /></span>
+          <span><strong>Exportar datos</strong><span>Filtra por fecha y categoría para exportar a Google Sheets o Excel.</span></span>
+          <ArrowRight size={19} />
+        </button>
+        <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="planilla" onClick={() => setPanel("planilla")}>
+          <span className="dt-icon"><FileSpreadsheet /></span>
+          <span><strong>Importar desde Google Sheets</strong><span>Carga clientes, trabajos y pagos desde otra hoja de Google Sheets o un archivo Excel.</span></span>
+          <ArrowRight size={19} />
+        </button>
+      </div>
       {panel === "exportar" && <ExportDialog today={today} initial={counts} connected={connected} demo={demo} close={closePanel} />}
       {panel && panel !== "exportar" && <ImportDialog mode={panel} shared={panel === "contingencia" && !!sharedUrl} connected={connected} demo={demo} close={closePanel} />}
     </div>
