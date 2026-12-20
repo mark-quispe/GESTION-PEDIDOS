@@ -2,10 +2,10 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { Settings2 } from "lucide-react";
 import { requireUser } from "@/lib/auth-guard";
-import { backupActivity, countExport, listBackups } from "@/lib/data-io";
+import { backupActivity, listBackups } from "@/lib/data-io";
 import { DriveDisconnectedError, driveState, getFile } from "@/lib/drive";
 import { getSettings } from "@/lib/settings";
-import { monthStart, todayLima } from "@/lib/dates";
+import { todayLima } from "@/lib/dates";
 import { DesignPage } from "@/components/admin/design-page";
 import { DataSettingsDialog } from "@/components/admin/data-settings-dialog";
 import { DataDriveDialog } from "@/components/admin/data-drive-dialog";
@@ -26,8 +26,7 @@ export default async function DataPage({ searchParams }: PageProps<"/datos">) {
   const s = await getSettings();
   const configuredDrive = driveState(s);
   const connected = configuredDrive === "conectado";
-  const [counts, files, activity, sheet] = await Promise.all([
-    countExport({ from: monthStart(today), to: today }),
+  const [files, activity, sheet] = await Promise.all([
     connected ? listBackups().catch((e: unknown) => e instanceof DriveDisconnectedError ? "disconnected" as const : null) : null,
     backupActivity(),
     connected && s.driveContingencyFileId
@@ -50,7 +49,6 @@ export default async function DataPage({ searchParams }: PageProps<"/datos">) {
         <DataBoard
           sampleCalendar={sampleCalendar}
           today={today}
-          counts={counts}
           drive={drive}
           backups={backups}
           activity={activity}

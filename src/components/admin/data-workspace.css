@@ -275,10 +275,21 @@
 .dt-file-links { gap: 4px; justify-content: end; }
 .dt-file-links a:first-child { display: inline-flex; justify-content: center; gap: 5px; width: auto; font-size: 13px; font-weight: 500; color: var(--info); }
 .dt-file-links a { color: var(--muted); width: 36px; height: 36px; }
+.dt-restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg-2);
+}
 @media (hover: hover) and (pointer: fine) {
   :root:not([data-scroll-active]) .dt-day[data-hover-priority]:enabled .dt-tip { display: block; }
   :root:not([data-scroll-active]) .dt-day[data-hover-priority]:enabled { border-color: var(--muted); }
-  .dt-month-head button:enabled:hover, .dt-settings:hover, .dt-file-links a:hover, .dt-modal .data-button:not(.fog-button):hover {
+  .dt-month-head button:enabled:hover, .dt-settings:hover, .dt-file-links a:hover, .dt-restore:hover, .dt-modal .data-button:not(.fog-button):hover {
     color: var(--fg);
     background: var(--hover);
   }

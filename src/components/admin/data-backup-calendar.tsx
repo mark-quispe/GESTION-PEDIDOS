@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CloudOff, CloudUpload, Download, ExternalLink, History, Settings2, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CloudOff, CloudUpload, Download, ExternalLink, History, RotateCcw, Settings2, X } from "lucide-react";
 import { toast } from "sonner";
 import { backupNow } from "@/actions/data";
 import { addDays, dayKey, dayMonth, daysBetween, limaInstant, monthLong, monthStart, timeLima, weekStart } from "@/lib/dates";
@@ -21,6 +21,9 @@ export type BackupData = {
   lastBackupOk: boolean | null;
   demo: boolean;
 };
+type BackupFile = NonNullable<BackupData["backups"]>[number];
+/** Abre «Importar datos» con ese respaldo ya elegido. */
+export type Restore = (file: BackupFile) => void;
 type Entry = {
   day: string;
   time: string;
@@ -58,7 +61,7 @@ function dateText(day: string) {
   return dayMonth(limaInstant(day)) + " " + day.slice(0, 4);
 }
 
-function BackupList({ entries, demo }: { entries: Entry[]; demo: boolean }) {
+function BackupList({ entries, demo, onRestore }: { entries: Entry[]; demo: boolean; onRestore?: Restore }) {
   const ref = useRef<HTMLUListElement>(null);
   useHoverPriority(ref, ".data-backup-row");
   return (
@@ -82,6 +85,10 @@ function BackupList({ entries, demo }: { entries: Entry[]; demo: boolean }) {
               <a href={"/api/respaldos?id=" + encodeURIComponent(file.id)} aria-label={`Descargar copia del ${dateText(day)} ${time}`} title="Descargar Excel">
                 <Download size={16} />
               </a>
+              {onRestore && <button type="button" className="dt-restore" onClick={() => onRestore(file)}
+                aria-label={`Restaurar la copia del ${dateText(day)} ${time}`} title="Revisar y cargar estos datos en el sistema">
+                <RotateCcw size={15} /> Restaurar
+              </button>}
             </span>
           )}
         </li>
@@ -90,13 +97,14 @@ function BackupList({ entries, demo }: { entries: Entry[]; demo: boolean }) {
   );
 }
 
-function FullHistory({ entries, demo }: { entries: Entry[]; demo: boolean }) {
+function FullHistory({ entries, demo, onRestore }: { entries: Entry[]; demo: boolean; onRestore?: Restore }) {
+  const [open, setOpen] = useState(false);
   return (
-    <DialogRoot>
+    <DialogRoot open={open} onOpenChange={setOpen}>
       <DialogTrigger className="dt-history-link"><History size={15} /> Ver historial completo</DialogTrigger>
       <DialogContent title="Historial de respaldos" className="design-page dt-modal dt-history-dialog"
         description="Copias disponibles en Drive e intentos registrados en los últimos 30 días. Horas de Lima.">
-        <BackupList entries={entries} demo={demo} />
+        <BackupList entries={entries} demo={demo} onRestore={onRestore && ((file) => { setOpen(false); onRestore(file); })} />
       </DialogContent>
     </DialogRoot>
   );
@@ -207,7 +215,7 @@ function sampleHistory(today: string) {
   return rows;
 }
 
-export function BackupCalendar({ today, enabled, connected, backups, lastBackupOk, activity, demo, sampleCalendar }: BackupData & { connected: boolean }) {
+export function BackupCalendar({ today, enabled, connected, backups, lastBackupOk, activity, demo, sampleCalendar, onRestore }: BackupData & { connected: boolean; onRestore?: Restore }) {
   const [showReal, setShowReal] = useState(false);
   const [trial, setTrial] = useState<Entry | null>(null);
   const simulated = sampleCalendar && !showReal;
@@ -287,7 +295,7 @@ export function BackupCalendar({ today, enabled, connected, backups, lastBackupO
               <p>{selected ? "Elige otra fecha o vuelve a la actividad reciente." : "Haz el primer respaldo para guardar clientes, trabajos y pagos en Drive."}</p>
             </div>
           )}
-          {shown.length > 0 && <BackupList entries={shown} demo={demo || simulated} />}
+          {shown.length > 0 && <BackupList entries={shown} demo={demo || simulated} onRestore={connected ? onRestore : undefined} />}
           {selected === today && (connected || simulated) && !demo && !(simulated && trial) && (
             <button type="button" className="data-button fog-button self-start" disabled={pending} onClick={backup}>
               <CloudUpload size={17} /> {pending ? "Guardando…" : simulated ? "Simular reintento" : retryToday ? "Reintentar respaldo" : "Crear respaldo manual"}
@@ -306,7 +314,7 @@ export function BackupCalendar({ today, enabled, connected, backups, lastBackupO
           {entries.length > 0 && (
             <div className="dt-history-foot">
               {latest && <span>Última copia · {latest.day === today ? "Hoy" : dateText(latest.day)} {latest.time}</span>}
-              <FullHistory entries={entries} demo={demo || simulated} />
+              <FullHistory entries={entries} demo={demo || simulated} onRestore={connected ? onRestore : undefined} />
             </div>
           )}
         </div>

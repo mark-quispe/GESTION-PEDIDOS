@@ -142,7 +142,8 @@ function makeForm(mode: Mode, source: Source) {
   return data;
 }
 
-export function ImportDialog({ mode, shared, connected, demo, close }: Options & { mode: Mode; shared: boolean }) {
+/** restore: un respaldo de «Actividad reciente», ya elegido; se revisa igual que cualquier hoja antes de importarlo. */
+export function ImportDialog({ mode, shared, connected, demo, close, restore }: Options & { mode: Mode; shared: boolean; restore?: { id: string; name: string } }) {
   const router = useRouter();
   const contingency = mode === "contingencia";
   const [pending, start] = useTransition();
@@ -170,6 +171,16 @@ export function ImportDialog({ mode, shared, connected, demo, close }: Options &
     }, 0);
     return () => { cancelled = true; window.clearTimeout(initial); };
   }, [shared, connected, demo]);
+
+  const restoreId = restore?.id;
+  const restoreName = restore?.name;
+  useEffect(() => {
+    if (!restoreId || !restoreName || demo) return;
+    const initial = window.setTimeout(() => inspect({ id: restoreId, name: restoreName, mimeType: "application/vnd.google-apps.spreadsheet" }), 0);
+    return () => window.clearTimeout(initial);
+    // inspect cambia en cada render; basta con leer el respaldo una vez.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restoreId, restoreName, demo]);
 
   function inspect(source: Source) {
     if (demo || pending) return;
@@ -227,7 +238,7 @@ export function ImportDialog({ mode, shared, connected, demo, close }: Options &
     <DialogRoot open={!picking} onOpenChange={(open) => { if (!open && !pending && !picking) close(); }}>
       <DialogContent
         className={"design-page dt-modal " + (preview ? "dt-preview" : "dt-import")}
-        title={preview ? "Vista previa" : contingency ? "Importar cambios de contingencia" : "Importar datos"}
+        title={preview ? (restore ? "Restaurar respaldo" : "Vista previa") : contingency ? "Importar cambios de contingencia" : restore ? "Restaurar respaldo" : "Importar datos"}
         hideClose={pending}
         footer={preview ? (
           <>
@@ -242,6 +253,7 @@ export function ImportDialog({ mode, shared, connected, demo, close }: Options &
         {preview ? (
           <div className="dt-review">
             <strong>{preview.fileName}</strong>
+            {restore && <p>Revisa qué se carga desde esta copia. Nada cambia hasta que confirmes.</p>}
             <p role="status">{preview.alreadyImported ? "Esta planilla ya se importó. Elige otra para evitar duplicados."
               : preview.shared && !preview.items.length ? "Todo al día. No hay cambios pendientes."
               : !preview.items.length ? "No se encontraron filas con datos."
@@ -256,6 +268,8 @@ export function ImportDialog({ mode, shared, connected, demo, close }: Options &
               </div>
             ))}
           </div>
+        ) : restore && !error ? (
+          <p role="status">Leyendo {restore.name}…</p>
         ) : direct ? (
           <>
             <p role="status">{reading || pending ? "Leyendo la hoja compartida…" : "Revisa las filas pendientes antes de incorporarlas."}</p>
