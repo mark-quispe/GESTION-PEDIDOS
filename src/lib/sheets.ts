@@ -443,7 +443,7 @@ export async function buildContingencyTemplate(info: {
     "3. Trabajo nuevo: una fila en «Trabajos nuevos» con el siguiente código de la tabla de abajo. Sus ítems van en «Ítems», uno por fila. El total, lo pagado y lo pendiente se calculan solos.",
     "4. Cuando un trabajo avanza (en proceso, terminado, finalizado…), agrega una fila en «Cambios de estado» con la fecha y la hora.",
     "5. Cada adelanto, pago o devolución va en «Pagos».",
-    "6. No borres ni reordenes filas. El administrador importa desde Datos → Contingencia → Revisar cambios. Corrige lo ya importado en la app.",
+    "6. No borres ni reordenes filas. El administrador importa desde Datos → Contingencia → Importar cambios. Corrige lo ya importado en la app.",
     "Para consultar los trabajos anteriores, abre el último «Respaldo» de esta misma carpeta. Los desplegables muestran las opciones válidas; las columnas grises se calculan solas.",
   ]);
   how.getCell(`B${next}`).value = `Último número usado en ${info.year}: ${info.lastSeq}. El número es compartido por todos los tipos: sigue desde el siguiente.`;

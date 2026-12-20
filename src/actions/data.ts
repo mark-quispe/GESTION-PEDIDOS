@@ -52,7 +52,7 @@ async function readSource(formData: FormData) {
   const direct = mode === "contingencia" && formData.get("shared") === "1";
   const driveFileId = direct ? settings.driveContingencyFileId : formData.get("driveFileId");
   const shared = !!driveFileId && driveFileId === settings.driveContingencyFileId;
-  if (shared && mode !== "contingencia") throw new UserError("Abre Contingencia → Revisar cambios para importar esta hoja.");
+  if (shared && mode !== "contingencia") throw new UserError("Abre Contingencia → Importar cambios para importar esta hoja.");
   if (direct && !shared) throw new UserError("Aún no hay una planilla compartida. Haz un respaldo para crearla.");
   if (shared && driveState(settings) !== "conectado") throw new UserError("Revisa la conexión con Drive.");
 

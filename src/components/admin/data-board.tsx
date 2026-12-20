@@ -66,7 +66,7 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
         </button>
         <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="planilla" onClick={() => setPanel("planilla")}>
           <span className="dt-icon"><FileSpreadsheet /></span>
-          <span><strong>Importar desde Google Sheets</strong><span>Revisa los datos de una hoja de Drive o de un archivo Excel.</span></span>
+          <span><strong>Importar desde Google Sheets</strong><span>Carga clientes, trabajos y pagos desde otra hoja de Google Sheets o un archivo Excel.</span></span>
           <ArrowRight size={19} />
         </button>
       </div>
@@ -94,7 +94,7 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
             </>
           )}
           <button className="data-button fog-button" type="button" data-tool="contingencia" aria-haspopup="dialog" onClick={() => setPanel("contingencia")}>
-            {sharedUrl ? "Revisar cambios" : "Importar copia anterior"} <ArrowRight size={16} />
+            {sharedUrl ? "Importar cambios" : "Importar copia anterior"} <ArrowRight size={16} />
           </button>
         </div>
       </DesignCard>
