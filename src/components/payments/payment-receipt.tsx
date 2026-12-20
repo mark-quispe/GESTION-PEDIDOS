@@ -13,15 +13,19 @@ import { receiptAccept, receiptError } from "@/lib/payment-receipt";
 import type { PaymentRow } from "@/lib/queries/payments";
 import { uploadReceipt, type ReceiptUpload } from "./upload-receipt";
 
-export function PaymentReceipt({ payment }: { payment: PaymentRow }) {
-  const { driveReady } = useJobDialogs();
-  const [saved, setSaved] = useState("");
-  const link = payment.receiptLink || saved;
-  if (link && driveReady !== null) return (
+export function ReceiptViewer({ payment, compact = false }: { payment: PaymentRow; compact?: boolean }) {
+  return (
     <DialogRoot>
-      <DialogTrigger className="pay-receipt pay-attach">
-        <ReceiptText size={18} /> Ver comprobante <Expand className="ml-auto" size={16} />
-      </DialogTrigger>
+      {compact ? (
+        <DialogTrigger className="pay-proof-open" title="Ver comprobante"
+          aria-label={`Ver comprobante · ${payment.client} · ${payment.code} · ${formatMoney(payment.amount)}`}>
+          <ReceiptText size={17} strokeWidth={1.8} />
+        </DialogTrigger>
+      ) : (
+        <DialogTrigger className="pay-receipt pay-attach">
+          <ReceiptText size={18} /> Ver comprobante <Expand className="ml-auto" size={16} />
+        </DialogTrigger>
+      )}
       <DialogContent
         className="pay-viewer"
         title={payment.kind === "devolucion" ? "Comprobante de devolución" : "Comprobante de pago"}
@@ -31,6 +35,13 @@ export function PaymentReceipt({ payment }: { payment: PaymentRow }) {
       </DialogContent>
     </DialogRoot>
   );
+}
+
+export function PaymentReceipt({ payment }: { payment: PaymentRow }) {
+  const { driveReady } = useJobDialogs();
+  const [saved, setSaved] = useState("");
+  const link = payment.receiptLink || saved;
+  if (link && driveReady !== null) return <ReceiptViewer payment={payment} />;
   if (payment.voidedAt || driveReady === null) return (
     <div className="pay-receipt"><ReceiptText size={18} /> Sin comprobante</div>
   );

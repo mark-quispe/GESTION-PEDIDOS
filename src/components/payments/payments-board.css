@@ -339,6 +339,10 @@
 .pay-toggle:focus-visible {
   outline-offset: -2px !important;
 }
+.pay-ledger:has(.pay-proof-open) :is(.pay-list, .pay-columns) {
+  --row-right: 84px;
+}
+.pay-proof-open,
 .pay-open {
   position: absolute;
   right: 5px;
@@ -350,6 +354,13 @@
   place-items: center;
   border-radius: 9px;
   color: var(--muted);
+}
+.pay-proof-open {
+  right: 42px;
+  color: var(--info);
+}
+.pay-proof-open:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--info) 12%, transparent);
 }
 .pay-open:is(:hover, :focus-visible) {
   background: var(--line);
@@ -780,6 +791,13 @@
     --row-space: 10px;
     --row-left: 1px;
     --row-right: 36px;
+  }
+  .pay-ledger:has(.pay-proof-open) :is(.pay-list, .pay-columns) {
+    --row-right: 72px;
+  }
+  .pay-proof-open {
+    right: 34px;
+    height: 40px;
   }
   .pay-open {
     width: 32px;
