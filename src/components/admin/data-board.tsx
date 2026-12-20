@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, ExternalLink, FileSpreadsheet, LockKeyhole } from "lucide-react";
+import { ArrowRight, ArrowUpFromLine, ExternalLink, FileSpreadsheet, LockKeyhole } from "lucide-react";
 import { useEntryStagger } from "@/lib/use-entry-stagger";
 import { useHoverPriority } from "@/lib/use-hover-priority";
 import type { DriveState } from "@/lib/drive";
@@ -47,13 +47,13 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
       {demo && <p className="dt-demo"><LockKeyhole size={15} /> Vista de demostración. Las operaciones con archivos requieren una cuenta de administrador.</p>}
       <div className="data-tools-grid">
         <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="exportar" onClick={() => setPanel("exportar")}>
-          <span className="dt-icon"><ArrowDownToLine /></span>
-          <span><strong>Exportar</strong><span>Descarga tus registros en Excel o guárdalos en Drive.</span></span>
+          <span className="dt-icon"><FileSpreadsheet /></span>
+          <span><strong>Exportar a Google Sheets</strong><span>Crea una hoja en Drive o descarga una copia en Excel.</span></span>
           <ArrowRight size={19} />
         </button>
         <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="planilla" onClick={() => setPanel("planilla")}>
-          <span className="dt-icon"><ArrowUpFromLine /></span>
-          <span><strong>Importar</strong><span>Revisa una planilla antes de incorporar sus datos.</span></span>
+          <span className="dt-icon"><FileSpreadsheet /></span>
+          <span><strong>Importar desde Google Sheets</strong><span>Revisa los datos de una hoja de Drive o de un archivo Excel.</span></span>
           <ArrowRight size={19} />
         </button>
       </div>
@@ -64,14 +64,14 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
           <div>
             <h2>Contingencia</h2>
             <p>{contingencyId
-              ? "Si el sistema falla, trabaja en una copia de la planilla. Cuando vuelva, importa esa copia."
-              : "El primer respaldo crea la planilla de emergencia. Si el sistema falla, trabaja en una copia."}</p>
+              ? "Si el sistema falla, usen una misma copia en Google Sheets. Cuando vuelva, importa esa copia."
+              : "El primer respaldo crea la planilla de emergencia en Google Sheets. Si el sistema falla, trabaja en una copia."}</p>
           </div>
         </div>
         <div className="dt-actions">
           {contingencyId && !demo && (
             <a className="data-button" href={`https://docs.google.com/spreadsheets/d/${contingencyId}`} target="_blank" rel="noreferrer">
-              Abrir planilla <ExternalLink size={15} />
+              Abrir en Google Sheets <ExternalLink size={15} />
             </a>
           )}
           <button className="data-button" type="button" data-tool="contingencia" aria-haspopup="dialog" onClick={() => setPanel("contingencia")}>
