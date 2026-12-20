@@ -61,7 +61,7 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
       <div className="data-tools-grid">
         <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="exportar" onClick={() => setPanel("exportar")}>
           <span className="dt-icon"><FileSpreadsheet /></span>
-          <span><strong>Exportar a Google Sheets</strong><span>Crea una hoja en Drive o descarga una copia en Excel.</span></span>
+          <span><strong>Exportar datos</strong><span>Filtra por fecha y categoría para exportar a Google Sheets o Excel.</span></span>
           <ArrowRight size={19} />
         </button>
         <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="planilla" onClick={() => setPanel("planilla")}>
