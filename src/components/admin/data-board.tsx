@@ -16,6 +16,7 @@ import { ImportDialog } from "./data-transfer";
 import { openPicker } from "./google-picker";
 import { createSharedSheetNow } from "@/actions/data";
 import { NO_SCRIPT_STEPS } from "./data-sheet-template";
+import { BraveNotice } from "./brave-notice";
 import "./data-skin.css";
 import "./data-workspace.css";
 
@@ -115,6 +116,7 @@ export function DataBoard({ drive, contingencyId, templateId, sheetStatus, ...ba
             {warning && sheetStatus !== "missing" && <p role="status" className="dt-warning">
               {warning}{warning.includes("menú Trampil") && <> <a href={NO_SCRIPT_STEPS} target="_blank" rel="noreferrer">Ver los pasos</a></>}
             </p>}
+            {canCreate && <BraveNotice className="mt-2" />}
           </div>
         </div>
         <div className="dt-actions">
