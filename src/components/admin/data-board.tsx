@@ -94,7 +94,7 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
         </button>
         <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="planilla" onClick={() => setPanel("planilla")}>
           <span className="dt-icon"><FileSpreadsheet /></span>
-          <span><strong>Importar desde Google Sheets</strong><span>Carga clientes, trabajos y pagos desde otra hoja de Google Sheets o un archivo Excel.</span></span>
+          <span><strong>Importar datos</strong><span>Carga clientes, trabajos y pagos desde otra hoja de Google Sheets o un archivo Excel.</span></span>
           <ArrowRight size={19} />
         </button>
       </div>
