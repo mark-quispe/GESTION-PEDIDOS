@@ -259,7 +259,7 @@ export function BackupCalendar({ today, enabled, connected, backups, lastBackupO
             <Settings2 size={16} /> Configurar
           </Link>
           {(connected || simulated) && !demo && selected !== today && <button type="button" className="data-button fog-button" disabled={pending || (simulated && !!trial)} onClick={backup}>
-            <CloudUpload size={17} /> {pending ? "Guardando…" : simulated ? trial ? "Prueba completada" : "Simular reintento de hoy" : retryToday ? "Reintentar respaldo de hoy" : "Hacer respaldo ahora"}
+            <CloudUpload size={17} /> {pending ? "Guardando…" : simulated ? trial ? "Prueba completada" : "Simular reintento de hoy" : retryToday ? "Reintentar respaldo de hoy" : "Crear respaldo manual"}
           </button>}
         </div>
       </header>
@@ -290,7 +290,7 @@ export function BackupCalendar({ today, enabled, connected, backups, lastBackupO
           {shown.length > 0 && <BackupList entries={shown} demo={demo || simulated} />}
           {selected === today && (connected || simulated) && !demo && !(simulated && trial) && (
             <button type="button" className="data-button fog-button self-start" disabled={pending} onClick={backup}>
-              <CloudUpload size={17} /> {pending ? "Guardando…" : simulated ? "Simular reintento" : retryToday ? "Reintentar respaldo" : "Hacer respaldo ahora"}
+              <CloudUpload size={17} /> {pending ? "Guardando…" : simulated ? "Simular reintento" : retryToday ? "Reintentar respaldo" : "Crear respaldo manual"}
             </button>
           )}
           {selected && selected < today && !demo && shown.some(row => row.failed) && !shown.some(row => row.file) && (
