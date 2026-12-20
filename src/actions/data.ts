@@ -10,9 +10,9 @@ import { assertRealAdmin } from "@/lib/auth-guard";
 import { audit } from "@/lib/audit";
 import { fail, UserError } from "@/lib/action-utils";
 import { sha256 } from "@/lib/crypto";
-import { applyPlan, buildPlan, countExport, exportToDrive, runBackup, type PlanItem } from "@/lib/data-io";
+import { applyPlan, buildPlan, contingencyTemplate, countExport, createSharedSheet, exportToDrive, loadSheetLists, runBackup, sheetTemplateId, type PlanItem } from "@/lib/data-io";
 import { confirmedRows, pendingRows, type Receipt } from "@/lib/contingency";
-import { driveState, getSettings, exportSheetAsXlsx } from "@/lib/drive";
+import { driveState, ensureBackupsFolder, getSettings, exportSheetAsXlsx, TemplateAccessError } from "@/lib/drive";
 import { readWorkbook } from "@/lib/sheets";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).optional();
@@ -39,6 +39,37 @@ export async function backupNow(): Promise<ActionResult<{ referenceWarning: stri
     const { referenceWarning } = await runBackup(user.id);
     revalidatePath("/", "layout");
     return { ok: true, data: { referenceWarning } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/**
+ * Crea la hoja compartida copiando la «Planilla base · Trampil», que ya trae el script.
+ * Si la app aún no puede leer la plantilla, responde needsTemplate para abrir el Picker.
+ */
+export async function createSharedSheetNow(): Promise<ActionResult<{ needsTemplate: boolean; warning: string | null }>> {
+  try {
+    const user = await assertRealAdmin();
+    const s = await getSettings();
+    if (driveState(s) !== "conectado") throw new UserError("Conecta Drive y elige la carpeta del estudio.");
+    if (s.driveContingencyFileId) throw new UserError("La hoja compartida ya existe.");
+    if (!sheetTemplateId()) throw new UserError("Falta configurar la plantilla (SHEETS_TEMPLATE_ID). Haz un respaldo para crear la hoja sin el menú.");
+    const folderId = await ensureBackupsFolder();
+    const template = await contingencyTemplate(null, await loadSheetLists());
+    let created;
+    try {
+      created = await createSharedSheet(folderId, s.driveRootFolderId!, template, true);
+    } catch (e) {
+      if (e instanceof TemplateAccessError) return { ok: true, data: { needsTemplate: true, warning: null } };
+      throw e;
+    }
+    if (created.id) await audit({
+      entity: "configuracion", entityId: "contingencia", action: "crear_planilla", userId: user.id,
+      summary: "creó la hoja compartida de contingencia", after: { fileId: created.id, warning: created.warning },
+    });
+    revalidatePath("/", "layout");
+    return { ok: true, data: { needsTemplate: false, warning: created.warning } };
   } catch (e) {
     return fail(e);
   }

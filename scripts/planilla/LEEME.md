@@ -13,7 +13,25 @@
 - **Mismas reglas que la app**: confirmar exige el 50 % pagado; Terminado exige todos los ítems hechos y algún pago; Finalizar exige saldo cero; una devolución no supera lo pagado; solo se ofrecen los pasos válidos desde el estado actual.
 - Todo se escribe como filas nuevas en las pestañas que la app importa (Clientes nuevos, Trabajos nuevos, Ítems, Cambios de estado, Ítems hechos, Pagos). Al volver el sistema, **Datos → Importar** lo carga.
 
-## Instalación (una sola vez, en la planilla real)
+## Planilla base con el script (lo normal)
+
+La app no crea la hoja compartida vacía: **copia la «Planilla base · Trampil»**, que ya tiene el script pegado. Al copiar una hoja de Google también se copia su script, así que nadie tiene que pegarlo.
+
+- Su id va en la variable `SHEETS_TEMPLATE_ID` (Vercel y `.env.local`). Sin ella, la app crea la hoja como antes, sin menú.
+- La plantilla debe estar compartida como «Cualquier persona con el enlace: Lector», para que otra cuenta de Drive pueda copiarla.
+- Con el permiso `drive.file`, la app solo ve los archivos que ella creó o que el admin eligió. Por eso, en **Datos → Contingencia → Crear hoja compartida**, la primera vez se abre el selector de Google con la plantilla: el admin la elige y la app la copia. Si después el respaldo crea la hoja sin poder copiarla, Datos avisa «Pega el script» y enlaza estos pasos.
+
+**Si cambias `Codigo.gs` o `Ventana.html`:** actualiza también el script de la plantilla (abre la plantilla → Extensiones → Apps Script → pega y guarda). Las hojas que ya existen no cambian solas: en ellas hay que pegar la versión nueva con los pasos de abajo. No hay una sincronización automática porque exigiría un permiso nuevo (API de Apps Script).
+
+**Crear otra plantilla** (por ejemplo, en otra cuenta): con Drive conectado en localhost, ejecuta
+
+```
+PGLITE_DIR=.pglite DATABASE_URL= NODE_OPTIONS="--conditions=react-server" npx tsx --env-file=.env.local scripts/planilla/crear-plantilla.ts
+```
+
+Crea la planilla vacía (sin datos del estudio) en la raíz de Drive. Pégale el script con los pasos de abajo, compártela por enlace como lector y pon su id en `SHEETS_TEMPLATE_ID`.
+
+## Instalación a mano (si la hoja se creó sin la plantilla)
 
 1. Abre la planilla de contingencia en Google Sheets.
 2. **Extensiones → Apps Script**.
