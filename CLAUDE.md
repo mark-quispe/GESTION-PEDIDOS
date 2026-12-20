@@ -8,7 +8,7 @@
 
 ## Reglas de trabajo
 
-- Nunca hacer push directo a `main`: rama + pull request.
+- Nunca hacer push directo a `main`: rama + pull request + vista previa de Vercel antes de fusionar.
 - Ramas de Neon: `dev` para desarrollo y `main` para producción.
 - Diseño: Dark Minimalist en grises (#121212 #1d1d1d #292929 #363636 #a3a3a3 #ededed); el color solo comunica estados. Modo claro, oscuro y sistema.
 - Moneda PEN y formatos de Perú (`es-PE`).

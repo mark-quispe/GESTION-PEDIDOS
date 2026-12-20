@@ -1,3 +1,8 @@
+## Reglas del repositorio
+
+- Nunca hacer push directo a `main`: rama + pull request + vista previa de Vercel antes de fusionar. `main` se despliega solo a producción.
+- La fuente de verdad es `docs/requerimientos.md` (ver `CLAUDE.md`).
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
