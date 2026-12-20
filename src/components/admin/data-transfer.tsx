@@ -14,7 +14,6 @@ import { openPicker, type PickerDoc } from "./google-picker";
 import "./design-page.css";
 import "./data-skin.css";
 import "./data-workspace.css";
-import { BraveNotice } from "./brave-notice";
 
 export type Counts = { clientes: number; trabajos: number; pagos: number };
 type Preset = "mes" | "ano" | "todo";
@@ -284,7 +283,6 @@ export function ImportDialog({ mode, shared, connected, demo, close, restore }: 
             <button type="button" className="data-button fog-button dt-sheets" disabled={!connected || pending || demo} onClick={pick}>
               <FileSpreadsheet size={18} /> Elegir hoja de Google Sheets
             </button>
-            {connected && !demo && <BraveNotice />}
             {(demo || !connected) && <p className="dt-note">{demo ? "Importación desactivada en la demo." : <>Para importar desde Google Sheets, completa la conexión. <DriveSetup close={close} /></>}</p>}
             <button type="button" className="dt-drop" disabled={pending || demo} data-dragging={dragging}
               onClick={() => input.current?.click()}
