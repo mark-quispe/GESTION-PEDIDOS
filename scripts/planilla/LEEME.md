@@ -1,0 +1,35 @@
+# Menú «Trampil» de la planilla de contingencia
+
+`Codigo.gs` y `Ventana.html` convierten la planilla de respaldo en un sistema que se usa con listas y botones, sin recordar códigos.
+
+## Qué hace
+
+- **Menú Trampil** (aparece al abrir la planilla): Nuevo trabajo, Cambiar estado, Registrar pago o devolución, Marcar ítems hechos, Quién soy, Ir al Panel, Ir a la Ficha y Ayuda.
+- **Ventanas** con el estilo de la app: buscador de clientes, trabajos e ítems del tarifario; el total se calcula con el factor de ciclo y el recargo por urgencia; el código del trabajo sale solo; atajos 50 % y Todo.
+- **Ficha**: arriba el responsable en grande («Por tomar» en ámbar, con botón «Tomar pedido»). Las casillas con borde se eligen (trabajo, quién eres, tipo, medio, 50 % o Todo, «Otro monto», n.º de operación, ítem hecho); los botones oscuros (pasos de estado y «Guardar pago») son casillas que se marcan y se desmarcan solas al guardar; lo demás se calcula solo. «Se registrará» muestra el monto antes de guardar.
+- **Registrar trabajo**: formulario como la Ficha para crear un trabajo sin ventanas (sirve en el celular): cliente de la lista o nuevo, ítems del tarifario, ciclo, urgencia con su plazo (la entrega sale sola y se puede cambiar), Cotización o Confirmado con adelanto, y «Guardar trabajo».
+- **Solo se ven Panel, Ficha y Registrar trabajo**: las hojas donde se anota quedan ocultas (el respaldo las vuelve a ocultar). «Cómo usar» está en Trampil → Ayuda.
+- **Mismas reglas que la app**: confirmar exige el 50 % pagado; Terminado exige todos los ítems hechos y algún pago; Finalizar exige saldo cero; una devolución no supera lo pagado; solo se ofrecen los pasos válidos desde el estado actual.
+- Todo se escribe como filas nuevas en las pestañas que la app importa (Clientes nuevos, Trabajos nuevos, Ítems, Cambios de estado, Ítems hechos, Pagos). Al volver el sistema, **Datos → Importar** lo carga.
+
+## Instalación (una sola vez, en la planilla real)
+
+1. Abre la planilla de contingencia en Google Sheets.
+2. **Extensiones → Apps Script**.
+3. En `Código.gs`, borra lo que haya y pega todo `Codigo.gs`.
+4. **+ → HTML**, llámalo `Ventana` (sin «.html») y pega todo `Ventana.html`.
+5. Guarda (Ctrl + S) y vuelve a cargar la planilla: aparece el menú **Trampil**.
+
+El respaldo de la app actualiza el mismo archivo (no lo reemplaza), así que el script se conserva entre respaldos.
+
+## Permisos
+
+- La **Ficha** (casillas y botones) funciona sin pedir permiso a nadie.
+- Las **ventanas del menú** piden autorización la primera vez que cada persona las usa: «ver y editar solo esta hoja de cálculo» (`@OnlyCurrentDoc`). Cada persona la acepta desde su cuenta; Google avisa que la app no está verificada porque el script es propio de la planilla: **Configuración avanzada → Ir a … (no seguro) → Permitir**.
+
+## Límites conocidos
+
+- La Ficha es una sola hoja compartida: si dos personas trabajan a la vez, que usen las ventanas del menú.
+- Desmarcar un ítem hecho o anular un pago se hace en la app cuando vuelva.
+- El motivo de una anulación queda en la columna «Motivo», que la importación no lee.
+- La hora de la planilla es la de Lima (la app la fija en cada respaldo).

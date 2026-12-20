@@ -5,7 +5,7 @@ import type { ImportPlan } from "@/lib/data-io";
 
 type Sheets = Record<string, { rows: { line: number; values: SheetRow }[] }>;
 export type Receipt = Record<string, string>;
-const tabs = [CONTINGENCY.clients, CONTINGENCY.jobs, CONTINGENCY.items, CONTINGENCY.statuses, CONTINGENCY.payments];
+const tabs = [CONTINGENCY.clients, CONTINGENCY.jobs, CONTINGENCY.items, CONTINGENCY.statuses, CONTINGENCY.done, CONTINGENCY.payments];
 const calculated = new Set(["Subtotal ítems", "Recargo", "Total", "Pagado", "Pendiente", "Finalizado o cancelado",
   "Precio unitario", "Factor de ciclo", "Subtotal"]);
 

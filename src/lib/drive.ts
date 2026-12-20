@@ -248,16 +248,48 @@ export type SheetGrid = { sheetId: number; title: string; gridProperties: { rowC
 
 export async function refreshReferences(id: string, build: (grids: SheetGrid[]) => unknown[]) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}`;
-  const signal = AbortSignal.timeout(10000);
-  const meta = await driveFetch(url + "?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))", { signal });
+  // Panel, Ficha y Cálculos van con fórmulas y formato: la petición es más grande.
+  const signal = AbortSignal.timeout(30000);
+  const meta = await driveFetch(url + "?fields=properties(locale),sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))", { signal });
   if (!meta.ok) throw new DriveError("Revisa los permisos y la activación de Google Sheets API.");
-  const { sheets } = await meta.json() as { sheets: { properties: SheetGrid }[] };
+  const { properties, sheets } = await meta.json() as { properties?: { locale?: string }; sheets: { properties: SheetGrid }[] };
   const requests = build(sheets.map(sheet => sheet.properties));
-  const res = await driveFetch(url + ":batchUpdate", {
+  const send = (body: unknown[]) => driveFetch(url + ":batchUpdate", {
     method: "POST", signal, headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ requests }),
+    body: JSON.stringify({ requests: body }),
   });
+  // Sheets lee las fórmulas con el idioma de la hoja (en es_ES, «;» y coma decimal).
+  // Se escriben en en_US y se devuelve el idioma en la misma petición; el cambio
+  // solo rige desde la petición siguiente, por eso va aparte.
+  const locale = properties?.locale;
+  const restore = locale && locale !== "en_US" ? [{ updateSpreadsheetProperties: { properties: { locale }, fields: "locale" } }] : [];
+  if (restore.length) {
+    const switched = await send([{ updateSpreadsheetProperties: { properties: { locale: "en_US" }, fields: "locale" } }]);
+    if (!switched.ok) throw new DriveError("Revisa el acceso de edición a las pestañas de consulta.");
+  }
+  // La hora de la planilla es la de Lima: así NOW() y HOY() del Panel cuadran con el estudio.
+  const limaTime = { updateSpreadsheetProperties: { properties: { timeZone: "America/Lima" }, fields: "timeZone" } };
+  const res = await send([...requests, limaTime, ...restore]).catch((error: unknown) => error);
+  if (!(res instanceof Response) || !res.ok) {
+    if (restore.length) await send(restore).catch(() => {});
+    if (!(res instanceof Response)) throw res;
+  }
   if (!res.ok) throw new DriveError("Revisa el acceso de edición a las pestañas de consulta.");
+}
+
+/**
+ * Formato peruano y hora de Lima para una planilla recién creada: fechas dd/mm/aaaa,
+ * coma decimal y HOY() con la fecha del estudio. Al convertir, Drive usa el idioma
+ * de la cuenta conectada, que puede no ser el de Perú. Sheets no acepta es_PE: es_MX
+ * escribe igual que Perú (dd/mm/aaaa, punto decimal y coma de miles).
+ */
+export async function setPeruFormat(id: string) {
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}:batchUpdate`;
+  const res = await driveFetch(url, {
+    method: "POST", signal: AbortSignal.timeout(15000), headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ requests: [{ updateSpreadsheetProperties: { properties: { locale: "es_MX", timeZone: "America/Lima" }, fields: "locale,timeZone" } }] }),
+  });
+  if (!res.ok) throw new DriveError("No se pudo poner el formato peruano en la planilla.");
 }
 
 /** Lee una hoja de Google Sheets como .xlsx (RF-28, RF-34). */

@@ -1,6 +1,9 @@
 import "server-only";
 import ExcelJS from "exceljs";
 import { METHOD_LABEL, STATUS_LABEL } from "@/lib/domain";
+import { CALC, FICHA, FICHA_INPUTS, PANEL, REGISTRAR, REGISTRAR_INPUTS, SNAPSHOT, buildCalc, buildFicha, buildPanel, buildRegistrar, regeneratedRequests, type ContingencySnapshot } from "@/lib/sheets-panel";
+
+export type { ContingencySnapshot } from "@/lib/sheets-panel";
 
 /**
  * Columnas de la plantilla de importación (RF-28). El respaldo diario (RF-32)
@@ -59,6 +62,8 @@ export const CONTINGENCY = {
   jobs: "Trabajos nuevos",
   items: "Ítems",
   statuses: "Cambios de estado",
+  /** Ítems terminados de trabajos que ya estaban en el sistema (los nuevos se marcan en «Ítems»). */
+  done: "Ítems hechos",
   payments: "Pagos",
 } as const;
 
@@ -68,7 +73,7 @@ export type SheetRow = Record<string, string>;
 export type SheetLists = {
   catalog: { code: string; name: string; category: string; unit: string; price: number; perCycle: boolean; hours: number | null }[];
   factors: { cycle: number; factor: number }[];
-  urgency: { label: string; pct: number }[];
+  urgency: { label: string; pct: number; hours: number }[];
   people: string[];
   clients: { name: string; whatsapp: string; university: string | null; career: string | null }[];
   openJobs: string[];
@@ -179,7 +184,7 @@ const TARIFF = "Tarifario";
 const LISTS = "Listas";
 
 /** Hoja Tarifario (solo lectura) y la hoja oculta Listas. Devuelve las referencias para los desplegables. */
-async function addReference(wb: ExcelJS.Workbook, lists: SheetLists, extra: { codes?: string; clients?: string } = {}) {
+async function addReference(wb: ExcelJS.Workbook, lists: SheetLists, extra: { codes?: string; clients?: string; calcRows?: number } = {}) {
   const t = sheet(wb, TARIFF, [
     { header: "Ítem", width: 46 },
     { header: "Categoría", width: 26 },
@@ -193,6 +198,7 @@ async function addReference(wb: ExcelJS.Workbook, lists: SheetLists, extra: { co
     { header: "", width: 3 },
     { header: "Urgencia", width: 12 },
     { header: "Recargo %", width: 11 },
+    { header: "Plazo (h)", width: 10 },
   ]);
   for (const c of ["G1", "J1"]) t.getCell(c).fill = { type: "pattern", pattern: "none" };
   t.getCell("A1").note = "«× ciclo»: el precio se multiplica por el factor del ciclo del cliente. «Fijo»: no cambia con el ciclo.";
@@ -207,6 +213,7 @@ async function addReference(wb: ExcelJS.Workbook, lists: SheetLists, extra: { co
   lists.urgency.forEach((u, i) => {
     t.getCell(`K${i + 2}`).value = u.label;
     t.getCell(`L${i + 2}`).value = u.pct;
+    t.getCell(`M${i + 2}`).value = u.hours;
   });
   t.autoFilter = { from: { row: 1, column: 1 }, to: { row: lists.catalog.length + 1, column: 6 } };
   await t.protect("", { selectLockedCells: true, selectUnlockedCells: true, autoFilter: true, sort: true });
@@ -222,7 +229,7 @@ async function addReference(wb: ExcelJS.Workbook, lists: SheetLists, extra: { co
     urgency: range(TARIFF, "K", 2, lists.urgency.length + 1),
     factors: `'${TARIFF}'!$H:$I`,
     tariff: `'${TARIFF}'!$A:$E`,
-    urgencyTable: `'${TARIFF}'!$K:$L`,
+    urgencyTable: `'${TARIFF}'!$K:$M`,
     statuses: put("A", "Estados", Object.values(STATUS_LABEL)),
     methods: put("B", "Medios", Object.values(METHOD_LABEL)),
     types: put("C", "Tipos", [...PAYMENT_TYPES]),
@@ -231,13 +238,15 @@ async function addReference(wb: ExcelJS.Workbook, lists: SheetLists, extra: { co
     codes: "",
     clients: "",
   };
-  // Códigos: los trabajos abiertos del sistema y, debajo, los que se escriban en «Trabajos nuevos».
-  const fresh = extra.codes ? Array.from({ length: SPARE }, (_, i) => ({ formula: `IF('${CONTINGENCY.jobs}'!A${i + 2}="","",'${CONTINGENCY.jobs}'!A${i + 2})` })) : [];
-  refs.codes = put("F", "Códigos", [...lists.openJobs, ...fresh]);
+  // Trabajos con nombre legible («PA26-001 · Andrea Quispe · Panel de terreno»): en la contingencia salen de
+  // Cálculos (copia del sistema y lo nuevo); la importación se queda con el código de la izquierda.
+  const calc = `'${CALC}'`;
+  const label = (r: number) => ({ formula: `IF(${calc}!$A$${r}="","",${calc}!$A$${r}&" · "&${calc}!$B$${r}&IF(${calc}!$D$${r}="",""," · "&LEFT(${calc}!$D$${r},28)))` });
+  refs.codes = put("F", "Trabajos", extra.calcRows ? Array.from({ length: extra.calcRows }, (_, i) => label(i + 2)) : lists.openJobs);
   const newClients = extra.clients
-    ? Array.from({ length: SPARE }, (_, i) => ({ formula: `IF('${CONTINGENCY.clients}'!B${i + 2}="","",'${CONTINGENCY.clients}'!B${i + 2}&" · "&'${CONTINGENCY.clients}'!A${i + 2})` }))
+    ? Array.from({ length: SPARE }, (_, i) => ({ formula: `IF('${CONTINGENCY.clients}'!B${i + 2}="","",'${CONTINGENCY.clients}'!A${i + 2}&" · "&'${CONTINGENCY.clients}'!B${i + 2})` }))
     : [];
-  refs.clients = put("G", "Clientes", [...lists.clients.map((c) => `${c.whatsapp} · ${c.name}`), ...newClients]);
+  refs.clients = put("G", "Clientes", [...lists.clients.map((c) => `${c.name} · ${c.whatsapp}`), ...newClients]);
   return refs;
 }
 
@@ -430,21 +439,30 @@ export async function buildContingencyTemplate(info: {
   types: { name: string; prefix: string; lastCode: string | null; nextCode: string }[];
   updatedAt: string;
   lists: SheetLists;
+  snapshot?: ContingencySnapshot;
 }) {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Gestión de pedidos";
   wb.calcProperties = { fullCalcOnLoad: true };
   const last = SPARE + 1;
+  const snapshot = info.snapshot ?? { jobs: [], items: [], payments: [], imported: [] };
+
+  // Panel y Ficha van primero: es lo que se abre al entrar.
+  const panelWs = wb.addWorksheet(PANEL, { views: [{ showGridLines: false }] });
+  const fichaWs = wb.addWorksheet(FICHA, { views: [{ showGridLines: false }] });
+  const registrarWs = wb.addWorksheet(REGISTRAR, { views: [{ showGridLines: false }] });
 
   const { ws: how, next } = intro(wb, "Planilla de contingencia", [
     `Actualizada: ${info.updatedAt}. Úsala solo si el sistema está caído.`,
-    "1. Todo el equipo usa esta misma hoja. Agrega filas al final y comprueba que nadie esté usando el mismo código.",
-    "2. Cliente nuevo: anótalo en «Clientes nuevos». Si ya existe, elígelo en el desplegable de «Trabajos nuevos».",
-    "3. Trabajo nuevo: una fila en «Trabajos nuevos» con el siguiente código de la tabla de abajo. Sus ítems van en «Ítems», uno por fila. El total, lo pagado y lo pendiente se calculan solos.",
-    "4. Cuando un trabajo avanza (en proceso, terminado, finalizado…), agrega una fila en «Cambios de estado» con la fecha y la hora.",
-    "5. Cada adelanto, pago o devolución va en «Pagos».",
-    "6. No borres ni reordenes filas. El administrador importa desde Datos → Contingencia → Importar cambios. Corrige lo ya importado en la app.",
-    "Para consultar los trabajos anteriores, abre el último «Respaldo» de esta misma carpeta. Los desplegables muestran las opciones válidas; las columnas grises se calculan solas.",
+    "1. Empieza por «Panel»: atrasados, entregas de la semana, lo que falta cobrar, los cobros del día, la carga de cada responsable y lo que está por tomar. Se recalcula solo con lo que se anote.",
+    "2. Un trabajo nuevo se anota en «Registrar trabajo» (también en el celular). Con el menú «Trampil» (arriba, junto a Ayuda) se trabaja como en la app: Nuevo trabajo, Cambiar estado (Tomar pedido, Marcar terminado, Finalizar…), Registrar pago o devolución y Marcar ítems hechos. Todo es con listas y el código sale solo. La primera vez elige «Quién soy».",
+    "3. En «Ficha» eliges el trabajo y ves todo: cliente y WhatsApp, estado, fechas, ítems, pagos y lo pendiente. En sus casillas grises puedes cambiar el estado, marcar un ítem como hecho o registrar un pago.",
+    "4. Todo lo que hace el menú queda como filas al final de las hojas del equipo (Trabajos nuevos, Ítems, Cambios de estado, Ítems hechos, Pagos). También se pueden escribir a mano.",
+    "5. A mano: cliente nuevo en «Clientes nuevos»; trabajo nuevo en «Trabajos nuevos» con el siguiente código de la tabla de abajo y sus ítems en «Ítems», uno por fila.",
+    "6. A mano: cada avance de estado en «Cambios de estado» y cada adelanto, pago o devolución en «Pagos», también los de trabajos del sistema. Los ítems del sistema terminados van en «Ítems hechos».",
+    "7. Todo el equipo usa esta misma hoja: la Ficha es una sola para todos; si dos personas trabajan a la vez, usen las ventanas del menú.",
+    "8. No borres ni reordenes filas. El administrador importa desde Datos → Contingencia → Importar cambios. Corrige lo ya importado en la app.",
+    "«Trabajos del sistema», «Ítems del sistema» y «Pagos del sistema» son la copia de lo que estaba abierto o por cobrar en el último respaldo: solo se leen. Para lo anterior, abre el último «Respaldo» de esta carpeta. Las columnas grises se calculan solas.",
   ]);
   how.getCell(`B${next}`).value = `Último número usado en ${info.year}: ${info.lastSeq}. El número es compartido por todos los tipos: sigue desde el siguiente.`;
   how.mergeCells(`B${next}:E${next}`);
@@ -503,15 +521,23 @@ export async function buildContingencyTemplate(info: {
   const itemsWs = sheet(wb, CONTINGENCY.items, itemCols);
 
   const statusCols: Col[] = [
-    { header: "Código", width: 12 },
+    { header: "Código", width: 30, note: "Elige el trabajo en la lista: sale con el cliente y la descripción." },
     { header: "Nuevo estado", width: 22 },
     { header: "Fecha y hora", width: 17, fmt: "datetime" },
     { header: "Quién", width: 16 },
   ];
   const statusWs = sheet(wb, CONTINGENCY.statuses, statusCols);
 
+  const doneCols: Col[] = [
+    { header: "Código", width: 30, note: "Elige el trabajo del sistema." },
+    { header: "Ítem", width: 46, note: "El ítem tal como sale en la Ficha." },
+    { header: "Quién", width: 16 },
+    { header: "Fecha y hora", width: 17, fmt: "datetime" },
+  ];
+  const doneWs = sheet(wb, CONTINGENCY.done, doneCols);
+
   const payCols: Col[] = [
-    { header: "Código del trabajo", width: 12 },
+    { header: "Código del trabajo", width: 30, note: "Elige el trabajo en la lista: sale con el cliente y la descripción." },
     { header: "Tipo", width: 12 },
     { header: "Monto", width: 11, fmt: "money" },
     { header: "Fecha", width: 12, fmt: "date" },
@@ -520,6 +546,50 @@ export async function buildContingencyTemplate(info: {
     { header: "Quién lo registró", width: 16 },
   ];
   const payWs = sheet(wb, CONTINGENCY.payments, payCols);
+
+  // Copia de lo abierto o por cobrar en el sistema: el Panel y la Ficha la suman a lo anotado.
+  const snapJobCols: Col[] = [
+    { header: "Código", width: 11 },
+    { header: "Cliente", width: 24 },
+    { header: "WhatsApp", width: 14, fmt: "text" },
+    { header: "Descripción", width: 32, fmt: "wrap" },
+    { header: "Fecha de entrega", width: 17, fmt: "datetime" },
+    { header: "Urgencia", width: 10 },
+    { header: "Responsable", width: 16 },
+    { header: "Estado", width: 16 },
+    { header: "Total", width: 12, fmt: "money" },
+    { header: "Pagado", width: 12, fmt: "money" },
+    { header: "Pendiente", width: 12, fmt: "money" },
+    { header: "Correcciones", width: 9, fmt: "int" },
+    { header: "Notas", width: 40, fmt: "wrap" },
+  ];
+  const snapJobs = sheet(wb, SNAPSHOT.jobs, snapJobCols);
+  fill(snapJobs, snapJobCols, snapshot.jobs.map((j) => [j.code, j.client, j.whatsapp, j.title, j.due, j.urgency, j.responsible, j.status, j.total, j.paid, j.pending, j.corrections, j.notes]));
+  statusShading(snapJobs, snapJobCols, snapshot.jobs.length + 1, "E", "H");
+  finish(snapJobs, snapJobCols, snapshot.jobs.length + 1);
+  const snapItemCols: Col[] = [
+    { header: "Código", width: 11 },
+    { header: "Ítem", width: 46 },
+    { header: "Cantidad", width: 9, fmt: "int" },
+    { header: "Subtotal", width: 12, fmt: "money" },
+    { header: "Hecho", width: 8 },
+    { header: "Quién", width: 16 },
+  ];
+  const snapItems = sheet(wb, SNAPSHOT.items, snapItemCols);
+  fill(snapItems, snapItemCols, snapshot.items.map((x) => [x.code, x.item, x.quantity, x.amount, x.done ? "Sí" : "No", x.who]));
+  finish(snapItems, snapItemCols, snapshot.items.length + 1);
+  const snapPayCols: Col[] = [
+    { header: "Código del trabajo", width: 12 },
+    { header: "Tipo", width: 12 },
+    { header: "Monto", width: 12, fmt: "money" },
+    { header: "Fecha", width: 12, fmt: "date" },
+    { header: "Medio", width: 14 },
+    { header: "Número de operación", width: 14, fmt: "text" },
+  ];
+  const snapPays = sheet(wb, SNAPSHOT.payments, snapPayCols);
+  fill(snapPays, snapPayCols, snapshot.payments.map((p) => [p.code, p.type, p.amount, p.date, p.method, p.operation]));
+  finish(snapPays, snapPayCols, snapshot.payments.length + 1);
+  for (const ws of [snapJobs, snapItems, snapPays]) await ws.protect("", { selectLockedCells: true, selectUnlockedCells: true, autoFilter: true, sort: true });
 
   const clientsRefCols: Col[] = [
     { header: "Nombre", width: 26 },
@@ -532,7 +602,7 @@ export async function buildContingencyTemplate(info: {
   finish(known, clientsRefCols, info.lists.clients.length + 1);
   await known.protect("", { selectLockedCells: true, selectUnlockedCells: true, autoFilter: true, sort: true });
 
-  const refs = await addReference(wb, info.lists, { codes: "fresh", clients: "fresh" });
+  const refs = await addReference(wb, info.lists, { codes: "fresh", clients: "fresh", calcRows: snapshot.jobs.length + SPARE });
   const people = { list: refs.people, strict: false, error: "No está en la lista del equipo. Revisa el nombre." } as const;
 
   validate(clientsWs, "E", last, { whole: [1, 10] });
@@ -581,6 +651,11 @@ export async function buildContingencyTemplate(info: {
   validate(statusWs, "D", last, people);
   finish(statusWs, statusCols, last);
 
+  validate(doneWs, "A", last, { list: refs.codes, strict: false, error: "No es un trabajo conocido. Revísalo." });
+  validate(doneWs, "B", last, { list: refs.items, strict: false, error: "Elige el ítem como sale en la Ficha." });
+  validate(doneWs, "C", last, people);
+  finish(doneWs, doneCols, last);
+
   validate(payWs, "A", last, { list: refs.codes, strict: false, error: "No es un código conocido. Revísalo." });
   validate(payWs, "B", last, { list: refs.types });
   validate(payWs, "C", last, { positive: true });
@@ -588,14 +663,50 @@ export async function buildContingencyTemplate(info: {
   validate(payWs, "G", last, people);
   finish(payWs, payCols, last);
 
+  const calcWs = wb.addWorksheet(CALC, { state: "hidden" });
+  const ctx = {
+    spare: SPARE,
+    updatedAt: info.updatedAt,
+    snapshot,
+    people: info.lists.people,
+    methods: Object.values(METHOD_LABEL),
+    urgencies: info.lists.urgency.map((u) => u.label),
+    refs: {
+      people: refs.people, codes: refs.codes, yesNo: refs.yesNo, methods: refs.methods, types: refs.types,
+      items: refs.items, clients: refs.clients, urgency: refs.urgency, tariff: refs.tariff, factors: refs.factors, urgencyTable: refs.urgencyTable,
+    },
+    tabs: { clients: CONTINGENCY.clients, jobs: CONTINGENCY.jobs, items: CONTINGENCY.items, statuses: CONTINGENCY.statuses, payments: CONTINGENCY.payments, done: CONTINGENCY.done, how: CONTINGENCY.codes },
+    jobCols: {
+      code: J("Código"), whatsapp: J("WhatsApp del cliente"), title: J("Descripción"), due: J("Fecha de entrega"), urgency: J("Urgencia"),
+      responsible: J("Responsable"), total: J("Total"), finalPrice: J("Precio final"),
+    },
+  };
+  buildCalc(calcWs, ctx);
+  buildPanel(panelWs, ctx);
+  buildFicha(fichaWs, ctx);
+  buildRegistrar(registrarWs, ctx);
+  // Las casillas grises de la Ficha y de Registrar trabajo se pueden editar; lo demás se rehace en cada respaldo.
+  for (const [ws, inputs] of [[fichaWs, FICHA_INPUTS], [registrarWs, REGISTRAR_INPUTS]] as const) {
+    for (const ref of inputs) {
+      const [a, b = a] = ref.split(":");
+      const [from, to] = [ws.getCell(a), ws.getCell(b)];
+      for (let r = Number(from.row); r <= Number(to.row); r++) for (let c = Number(from.col); c <= Number(to.col); c++) ws.getCell(r, c).protection = { locked: false };
+    }
+  }
+  for (const ws of [panelWs, fichaWs, registrarWs, how, calcWs]) await ws.protect("", { selectLockedCells: true, selectUnlockedCells: true });
+  // Solo se ven Panel, Ficha y Registrar trabajo: lo demás se anota con el menú Trampil y la Ficha.
+  wb.eachSheet((ws) => { if (ws !== panelWs && ws !== fichaWs && ws !== registrarWs) ws.state = "hidden"; });
+
   return wb;
 }
 
-// Solo las cuatro pestañas generadas. Las entradas del equipo ni se leen ni se
-// reenvían, incluso si se escriben mientras se ejecuta el respaldo.
+// Solo las pestañas generadas. Las entradas del equipo ni se leen ni se
+// reenvían, incluso si se escriben mientras se ejecuta el respaldo. Tarifario,
+// Listas y Clientes registrados conservan su pestaña (las hojas del equipo las
+// usan); Panel, Ficha, Cómo usar, la copia del sistema y Cálculos se rehacen.
 export function referenceRequests(wb: ExcelJS.Workbook, grids: import("./drive").SheetGrid[]) {
-  const requests: unknown[] = [];
-  for (const title of [CONTINGENCY.codes, TARIFF, LISTS, "Clientes registrados"]) {
+  const requests: unknown[] = regeneratedRequests(wb, grids, { how: CONTINGENCY.codes, payments: CONTINGENCY.payments, once: [{ title: CONTINGENCY.done, after: CONTINGENCY.statuses }] });
+  for (const title of [TARIFF, LISTS, "Clientes registrados"]) {
     const grid = grids.find(g => g.title === title);
     const ws = wb.getWorksheet(title);
     if (!grid?.gridProperties || !ws) throw new Error("Falta una pestaña de consulta");
