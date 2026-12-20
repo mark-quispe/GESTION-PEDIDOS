@@ -1,5 +1,5 @@
 "use client";
-import { PaymentReceipt } from "./payment-receipt";
+import { PaymentReceipt, ReceiptViewer } from "./payment-receipt";
 import { Segmented } from "@/components/ui/segmented";
 
 import { DesignPage } from "@/components/admin/design-page";
@@ -441,6 +441,7 @@ export function PaymentsBoard({
                               {formatMoney(r.amount)}
                             </span>
                           </button>
+                          {!demo && r.receiptLink && <ReceiptViewer payment={r} compact />}
                           <button
                             type="button"
                             className="pay-open"
