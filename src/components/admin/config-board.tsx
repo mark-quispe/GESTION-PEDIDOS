@@ -14,6 +14,7 @@ import { useEntryStagger } from "@/lib/use-entry-stagger";
 import { Switch } from "@/components/ui/switch";
 import { DrivePickerContext } from "./data-drive-dialog";
 import { openPicker } from "@/components/admin/google-picker";
+import { BraveNotice } from "@/components/admin/brave-notice";
 
 export type ConfigTab = "drive" | "estudio" | "respaldo";
 type Drive = {
@@ -225,6 +226,7 @@ function DriveTab({ drive, meEmail }: { drive: Drive; meEmail: string }) {
             )}
           </div>
         )}
+        {!off && <BraveNotice className="mt-2" />}
         <div className="drive-account-actions flex flex-wrap gap-2 pt-3.5">
           {drive.rootUrl && !off && (
             <a href={drive.rootUrl} target="_blank" rel="noreferrer" className="press inline-flex h-10 items-center gap-2 rounded-md border bg-surface px-3.5 text-sm font-medium">
