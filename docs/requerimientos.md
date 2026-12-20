@@ -247,14 +247,14 @@ Aplicación web **de uso interno** para un estudio que hace trabajos de arquitec
 - **RF-27** El admin puede **exportar** clientes, trabajos y pagos, completos o filtrados por fechas, como **Google Sheets** guardado en su Drive. También puede descargarlos como `.xlsx`. Sirve para reportes y para sacar los datos si algún día se deja de usar el sistema.
 - **RF-28** El admin puede **importar** clientes y trabajos desde un **Google Sheets** con la plantilla que da el sistema. Elige la hoja con el selector de Google (Google Picker), que es lo que le da a la app permiso para leerla. También acepta un `.xlsx` subido desde la computadora. Sirve para la carga inicial de datos que hoy están fuera del sistema. Antes de guardar, el sistema muestra una vista previa con los errores encontrados.
 - **RF-32** **Respaldo automático diario.** Una tarea programada (cron de Vercel, una vez al día) exporta clientes, trabajos y pagos como un **Google Sheets** (una hoja por tabla) y lo guarda en la carpeta **"Respaldos"**, dentro de la carpeta raíz del negocio, con la fecha en el nombre del archivo. Se conservan los últimos 30 días y los más antiguos se borran solos. El respaldo usa **las mismas columnas que la plantilla de importación** (RF-28), para que se pueda abrir y leer desde el navegador, en cualquier computadora (Mac o Windows) o celular, sin instalar nada ni necesitar ayuda técnica. Para que se lea fácil (18/12), trae una hoja «Cómo usar», el nombre del cliente junto a su WhatsApp, **Pagado** y **Pendiente** calculados desde «Pagos», atrasados en rojo suave y finalizados/cancelados en gris, filtros en cada encabezado, fechas y soles con formato peruano, desplegables (estado, urgencia, responsable, medio, tipo) y la hoja **Tarifario** (ítems con precio, cobro fijo o × ciclo, factor por ciclo y recargo por urgencia). La importación lee por nombre de columna, así que esas columnas de ayuda no estorban.
-- **RF-33** El sistema mantiene en la carpeta "Respaldos" **una sola planilla de contingencia** vacía, en **Google Sheets**, lista para usar si el sistema se cae (ver sección 7). Cada día la **actualiza** con el último código usado de cada tipo de servicio, en su primera hoja («Cómo usar», con los pasos), y con el tarifario, el equipo, los clientes registrados y los trabajos abiertos para sus desplegables; no crea una nueva cada día. En caso de caída, se trabaja sobre una copia de ella. Nada se apunta de memoria: el cliente, el ítem (lista completa «PL-03 · Nombre», se filtra escribiendo el código), la urgencia, el responsable, el estado, el medio y el tipo de pago se eligen de listas, y el total, el recargo, lo pagado y lo pendiente se calculan solos.
-- **RF-34** El admin puede **importar la planilla de contingencia** cuando el sistema vuelve, eligiendo su copia con el selector de Google (Google Picker). Este paso es necesario porque la copia la hizo una persona y no la app, y sin elegirla la app no tiene permiso para leerla (RNF-09). El sistema:
+- **RF-33** El primer respaldo crea una hoja compartida de Google Sheets en Respaldos. El enlace queda disponible para el equipo con acceso en Drive. Los respaldos posteriores actualizan únicamente Cómo usar, Tarifario, Listas y Clientes registrados mediante Google Sheets API. Se conservan las cinco pestañas de trabajo y el enlace, incluso si falla la actualización de las referencias.
+- **RF-34** Cuando vuelve el sistema, el administrador abre **Datos → Contingencia → Revisar cambios**. El sistema lee la hoja compartida directamente y conserva la opción de importar copias anteriores. El sistema:
   - Muestra una vista previa con lo que va a crear o cambiar y los errores encontrados.
   - Aplica los registros **en orden de fecha**: clientes nuevos, trabajos nuevos, cambios de estado y pagos.
   - **Respeta los códigos** escritos en la planilla y adelanta el correlativo para que no se repitan.
   - Crea en Drive las carpetas de los trabajos nuevos.
   - Marca en el historial que esos registros vinieron de la contingencia y quién los importó.
-  - Rechaza un archivo que ya fue importado, para que nada se duplique.
+  - Registra las filas confirmadas y las omite en revisiones posteriores. Si cambia la hoja durante la revisión pide actualizar la vista previa. Si se alteran filas ya importadas pide restaurarlas antes de continuar.
 
 ---
 
@@ -389,7 +389,7 @@ Qué hacer si el sistema se cae unas horas o días, o si deja de existir. La ide
 
 ### 7.3 Paso 2: trabajar con la planilla
 
-1. Hacer una copia de la **planilla de contingencia** (en Google Sheets: *Archivo → Hacer una copia*), con la fecha en el nombre, y compartirla con el empleado. Así los dos trabajan en el mismo archivo, desde la PC o el celular.
+1. Abrir la **hoja de contingencia compartida** desde el enlace guardado previamente o desde Respaldos en Drive. Todo el equipo trabaja en la misma hoja desde la PC o el celular.
 2. Para consultar trabajos o pendientes, abrir el **último respaldo** (solo lectura).
 3. Anotar **solo lo que pase durante la caída**, una fila por cada hecho, sin borrar ni editar filas anteriores:
 
@@ -403,7 +403,7 @@ Qué hacer si el sistema se cae unas horas o días, o si deja de existir. La ide
 
 - **Códigos de trabajos nuevos:** seguir el correlativo desde el último código usado que aparece en la primera hoja de la planilla. Por ejemplo, si el último fue `PL26-014`, el siguiente es `PL26-015`.
 - **Archivos:** guardarlos en una carpeta temporal **"Contingencia"** dentro de la carpeta del negocio, con una subcarpeta por código de trabajo.
-- Si hay que corregir algo, se agrega una fila nueva que lo corrige; no se borra la anterior.
+- Agregar filas al final sin reordenar. Corregir filas pendientes en la hoja y registros ya importados en la aplicación.
 
 ### 7.4 Paso 3: cuando el sistema vuelve
 

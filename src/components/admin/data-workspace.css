@@ -13,6 +13,7 @@
 .dt-top p, .dt-intro p { color: var(--muted); font-size: 14px; margin-top: 5px; }
 .dt-intro { flex: 1 1 360px; }
 .dt-intro p { max-width: 72ch; }
+.dt-intro p.dt-warning { color: var(--warning); }
 .dt-actions .data-button { font-weight: 500; }
 .data-board .dt-tool {
   display: grid;

@@ -45,7 +45,7 @@ Sin `DATABASE_URL`, la app usa **PGlite**: un Postgres que corre dentro de Node 
 ### Google Cloud (un solo proyecto para login y Drive)
 
 1. Pantalla de consentimiento OAuth: tipo **Externo** y **publicada "En producción"** (RNF-10; en "Prueba" la conexión con Drive caduca cada 7 días). `drive.file` no requiere verificación.
-2. Activa **Google Drive API** y **Google Picker API**.
+2. Activa **Google Drive API**, **Google Picker API** y **Google Sheets API**. Esta última permite actualizar las pestañas de consulta de la contingencia con el permiso existente de Drive.
 3. Credencial **ID de cliente OAuth (aplicación web)** con estas URI de redirección (local y producción):
    - `https://TU-DOMINIO/api/auth/callback/google` (login)
    - `https://TU-DOMINIO/api/drive/callback` (conectar Drive)
@@ -66,7 +66,7 @@ El login solo pide nombre y correo. El permiso de Drive es aparte: lo da el admi
 
 1. Importa el repo. Cada push a `main` publica; trabaja siempre en ramas y revisa el preview antes de unir (sección 6).
 2. Variables de entorno: las de `.env.example`, con la `DATABASE_URL` de la rama `main` de Neon. `CRON_SECRET` la usa Vercel para llamar al respaldo.
-3. `vercel.json` programa el respaldo diario (`/api/cron/respaldo`, 03:00 hora de Perú): un Google Sheets por día en "Respaldos" (se guardan 30) y la planilla de contingencia actualizada (RF-32, RF-33).
+3. `vercel.json` programa el respaldo diario (`/api/cron/respaldo`, 03:00 hora de Perú): un Google Sheets por día en "Respaldos" (se guardan 30) y una hoja compartida de contingencia con enlace estable (RF-32, RF-33). Los respaldos solo actualizan Cómo usar, Tarifario, Listas y Clientes registrados. Si la actualización falla, se conserva el respaldo y se muestra un aviso en Datos.
 
 ## Scripts
 
@@ -84,7 +84,8 @@ El login solo pide nombre y correo. El permiso de Drive es aparte: lo da el admi
 - **Urgencia:** Normal, Alta, Urgente.
 - **Preferencias del cliente** (software, versión, formato): el trabajo no tiene esos campos, así que se copian como primera línea de la descripción, y el responsable preferido se elige solo.
 - **Aviso de mismo curso (RF-35):** compara curso y universidad del cliente, y además profesor y ciclo cuando están llenos en ambos trabajos. Excluye los trabajos del mismo cliente (esos los cubre RF-37).
-- **Importar (RF-28):** se omiten las filas con errores y se importa el resto; un mismo archivo no se puede importar dos veces. La carga inicial no crea carpetas en Drive (se crean desde la ficha); la contingencia sí (RF-34).
+- **Importar (RF-28):** se omiten las filas con errores y se importa el resto. Los archivos individuales se importan una sola vez.
+- **Contingencia (RF-34)**. El equipo guarda el enlace a la hoja compartida y agrega filas al final, sin borrar ni reordenar las anteriores. En Datos → Contingencia → Revisar cambios, el administrador confirma las filas nuevas. Corrige los errores pendientes en la hoja y los registros importados en la app. Prueba aislada con Drive simulado y PGlite en memoria mediante `node --require tsx/cjs scripts/test-contingency.cjs`.
 - **Borrar archivos:** van a la papelera de Drive (30 días para recuperarlos).
 - **Usuarios (RF-04):** la tabla «Qué puede cada rol» sigue la tabla 2.1 v0.9 (Producción = Empleado + Tomar), no la del artboard. Admin incluye todo y se guarda solo; el último admin no se puede quitar.
 - **Producción (RF-18):** el interruptor Activo solo cambia a los externos; el acceso de alguien del estudio se cambia en Usuarios. Las etiquetas de cada persona del estudio son las categorías que más horas hizo (no se le pone «qué hace»).

@@ -423,14 +423,14 @@ export async function buildTemplateWorkbook(lists?: SheetLists): Promise<Buffer>
 
 /* ---------- Planilla de contingencia (RF-33, sección 7.3) ---------- */
 
-/** RF-33: planilla de contingencia vacía, lista para trabajar si el sistema se cae. */
-export async function buildContingencyWorkbook(info: {
+/** RF-33: plantilla inicial y pestañas de consulta de la hoja compartida. */
+export async function buildContingencyTemplate(info: {
   year: number;
   lastSeq: number;
   types: { name: string; prefix: string; lastCode: string | null; nextCode: string }[];
   updatedAt: string;
   lists: SheetLists;
-}): Promise<Buffer> {
+}) {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Gestión de pedidos";
   wb.calcProperties = { fullCalcOnLoad: true };
@@ -438,12 +438,12 @@ export async function buildContingencyWorkbook(info: {
 
   const { ws: how, next } = intro(wb, "Planilla de contingencia", [
     `Actualizada: ${info.updatedAt}. Úsala solo si el sistema está caído.`,
-    "1. Haz una copia (Archivo → Hacer una copia) con la fecha en el nombre y compártela con quien vaya a anotar.",
+    "1. Todo el equipo usa esta misma hoja. Agrega filas al final y comprueba que nadie esté usando el mismo código.",
     "2. Cliente nuevo: anótalo en «Clientes nuevos». Si ya existe, elígelo en el desplegable de «Trabajos nuevos».",
     "3. Trabajo nuevo: una fila en «Trabajos nuevos» con el siguiente código de la tabla de abajo. Sus ítems van en «Ítems», uno por fila. El total, lo pagado y lo pendiente se calculan solos.",
     "4. Cuando un trabajo avanza (en proceso, terminado, finalizado…), agrega una fila en «Cambios de estado» con la fecha y la hora.",
     "5. Cada adelanto, pago o devolución va en «Pagos».",
-    "6. No borres filas: si algo está mal, agrega otra que lo corrija. Cuando vuelva el sistema, el admin importa la copia (Datos → Importar).",
+    "6. No borres ni reordenes filas. El administrador importa desde Datos → Contingencia → Revisar cambios. Corrige lo ya importado en la app.",
     "Para consultar los trabajos anteriores, abre el último «Respaldo» de esta misma carpeta. Los desplegables muestran las opciones válidas; las columnas grises se calculan solas.",
   ]);
   how.getCell(`B${next}`).value = `Último número usado en ${info.year}: ${info.lastSeq}. El número es compartido por todos los tipos: sigue desde el siguiente.`;
@@ -588,8 +588,42 @@ export async function buildContingencyWorkbook(info: {
   validate(payWs, "G", last, people);
   finish(payWs, payCols, last);
 
-  return Buffer.from(await wb.xlsx.writeBuffer());
+  return wb;
 }
+
+// Solo las cuatro pestañas generadas. Las entradas del equipo ni se leen ni se
+// reenvían, incluso si se escriben mientras se ejecuta el respaldo.
+export function referenceRequests(wb: ExcelJS.Workbook, grids: import("./drive").SheetGrid[]) {
+  const requests: unknown[] = [];
+  for (const title of [CONTINGENCY.codes, TARIFF, LISTS, "Clientes registrados"]) {
+    const grid = grids.find(g => g.title === title);
+    const ws = wb.getWorksheet(title);
+    if (!grid?.gridProperties || !ws) throw new Error("Falta una pestaña de consulta");
+    const { sheetId, gridProperties } = grid;
+    const width = ws.columnCount;
+    const height = ws.rowCount;
+    for (const [dimension, length] of [["ROWS", height - gridProperties.rowCount], ["COLUMNS", width - gridProperties.columnCount]] as const) {
+      if (length > 0) requests.push({ appendDimension: { sheetId, dimension, length } });
+    }
+    const rows = Array.from({ length: height }, (_, r) => ({
+      values: Array.from({ length: width }, (_, c) => {
+        const cell = ws.getCell(r + 1, c + 1);
+        if (cell.isMerged && cell.master.address !== cell.address) return {};
+        const value = cell.value;
+        if (value == null) return {};
+        if (typeof value === "number") return { userEnteredValue: { numberValue: value } };
+        if (cell.formula) return { userEnteredValue: { formulaValue: "=" + cell.formula } };
+        return { userEnteredValue: { stringValue: cell.text } };
+      }),
+    }));
+    requests.push({ updateCells: {
+      range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: width },
+      rows, fields: "userEnteredValue",
+    } });
+  }
+  return requests;
+}
+
 
 /* ---------- Lectura ---------- */
 
@@ -631,7 +665,7 @@ export async function readWorkbook(data: Buffer, headerRow: Record<string, numbe
         if (!h) return;
         const t = cellText(cell.value);
         // Las columnas calculadas no cuentan para saber si alguien escribió en la fila.
-        if (t && !(typeof cell.value === "object" && cell.value && "formula" in cell.value)) any = true;
+        if (t && !(typeof cell.value === "object" && cell.value && ("formula" in cell.value || "sharedFormula" in cell.value))) any = true;
         values[h] = t;
       });
       if (any) rows.push({ line, values });

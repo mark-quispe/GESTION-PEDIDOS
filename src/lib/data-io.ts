@@ -6,6 +6,7 @@ import {
   clientObservations,
   clients,
   externos,
+  imports,
   jobCounters,
   jobItems,
   jobs,
@@ -21,9 +22,9 @@ import {
 import { audit } from "@/lib/audit";
 import { addDays, limaInstant, todayLima, yearLima } from "@/lib/dates";
 import { METHODS, METHOD_LABEL, STATUS_LABEL, URGENCIES, URGENCY_LABEL, academicTermFor, cycleFactor, formatPhone, jobCode, lineAmount, normalizePhone, normalizeText, round2 } from "@/lib/domain";
-import { deleteFile, DriveError, ensureBackupsFolder, getFile, listChildren, uploadSpreadsheet } from "@/lib/drive";
+import { deleteFile, DriveError, ensureBackupsFolder, getFile, listChildren, refreshReferences, SHEET_MIME, trashFile, uploadSpreadsheet } from "@/lib/drive";
 import { getSettings } from "@/lib/settings";
-import { CONTINGENCY, PAYMENT_TYPES, buildContingencyWorkbook, buildDataWorkbook, type ExportData, type SheetLists, type SheetRow } from "@/lib/sheets";
+import { CONTINGENCY, PAYMENT_TYPES, buildContingencyTemplate, referenceRequests, buildDataWorkbook, type ExportData, type SheetLists, type SheetRow } from "@/lib/sheets";
 
 /* ---------- Exportar (RF-27) y respaldo (RF-32) ---------- */
 
@@ -202,8 +203,10 @@ export async function runBackup(userId: string | null = null) {
 async function createBackup(userId: string | null) {
   const today = todayLima();
   const folderId = await ensureBackupsFolder();
+  const s = await getSettings();
+  const lists = await loadSheetLists();
   const backup = await uploadSpreadsheet({ name: `Respaldo ${today}`, parentId: folderId, data: await buildDataWorkbook(await loadExportData(), {
-    lists: await loadSheetLists(),
+    lists,
     intro: {
       title: `Respaldo del ${today}`,
       lines: [
@@ -217,6 +220,7 @@ async function createBackup(userId: string | null) {
   const cutoff = addDays(today, -30);
   const removed: string[] = [];
   for (const f of await listChildren(folderId, "name contains 'Respaldo '")) {
+    if (f.id === s.driveContingencyFileId) continue;
     const m = /^Respaldo (\d{4}-\d{2}-\d{2})$/.exec(f.name);
     if (m && m[1] < cutoff) {
       await deleteFile(f.id);
@@ -224,32 +228,51 @@ async function createBackup(userId: string | null) {
     }
   }
 
-  const s = await getSettings();
-  const contingency = await buildContingencyWorkbook({
-    ...(await lastCodes()),
-    lists: await loadSheetLists(),
-    updatedAt: new Intl.DateTimeFormat("es-PE", { dateStyle: "long", timeStyle: "short", timeZone: "America/Lima" }).format(new Date()),
-  });
-  let contingencyId = s.driveContingencyFileId;
-  const existing = contingencyId ? await getFile(contingencyId) : null;
-  if (existing && !existing.trashed) await uploadSpreadsheet({ name: "Planilla de contingencia", data: contingency, fileId: existing.id });
-  else contingencyId = (await uploadSpreadsheet({ name: "Planilla de contingencia", parentId: folderId, data: contingency })).id;
+  let referenceWarning: string | null = null;
+  try {
+    const template = await buildContingencyTemplate({
+      ...(await lastCodes()), lists,
+      updatedAt: new Intl.DateTimeFormat("es-PE", { dateStyle: "long", timeStyle: "short", timeZone: "America/Lima" }).format(new Date()),
+    });
+    if (s.driveContingencyFileId) {
+      const existing = await getFile(s.driveContingencyFileId);
+      if (!existing || existing.trashed || existing.mimeType !== SHEET_MIME || !existing.parents?.includes(folderId)) {
+        throw new DriveError("Revisa la hoja original y sus permisos en la carpeta Respaldos.");
+      }
+      await refreshReferences(existing.id, grids => referenceRequests(template, grids));
+    } else {
+      const created = await uploadSpreadsheet({
+        name: "Planilla de contingencia", parentId: folderId, data: Buffer.from(await template.xlsx.writeBuffer()),
+      });
+      // Si coincidieron el cron y un respaldo manual, se publica un único enlace.
+      const saved = await db.update(settings).set({ driveContingencyFileId: created.id }).where(and(
+        eq(settings.id, 1), isNull(settings.driveContingencyFileId), eq(settings.driveRootFolderId, s.driveRootFolderId!),
+      )).returning({ id: settings.id });
+      if (!saved.length) await trashFile(created.id);
+    }
+  } catch (error) {
+    // La copia de los datos ya se guardó. Nunca sustituir la hoja como alternativa.
+    referenceWarning = (s.driveContingencyFileId ? "No se actualizaron las listas de consulta. " : "No se pudo crear la hoja compartida. ") +
+      (error instanceof DriveError ? error.message : "Revisa las pestañas y vuelve a hacer un respaldo.");
+  }
   await batch([
-    db.update(settings).set({ driveContingencyFileId: contingencyId, lastBackupAt: new Date(), lastBackupOk: true }).where(eq(settings.id, 1)),
+    db.update(settings).set({ lastBackupAt: new Date(), lastBackupOk: true }).where(eq(settings.id, 1)),
     audit({
       entity: "configuracion", entityId: "respaldo", action: "respaldo", userId,
       summary: userId ? "hizo un respaldo a mano" : "se completó el respaldo automático",
-      after: { backupId: backup.id },
+      after: { backupId: backup.id, referenceWarning },
     }),
   ]);
-  return { backupId: backup.id, removed };
+  return { backupId: backup.id, removed, referenceWarning };
 }
 
 /** Los respaldos que hay en Drive, del más reciente al más antiguo. */
 export async function listBackups() {
   const folderId = await ensureBackupsFolder();
   const files = await listChildren(folderId, "name contains 'Respaldo '");
+  const { driveContingencyFileId } = await getSettings();
   return files
+    .filter(f => f.id !== driveContingencyFileId)
     .map((f) => ({ id: f.id, name: f.name, day: /(\d{4}-\d{2}-\d{2})/.exec(f.name)?.[1] ?? null, link: f.webViewLink ?? `https://docs.google.com/spreadsheets/d/${f.id}`, createdAt: f.createdTime ?? null }))
     .filter((f) => f.day)
     .sort((a, b) => b.day!.localeCompare(a.day!) || (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
@@ -268,6 +291,7 @@ export async function backupActivity() {
     at: event.at.toISOString(),
     manual: !!event.userId,
     failed: event.action === "respaldo_fallido",
+    referenceWarning: (event.after as { referenceWarning?: string } | null)?.referenceWarning ?? null,
     reason: (event.after as { reason?: string } | null)?.reason ?? null,
     fileId: (event.after as { backupId?: string } | null)?.backupId ?? null,
   })).filter((event) => event.failed || event.fileId);
@@ -315,13 +339,15 @@ const CODE_RE = /^([A-Z]{2})(\d{2})-(\d{1,6})$/;
 /** «PL26-014» o lo que deja un desplegable («PL26-014 · …»): se queda con el código. */
 const codeOf = (v: string) => {
   const t = v.toUpperCase().replace(/\s/g, "");
-  return /^[A-Z]{2}\d{2}-\d{1,6}/.exec(t)?.[0] ?? t.split("·")[0];
+  const code = t.split("·")[0];
+  const parts = CODE_RE.exec(code);
+  return parts ? jobCode(parts[1], 2000 + Number(parts[2]), Number(parts[3])) : code;
 };
 const yes = (v: string) => ["si", "sí", "s", "x", "hecho"].includes(normalizeText(v));
 
 /* ---------- Plan de importación (RF-28 y RF-34) ---------- */
 
-export type PlanItem = { sheet: string; line: number; label: string; action: string; error?: string };
+export type PlanItem = { sheet: string; line: number; label: string; action: string; error?: string; itemLines?: number[] };
 type Line = { doneBy?: { user: string | null; externo: string | null }; serviceItemId: string; code: string; categoryCode: string; prefix: string; name: string; detail: string | null; unit: string; pricingMode: "fijo" | "ciclo"; basePrice: number; factor: number; quantity: number; hours: number; amount: number };
 type ClientOp = { kind: "client"; whatsapp: string; data: Omit<typeof clients.$inferInsert, "id">; note: string | null };
 type JobOp = {
@@ -419,14 +445,21 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     }
   }
 
+  const pendingCodes = new Map<string, number>();
+  if (mode === "contingencia") {
+    for (const { values } of sheets[jobSheet]?.rows ?? []) {
+      const code = codeOf(get(values, "Código"));
+      pendingCodes.set(code, (pendingCodes.get(code) ?? 0) + 1);
+    }
+  }
   for (const { line, values: r } of sheets[jobSheet]?.rows ?? []) {
     const rawCode = codeOf(get(r, "Código"));
-    const whatsapp = normalizePhone(get(r, "WhatsApp del cliente"));
+    const whatsapp = normalizePhone(get(r, "WhatsApp del cliente").split("·")[0]);
     const title = get(r, "Descripción");
     const it: PlanItem = { sheet: jobSheet, line, label: rawCode || title.slice(0, 40) || "(sin datos)", action: rawCode ? `Crear ${rawCode}` : "Crear trabajo con código nuevo" };
     items.push(it);
     const m = rawCode ? CODE_RE.exec(rawCode) : null;
-    const code = m ? jobCode(m[1], 2000 + Number(m[2]), Number(m[3])) : null;
+    const code = m ? rawCode : null;
     const cycleRaw = Number(get(r, "Ciclo", "Ciclo de la carrera") || 5);
     const cycle = cycleRaw >= 1 && cycleRaw <= 10 ? Math.round(cycleRaw) : NaN;
     const due = parseDateTime(get(r, "Fecha de entrega"));
@@ -472,7 +505,10 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
       const doneBy = yes(get(x, "Hecho")) ? { user: (who && ctx.person(who)?.id) || null, externo: (who && !ctx.person(who) && ctx.externo(who)?.id) || null } : undefined;
       lines.push({ doneBy, serviceItemId: c.item.id, code: c.item.code, categoryCode: c.cat.code, prefix: c.cat.prefix, name: c.item.name, detail: null, unit: c.item.unit, pricingMode: c.item.pricingMode, basePrice: c.item.basePrice, factor: c.item.pricingMode === "ciclo" ? factor : 1, quantity: q, hours: round2((c.item.hours ?? 0) * q), amount: lineAmount({ basePrice: c.item.basePrice, quantity: q, pricingMode: c.item.pricingMode }, factor) });
     }
-    if (code) itemRows.delete(code);
+    if (code) {
+      it.itemLines = itemRows.get(code)?.map(row => row.line);
+      itemRows.delete(code);
+    }
     const pct = urgency ? ctx.s.urgency[urgency].pct : 0;
     const computed = round2(lines.reduce((a, l) => a + l.amount, 0) * (1 + pct / 100) + (extra ?? 0));
     const finalPrice = price ?? (lines.length ? computed : null);
@@ -481,7 +517,9 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     }
     const prefix = m?.[1] ?? (lines.find((l) => l.categoryCode !== "OT")?.prefix ?? "OT");
 
-    if (rawCode && !m) it.error = "Código no válido (formato PL26-014)";
+    if (mode === "contingencia" && !rawCode) it.error = "Falta el código del trabajo";
+    else if ((pendingCodes.get(rawCode) ?? 0) > 1) it.error = "Código repetido en la hoja. Revisa también sus ítems y pagos";
+    else if (rawCode && !m) it.error = "Código no válido (formato PL26-014)";
     else if (code && (ctx.jobByCode.has(code) || newJobs.has(code))) it.error = `El código ${code} ya existe`;
     else if (code && ctx.seqTaken.has(`${2000 + Number(m![2])}-${Number(m![3])}`)) it.error = `El número ${Number(m![3])} de 20${m![2]} ya lo usa otro trabajo`;
     else if (whatsapp.length !== 9) it.error = "Falta el WhatsApp del cliente";
@@ -498,7 +536,10 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     else if (who && !person && !ext) it.error = `«${who}» no está en Producción ni es un externo`;
     else if (parentCode && !ctx.jobByCode.has(parentCode) && !newJobs.has(parentCode)) it.error = `No existe el trabajo ${parentCode} para relacionarlo`;
     if (it.error || !due || !urgency || !status || finalPrice == null) continue;
-    if (code) newJobs.set(code, whatsapp);
+    if (code && m) {
+      newJobs.set(code, whatsapp);
+      ctx.seqTaken.add(`${2000 + Number(m[2])}-${Number(m[3])}`);
+    }
     ops.push({
       kind: "job",
       whatsapp,
@@ -531,7 +572,7 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     for (const { line } of rows) items.push({ sheet: CONTINGENCY.items, line, label: code || "(sin código)", action: "", error: code ? `${code} no está en «${CONTINGENCY.jobs}»` : "Falta el código del trabajo" });
   }
 
-  const known = (code: string) => ctx.jobByCode.has(code) || newJobs.has(code);
+  const known = (code: string) => newJobs.has(code) || (!pendingCodes.has(code) && ctx.jobByCode.has(code));
   if (mode === "contingencia") {
     const rows = (sheets[CONTINGENCY.statuses]?.rows ?? []).map((x) => ({ ...x, at: parseDateTime(get(x.values, "Fecha y hora")) })).sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0));
     for (const { line, values: r, at } of rows) {
@@ -570,7 +611,7 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
 }
 
 /** Aplica el plan. Todo en un solo batch: o entra todo o no entra nada. */
-export async function applyPlan(plan: ImportPlan, meta: { userId: string; mode: "planilla" | "contingencia"; fileName: string; hash: string }) {
+export async function applyPlan(plan: ImportPlan, meta: { userId: string; mode: "planilla" | "contingencia"; fileName: string; hash: string; fileId: string | null; receipt?: Record<string, string> }) {
   const ctx = await context();
   const origin = meta.mode === "planilla" ? ("importacion" as const) : ("contingencia" as const);
   const q: unknown[] = [];
@@ -586,6 +627,11 @@ export async function applyPlan(plan: ImportPlan, meta: { userId: string; mode: 
   const year = yearLima();
   const counter = await db.query.jobCounters.findFirst({ where: eq(jobCounters.year, year) });
   let last = counter?.last ?? ctx.s.codeStart - 1;
+  for (const op of plan.ops) {
+    if (op.kind !== "job" || !op.code) continue;
+    const m = CODE_RE.exec(op.code)!;
+    ctx.seqTaken.add(`${2000 + Number(m[2])}-${Number(m[3])}`);
+  }
   const jobId = new Map<string, string>();
   const created: string[] = [];
   for (const op of plan.ops) {
@@ -630,6 +676,12 @@ export async function applyPlan(plan: ImportPlan, meta: { userId: string; mode: 
     }
   }
   const counts = { clientes: clientId.size, trabajos: created.length, pagos: plan.ops.filter((o) => o.kind === "payment").length, estados: plan.ops.filter((o) => o.kind === "status").length };
+  // La restricción única de contentHash reserva el lote en la misma transacción
+  // que los pagos. Si falla una escritura, se puede volver a intentar.
+  q.unshift(db.insert(imports).values({
+    kind: meta.mode, driveFileId: meta.fileId, fileName: meta.fileName, contentHash: meta.hash, importedById: meta.userId,
+    summary: { ...counts, codes: created, omitidas: plan.errors, receipt: meta.receipt },
+  }));
   q.push(audit({ entity: "importacion", entityId: meta.hash.slice(0, 16), action: "importar", summary: `importó ${meta.fileName}: ${counts.clientes} clientes, ${counts.trabajos} trabajos, ${counts.pagos} pagos`, after: counts, userId: meta.userId, source: origin }));
   await batch(q as never);
   return { ...counts, codes: created };

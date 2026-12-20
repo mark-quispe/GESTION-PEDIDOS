@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { eq, or } from "drizzle-orm";
 import { z } from "zod";
-import { db, batch } from "@/db";
+import { db } from "@/db";
 import { imports } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
 import { assertRealAdmin } from "@/lib/auth-guard";
@@ -11,7 +11,8 @@ import { audit } from "@/lib/audit";
 import { fail, UserError } from "@/lib/action-utils";
 import { sha256 } from "@/lib/crypto";
 import { applyPlan, buildPlan, countExport, exportToDrive, runBackup, type PlanItem } from "@/lib/data-io";
-import { exportSheetAsXlsx } from "@/lib/drive";
+import { confirmedRows, pendingRows, type Receipt } from "@/lib/contingency";
+import { driveState, getSettings, exportSheetAsXlsx } from "@/lib/drive";
 import { readWorkbook } from "@/lib/sheets";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).optional();
@@ -32,12 +33,12 @@ export async function exportToSheets(input: z.input<typeof exportSchema>): Promi
 }
 
 /** Respaldo a pedido, además del diario (RF-32). */
-export async function backupNow(): Promise<ActionResult> {
+export async function backupNow(): Promise<ActionResult<{ referenceWarning: string | null }>> {
   try {
     const user = await assertRealAdmin();
-    await runBackup(user.id);
+    const { referenceWarning } = await runBackup(user.id);
     revalidatePath("/", "layout");
-    return { ok: true };
+    return { ok: true, data: { referenceWarning } };
   } catch (e) {
     return fail(e);
   }
@@ -47,16 +48,23 @@ type Mode = "planilla" | "contingencia";
 
 async function readSource(formData: FormData) {
   const mode = z.enum(["planilla", "contingencia"]).parse(formData.get("mode")) as Mode;
-  const driveFileId = formData.get("driveFileId");
+  const settings = await getSettings();
+  const direct = mode === "contingencia" && formData.get("shared") === "1";
+  const driveFileId = direct ? settings.driveContingencyFileId : formData.get("driveFileId");
+  const shared = !!driveFileId && driveFileId === settings.driveContingencyFileId;
+  if (shared && mode !== "contingencia") throw new UserError("Abre Contingencia → Revisar cambios para importar esta hoja.");
+  if (direct && !shared) throw new UserError("Aún no hay una planilla compartida. Haz un respaldo para crearla.");
+  if (shared && driveState(settings) !== "conectado") throw new UserError("Revisa la conexión con Drive.");
+
   const file = formData.get("file");
   let data: Buffer;
   let fileName: string;
   let fileId: string | null = null;
   if (typeof driveFileId === "string" && driveFileId) {
-    // RF-28 y RF-34: elegido con el Picker, que da el permiso de lectura.
+    // La app creó la hoja compartida. Para otros archivos, el Picker concede la lectura.
     fileId = driveFileId;
     data = await exportSheetAsXlsx(driveFileId);
-    fileName = String(formData.get("fileName") || "Planilla de Google");
+    fileName = shared ? "Planilla de contingencia" : String(formData.get("fileName") || "Planilla de Google");
   } else if (file instanceof File && file.size > 0) {
     if (file.size > 4 * 1024 * 1024) throw new UserError("El archivo pesa más de 4 MB.");
     if (!/\.xlsx$/i.test(file.name)) throw new UserError("Sube un archivo .xlsx (Excel o Google Sheets descargado).");
@@ -71,42 +79,75 @@ async function readSource(formData: FormData) {
   } catch {
     throw new UserError("No se pudo leer el archivo. ¿Es un .xlsx?");
   }
-  return { mode, fileName, fileId, sheets, hash: sha256(data) };
+  return { mode, fileName, fileId, sheets, shared, hash: sha256(data) };
 }
 
-export type ImportPreview = { items: PlanItem[]; errors: number; valid: number; fileName: string; alreadyImported: boolean };
+export type ImportPreview = { items: PlanItem[]; errors: number; valid: number; fileName: string; alreadyImported: boolean; revision: string; shared: boolean; previous: number };
 
 async function alreadyImported(hash: string, fileId: string | null) {
   return !!(await db.query.imports.findFirst({ where: fileId ? or(eq(imports.contentHash, hash), eq(imports.driveFileId, fileId)) : eq(imports.contentHash, hash) }));
 }
 
-/** RF-28: vista previa con los errores antes de guardar. */
+async function prepareImport(formData: FormData) {
+  const src = await readSource(formData);
+  const { mode, fileId, fileName, shared } = src;
+  const imported: Receipt = {};
+  let hash = src.hash;
+  let sheets = src.sheets;
+  let fingerprints: Receipt = {};
+  if (shared && fileId) {
+    const history = await db.select({ summary: imports.summary }).from(imports).where(eq(imports.driveFileId, fileId));
+    for (const entry of history) {
+      const receipt = (entry.summary as { receipt?: Receipt } | null)?.receipt;
+      if (!receipt) throw new UserError("Esta hoja se importó antes del registro por filas. Revisa el historial para evitar duplicados.");
+      Object.assign(imported, receipt);
+    }
+    const rows = pendingRows(sheets, imported);
+    if (rows.conflicts.length) {
+      throw new UserError("Se movieron, borraron o editaron filas ya importadas (" + rows.conflicts.slice(0, 4).join(", ") +
+        "). Restáuralas en Sheets y agrega los nuevos registros al final. Corrige los ya importados en la aplicación.");
+    }
+    sheets = rows.pending;
+    fingerprints = rows.fingerprints;
+    // Dos administradores que lean el mismo historial compiten por una única reserva.
+    hash = sha256(JSON.stringify(["contingencia", fileId, history.length]));
+  }
+  const plan = await buildPlan(sheets, mode);
+  const receipt = shared ? confirmedRows(plan, fingerprints) : undefined;
+  const revision = sha256(JSON.stringify([mode, fileId, hash, fingerprints, plan]));
+  const duplicate = !shared && await alreadyImported(hash, fileId);
+  return { mode, fileId, fileName, hash, plan, receipt, shared, revision, duplicate, previous: Object.keys(imported).length };
+}
+
 export async function previewImport(formData: FormData): Promise<ActionResult<ImportPreview>> {
   try {
     await assertRealAdmin();
-    const src = await readSource(formData);
-    const plan = await buildPlan(src.sheets, src.mode);
-    return { ok: true, data: { items: plan.items, errors: plan.errors, valid: plan.ops.length, fileName: src.fileName, alreadyImported: await alreadyImported(src.hash, src.fileId) } };
+    const { plan, fileName, revision, shared, previous, duplicate } = await prepareImport(formData);
+    return { ok: true, data: { items: plan.items, errors: plan.errors, valid: plan.ops.length, fileName, alreadyImported: duplicate, revision, shared, previous } };
   } catch (e) {
     return fail(e);
   }
 }
 
-/** RF-28 y RF-34: importa las filas válidas. Un archivo ya importado se rechaza. */
 export async function applyImport(formData: FormData): Promise<ActionResult<{ clientes: number; trabajos: number; pagos: number; estados: number }>> {
   try {
     const user = await assertRealAdmin();
-    const src = await readSource(formData);
-    if (await alreadyImported(src.hash, src.fileId)) throw new UserError("Este archivo ya fue importado.");
-    const plan = await buildPlan(src.sheets, src.mode);
-    if (!plan.ops.length) throw new UserError("No hay filas válidas para importar.");
-    const importId = crypto.randomUUID();
-    await db.insert(imports).values({ id: importId, kind: src.mode, driveFileId: src.fileId, fileName: src.fileName, contentHash: src.hash, importedById: user.id });
-    const result = await applyPlan(plan, { userId: user.id, mode: src.mode, fileName: src.fileName, hash: src.hash });
-    await batch([db.update(imports).set({ summary: { ...result, omitidas: plan.errors } }).where(eq(imports.id, importId))]);
+    const src = await prepareImport(formData);
+    if (src.duplicate) throw new UserError("Este archivo ya fue importado.");
+    if (src.shared && src.revision !== formData.get("revision")) {
+      throw new UserError("La planilla o los datos del estudio cambiaron. Actualiza la vista previa antes de importar.");
+    }
+    if (!src.plan.ops.length) throw new UserError("No hay filas válidas para importar.");
+    const result = await applyPlan(src.plan, {
+      userId: user.id, mode: src.mode, fileName: src.fileName, fileId: src.fileId, hash: src.hash, receipt: src.receipt,
+    });
     revalidatePath("/", "layout");
     return { ok: true, data: { clientes: result.clientes, trabajos: result.trabajos, pagos: result.pagos, estados: result.estados } };
   } catch (e) {
+    const cause = e instanceof Error && e.cause ? e.cause : e;
+    if (cause && typeof cause === "object" && "constraint" in cause && cause.constraint === "imports_contentHash_unique") {
+      return { ok: false, error: "Otro usuario ya importó este lote. Actualiza la vista previa." };
+    }
     return fail(e);
   }
 }

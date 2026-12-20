@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Download, FileSpreadsheet, UploadCloud } from "lucide-react";
@@ -125,12 +125,13 @@ export function ExportDialog({ today, initial, connected, demo, close }: Options
 }
 
 type Mode = "planilla" | "contingencia";
-type Source = File | PickerDoc;
+type Source = File | PickerDoc | "shared";
 
 function makeForm(mode: Mode, source: Source) {
   const data = new FormData();
   data.set("mode", mode);
-  if (source instanceof File) data.set("file", source);
+  if (source === "shared") data.set("shared", "1");
+  else if (source instanceof File) data.set("file", source);
   else {
     data.set("driveFileId", source.id);
     data.set("fileName", source.name);
@@ -138,7 +139,7 @@ function makeForm(mode: Mode, source: Source) {
   return data;
 }
 
-export function ImportDialog({ mode, connected, demo, close }: Options & { mode: Mode }) {
+export function ImportDialog({ mode, shared, connected, demo, close }: Options & { mode: Mode; shared: boolean }) {
   const router = useRouter();
   const contingency = mode === "contingencia";
   const [pending, start] = useTransition();
@@ -148,6 +149,22 @@ export function ImportDialog({ mode, connected, demo, close }: Options & { mode:
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const preview = review?.preview;
+
+  const [legacy, setLegacy] = useState(false);
+  const direct = shared && !legacy;
+  const [reading, setReading] = useState(shared && connected);
+  useEffect(() => {
+    if (!shared || !connected || demo) return;
+    let cancelled = false;
+    previewImport(makeForm("contingencia", "shared")).then(result => {
+      if (cancelled) return;
+      if (!result.ok) setError(result.error);
+      else if (result.data) setReview({ source: "shared", preview: result.data });
+    }).catch(() => {
+      if (!cancelled) setError("No se pudo leer la hoja compartida.");
+    }).finally(() => { if (!cancelled) setReading(false); });
+    return () => { cancelled = true; };
+  }, [shared, connected, demo]);
 
   function inspect(source: Source) {
     if (demo || pending) return;
@@ -185,7 +202,9 @@ export function ImportDialog({ mode, connected, demo, close }: Options & { mode:
     setError("");
     start(async () => {
       try {
-        const result = await applyImport(makeForm(mode, review.source));
+        const form = makeForm(mode, review.source);
+        form.set("revision", review.preview.revision);
+        const result = await applyImport(form);
         if (!result.ok) return setError(result.error);
         const d = result.data!;
         toast.success(`Importación completada · ${d.clientes} clientes, ${d.trabajos} trabajos y ${d.pagos} pagos.` +
@@ -207,7 +226,9 @@ export function ImportDialog({ mode, connected, demo, close }: Options & { mode:
         hideClose={pending}
         footer={preview ? (
           <>
-            <button className="data-button" disabled={pending} onClick={() => { setReview(null); setError(""); }}>Cambiar archivo</button>
+            {preview.shared
+              ? <button className="data-button" disabled={pending} onClick={() => inspect("shared")}>Actualizar</button>
+              : <button className="data-button" disabled={pending} onClick={() => { setReview(null); setError(""); }}>Cambiar archivo</button>}
             <button className="data-button fog-button" disabled={pending || preview.alreadyImported || !preview.valid} onClick={confirm}>
               {pending ? "Importando…" : `Importar ${preview.valid} ${preview.valid === 1 ? "fila" : "filas"}`}
             </button>
@@ -217,9 +238,11 @@ export function ImportDialog({ mode, connected, demo, close }: Options & { mode:
           <div className="dt-review">
             <strong>{preview.fileName}</strong>
             <p role="status">{preview.alreadyImported ? "Esta planilla ya se importó. Elige otra para evitar duplicados."
+              : preview.shared && !preview.items.length ? "Todo al día. No hay cambios pendientes."
               : !preview.items.length ? "No se encontraron filas con datos."
               : `${preview.valid} para importar · ${preview.errors} con errores · ${preview.items.length - preview.valid - preview.errors} sin cambios`}</p>
-            {!!preview.errors && <p>Las filas con errores se omitirán.</p>}
+            {preview.shared && preview.previous > 0 && <p>Ya importadas · {preview.previous} filas. Se conservarán en la hoja.</p>}
+            {!!preview.errors && <p>Las filas con errores se omitirán.{preview.shared && " Corrígelas en la hoja y vuelve a revisar."}</p>}
             {preview.items.map((item, i) => (
               <div key={i}>
                 <small>{item.sheet} {item.line > 0 && "· " + item.line}</small>
@@ -228,9 +251,15 @@ export function ImportDialog({ mode, connected, demo, close }: Options & { mode:
               </div>
             ))}
           </div>
+        ) : direct ? (
+          <>
+            <p role="status">{reading || pending ? "Leyendo la hoja compartida…" : "Revisa las filas pendientes antes de incorporarlas."}</p>
+            {!reading && connected && <button type="button" className="data-button fog-button" disabled={pending} onClick={() => inspect("shared")}>Volver a leer</button>}
+            {!connected && <p className="dt-note">Revisa la conexión a Drive. <DriveSetup close={close} /></p>}
+          </>
         ) : (
           <>
-            <p>{contingency ? "Elige la copia que usó el equipo durante la interrupción. Revisa los cambios antes de incorporarlos."
+            <p>{contingency ? "Elige una copia anterior. Comprueba que sus registros no se hayan importado desde la hoja compartida."
               : "Elige una hoja de Google Sheets en Drive. Podrás revisar los clientes, trabajos y pagos antes de importarlos."}</p>
             <button type="button" className="data-button fog-button dt-sheets" disabled={!connected || pending || demo} onClick={pick}>
               <FileSpreadsheet size={18} /> Elegir hoja de Google Sheets
@@ -258,6 +287,9 @@ export function ImportDialog({ mode, connected, demo, close }: Options & { mode:
             {!contingency && <a href={demo ? undefined : "/api/plantilla"} aria-disabled={demo} className="dt-template"><Download size={15} /> Descargar plantilla de Excel</a>}
           </>
         )}
+        {direct && !reading && <button type="button" className="dt-template" disabled={pending} onClick={() => {
+          setLegacy(true); setReview(null); setError("");
+        }}>Importar una copia anterior</button>}
         {error && <p className="dt-alert" role="alert">{error}</p>}
       </DialogContent>
     </DialogRoot>
