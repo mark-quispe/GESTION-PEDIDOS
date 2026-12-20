@@ -6,6 +6,7 @@ import { NewJobDialog, type NewJobPrefill } from "@/components/jobs/new-job-dial
 import { PaymentSheet, RefundDialog, type RefundPreset } from "@/components/jobs/payment-sheet";
 
 type Ctx = {
+  driveReady: boolean | null;
   openNewJob: (prefill?: NewJobPrefill) => void;
   openPayment: (jobId?: string | null) => void;
   openRefund: (preset: RefundPreset) => void;
@@ -23,7 +24,7 @@ export function useJobDialogs() {
  * Ventanas que se abren desde cualquier pestaña: Nuevo trabajo (N) y
  * Registrar pago (P). Nuevo trabajo se abre siempre como ventana flotante (RF-12).
  */
-export function JobDialogsProvider({ children, driveReady }: { children: ReactNode; driveReady: boolean }) {
+export function JobDialogsProvider({ children, driveReady }: { children: ReactNode; driveReady: boolean | null }) {
   const [newOpen, setNewOpen] = useState(false);
   const [prefill, setPrefill] = useState<NewJobPrefill | null>(null);
   const [data, setData] = useState<NewJobData | null>(null);
@@ -65,7 +66,7 @@ export function JobDialogsProvider({ children, driveReady }: { children: ReactNo
   }, [openNewJob, openPayment]);
 
   return (
-    <JobDialogsContext.Provider value={{ openNewJob, openPayment, openRefund }}>
+    <JobDialogsContext.Provider value={{ driveReady, openNewJob, openPayment, openRefund }}>
       {children}
       <NewJobDialog open={newOpen} onOpenChange={setNewOpen} data={data} prefill={prefill} />
       <PaymentSheet open={payOpen} onOpenChange={setPayOpen} jobId={payJob} driveReady={driveReady} />

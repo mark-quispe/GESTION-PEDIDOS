@@ -1,9 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 
+const ImportDialog = dynamic(() => import("@/components/admin/data-transfer").then(mod => mod.ImportDialog));
+
 type Counts = { valid: number; errors: number } | "error" | null;
-const ContingencyContext = createContext<{ counts: Counts; refresh: () => void } | null>(null);
+const ContingencyContext = createContext<{
+  counts: Counts;
+  refresh: () => void;
+  openImport: (trigger: HTMLButtonElement) => void;
+} | null>(null);
 
 export function useContingency() {
   const context = useContext(ContingencyContext);
@@ -14,9 +21,10 @@ export function useContingency() {
 // El menú de escritorio, el menú móvil y Datos comparten una única consulta.
 export function ContingencyProvider({ sheetId, children }: { sheetId: string | null; children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<{ sheetId: string; counts: Counts } | null>(null);
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => {
-    setSnapshot(null);
+    setSnapshot(previous => previous?.counts === "error" ? null : previous);
     setRevision(n => n + 1);
   }, []);
 
@@ -61,5 +69,18 @@ export function ContingencyProvider({ sheetId, children }: { sheetId: string | n
   }, [sheetId, revision]);
 
   const counts = snapshot?.sheetId === sheetId ? snapshot.counts : null;
-  return <ContingencyContext.Provider value={{ counts, refresh }}>{children}</ContingencyContext.Provider>;
+  function closeImport() {
+    setTrigger(null);
+    refresh();
+    requestAnimationFrame(() => trigger?.focus({ preventScroll: true }));
+  }
+
+  return (
+    <ContingencyContext.Provider value={{ counts, refresh, openImport: setTrigger }}>
+      {children}
+      {sheetId && trigger && (
+        <ImportDialog mode="contingencia" shared connected demo={false} close={closeImport} />
+      )}
+    </ContingencyContext.Provider>
+  );
 }

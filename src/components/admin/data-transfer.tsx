@@ -11,6 +11,9 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { DialogContent, DialogRoot } from "@/components/ui/dialog";
 import { Segmented } from "@/components/ui/segmented";
 import { openPicker, type PickerDoc } from "./google-picker";
+import "./design-page.css";
+import "./data-skin.css";
+import "./data-workspace.css";
 
 export type Counts = { clientes: number; trabajos: number; pagos: number };
 type Preset = "mes" | "ano" | "todo";
@@ -156,14 +159,16 @@ export function ImportDialog({ mode, shared, connected, demo, close }: Options &
   useEffect(() => {
     if (!shared || !connected || demo) return;
     let cancelled = false;
-    previewImport(makeForm("contingencia", "shared")).then(result => {
-      if (cancelled) return;
-      if (!result.ok) setError(result.error);
-      else if (result.data) setReview({ source: "shared", preview: result.data });
-    }).catch(() => {
-      if (!cancelled) setError("No se pudo leer la hoja compartida.");
-    }).finally(() => { if (!cancelled) setReading(false); });
-    return () => { cancelled = true; };
+    const initial = window.setTimeout(() => {
+      previewImport(makeForm("contingencia", "shared")).then(result => {
+        if (cancelled) return;
+        if (!result.ok) setError(result.error);
+        else if (result.data) setReview({ source: "shared", preview: result.data });
+      }).catch(() => {
+        if (!cancelled) setError("No se pudo leer la hoja compartida.");
+      }).finally(() => { if (!cancelled) setReading(false); });
+    }, 0);
+    return () => { cancelled = true; window.clearTimeout(initial); };
   }, [shared, connected, demo]);
 
   function inspect(source: Source) {

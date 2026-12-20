@@ -1,0 +1,76 @@
+// node --require tsx/cjs scripts/test-payment-receipts.cjs
+/* eslint-disable @typescript-eslint/no-require-imports */
+const assert = require("node:assert/strict");
+const { and, eq, isNull } = require("drizzle-orm");
+delete process.env.DATABASE_URL;
+process.env.PGLITE_DIR = "memory://";
+process.env.DRIVE_ENCRYPTION_KEY = "test".repeat(10);
+const stub = (id, exports) => { require.cache[require.resolve(id)] = { loaded: true, exports }; };
+stub("server-only", {});
+stub("next/cache", { revalidatePath() {} });
+stub("next/headers", { headers: async () => new Headers({ origin: "https://example.test" }) });
+const { db, dbReady, closeLocalDb } = require("@/db");
+const { settings, payments, auditLog, jobFiles } = require("@/db/schema");
+const { encrypt } = require("@/lib/crypto");
+class AuthError extends Error {}
+let admin;
+stub("@/lib/auth-guard", { AuthError, assertRealAdmin() {
+  if (!admin) throw new AuthError("Solo admin");
+  return admin;
+} });
+const { beginReceipt, finishReceipt } = require("@/actions/payment-receipts");
+const files = new Map();
+global.fetch = async (url, init) => {
+  if (url.includes("oauth2.googleapis.com")) return Response.json({ access_token: "test", expires_in: 3600 });
+  const id = "drive-" + files.size;
+  if (init.method === "POST") {
+    const meta = JSON.parse(init.body);
+    if (url.includes("uploadType=resumable")) {
+      assert.equal(init.headers.Origin, "https://example.test");
+      files.set(id, { ...meta, id, size: init.headers["X-Upload-Content-Length"], mimeType: init.headers["X-Upload-Content-Type"] });
+      return new Response(null, { headers: { location: "https://example.test/" + id } });
+    }
+    files.set(id, { ...meta, id });
+    return Response.json({ id });
+  }
+  const file = files.get(new URL(url).pathname.split("/").pop());
+  return file ? Response.json(file) : new Response(null, { status: 404 });
+};
+
+async function run() {
+  await dbReady();
+  const p = await db.query.payments.findFirst({ where: and(isNull(payments.voidedAt), isNull(payments.deletedAt)) });
+  const begin = () => beginReceipt(p.id, "image/png", 2048);
+  assert.equal((await begin()).error, "Solo admin");
+  admin = await db.query.users.findFirst();
+  assert.equal((await begin()).ok, false);
+  await db.update(settings).set({ driveRootFolderId: "root", driveRefreshTokenEnc: encrypt("test") });
+  assert.equal((await beginReceipt(p.id, "text/html", 2)).ok, false);
+  assert.equal((await beginReceipt(p.id, "image/png", 11000000)).ok, false);
+  const a = await begin(), b = await begin();
+  assert.equal(a.ok, true, a.error);
+  assert.equal(b.ok, true, b.error);
+  const fileId = a.data.url.split("/").pop();
+  const otherId = b.data.url.split("/").pop();
+  const save = () => finishReceipt(a.data.ticket, fileId);
+  assert.equal((await finishReceipt(a.data.ticket, otherId)).ok, false);
+  const file = files.get(fileId);
+  assert.equal(files.get(file.parents[0]).name, "Pagos");
+  file.size = "7";
+  assert.equal((await save()).ok, false);
+  file.size = "2048";
+  const saved = await save();
+  assert.equal(saved.ok, true, saved.error);
+  assert.equal((await save()).ok, true);
+  assert.equal((await finishReceipt(b.data.ticket, otherId)).ok, false);
+  assert.equal((await begin()).ok, false);
+  const after = await db.query.payments.findFirst({ where: eq(payments.id, p.id) });
+  assert.equal(after.receiptLink, saved.data.link);
+  assert.equal(after.receiptFileId, fileId);
+  assert.deepEqual(after.reviewedAt, p.reviewedAt);
+  assert.equal(after.amount, p.amount);
+  assert.equal((await db.select().from(jobFiles).where(eq(jobFiles.paymentId, p.id))).length, 1);
+  assert.equal((await db.select().from(auditLog).where(eq(auditLog.entityId, p.id))).filter(h => h.summary.includes("comprobante")).length, 1);
+  console.log("OK: permisos, Drive simulado, comprobante, validación, historial y reintentos.");
+}
+run().catch(e => { console.error(e); process.exitCode = 1; }).finally(closeLocalDb);

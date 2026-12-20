@@ -21,12 +21,13 @@ function paidInstant(day: string) {
 }
 
 /** RF-14 y RF-15: el pago queda confirmado al momento; el admin lo revisa después. */
-export async function registerPayment(input: PaymentInput): Promise<ActionResult<{ pending: number; confirmed: boolean }>> {
+export async function registerPayment(input: PaymentInput): Promise<ActionResult<{ paymentId: string; pending: number; confirmed: boolean }>> {
   try {
     const user = await assertRole();
     const parsed = paymentSchema.safeParse(input);
     if (!parsed.success) return invalid(parsed.error);
     const v = parsed.data;
+    const paymentId = crypto.randomUUID();
     const job = await db.query.jobs.findFirst({ where: and(eq(jobs.id, v.jobId), isNull(jobs.deletedAt)) });
     if (!job) throw new UserError("Ese trabajo ya no existe.");
     // RF-48: en un trabajo cerrado (finalizado o cancelado) solo el admin registra pagos.
@@ -39,6 +40,7 @@ export async function registerPayment(input: PaymentInput): Promise<ActionResult
     const label = paid <= 0 && job.status !== "finalizado" ? "Adelanto" : "Pago";
     await batch([
       db.insert(payments).values({
+        id: paymentId,
         jobId: job.id,
         amount: v.amount,
         method: v.method,
@@ -58,19 +60,20 @@ export async function registerPayment(input: PaymentInput): Promise<ActionResult
         : []),
     ] as unknown as Parameters<typeof batch>[0]);
     done();
-    return { ok: true, data: { pending: round2(Math.max(0, total - paid - v.amount)), confirmed: job.status === "cotizacion" && paid + v.amount + 0.004 >= total / 2 } };
+    return { ok: true, data: { paymentId, pending: round2(Math.max(0, total - paid - v.amount)), confirmed: job.status === "cotizacion" && paid + v.amount + 0.004 >= total / 2 } };
   } catch (e) {
     return fail(e);
   }
 }
 
 /** RF-42: devolución como movimiento aparte en negativo; puede pasar el trabajo a Cancelado. */
-export async function registerRefund(input: RefundInput): Promise<ActionResult> {
+export async function registerRefund(input: RefundInput): Promise<ActionResult<{ paymentId: string }>> {
   try {
     const user = await assertRole();
     const parsed = refundSchema.safeParse(input);
     if (!parsed.success) return invalid(parsed.error);
     const v = parsed.data;
+    const paymentId = crypto.randomUUID();
     const job = await db.query.jobs.findFirst({ where: and(eq(jobs.id, v.jobId), isNull(jobs.deletedAt)) });
     if (!job) throw new UserError("Ese trabajo ya no existe.");
     // RF-48: en trabajos cerrados, solo el admin.
@@ -107,6 +110,7 @@ export async function registerRefund(input: RefundInput): Promise<ActionResult> 
           ]
         : []),
       db.insert(payments).values({
+        id: paymentId,
         jobId: job.id,
         kind: "devolucion",
         amount: v.amount,
@@ -144,7 +148,7 @@ export async function registerRefund(input: RefundInput): Promise<ActionResult> 
     }
     await batch(q as [(typeof q)[number], ...(typeof q)[number][]]);
     done();
-    return { ok: true };
+    return { ok: true, data: { paymentId } };
   } catch (e) {
     return fail(e);
   }
