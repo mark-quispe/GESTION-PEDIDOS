@@ -42,6 +42,10 @@ export const JOB_COLUMNS = [
   "Estado",
   "Relacionado con",
   "Correcciones",
+  "Ítems hechos",
+  "Universidad",
+  "Motivo de cancelación",
+  "Notas",
 ] as const;
 
 export const PAYMENT_COLUMNS = [
@@ -309,6 +313,11 @@ const JOB_COLS: Col[] = [
   { header: "Estado", width: 15 },
   { header: "Relacionado con", width: 11 },
   { header: "Correcciones", width: 8, fmt: "int" },
+  // Para que un respaldo se restaure completo: quién hizo cada ítem, universidad, motivo y notas.
+  { header: "Ítems hechos", width: 24, fmt: "wrap", note: "Ítems terminados y quién los hizo. Ejemplo: PL-02 · Ana Torres; PL-06 · Carla Díaz." },
+  { header: "Universidad", width: 12 },
+  { header: "Motivo de cancelación", width: 22, fmt: "wrap" },
+  { header: "Notas", width: 30, fmt: "wrap", note: "Notas del trabajo separadas por « | »." },
 ];
 const PAYMENT_COLS: Col[] = [
   { header: "Código del trabajo", width: 12 },

@@ -74,10 +74,11 @@ export async function loadExportData(range: ExportRange = {}, tables: ExportTabl
       : [],
     db.select({ id: users.id, name: users.name }).from(users),
     db.select({ id: externos.id, name: externos.name }).from(externos),
-    tables.trabajos ? db.select({ jobId: jobItems.jobId, code: jobItems.code, quantity: jobItems.quantity, detail: jobItems.detail }).from(jobItems).orderBy(asc(jobItems.sortOrder)) : [],
+    tables.trabajos ? db.select({ jobId: jobItems.jobId, code: jobItems.code, quantity: jobItems.quantity, detail: jobItems.detail, doneAt: jobItems.doneAt, doneById: jobItems.doneById, doneByExternoId: jobItems.doneByExternoId }).from(jobItems).orderBy(asc(jobItems.sortOrder)) : [],
     tables.clientes ? db.select({ clientId: clientObservations.clientId, body: clientObservations.body }).from(clientObservations).orderBy(asc(clientObservations.createdAt)) : [],
   ]);
   const codeById = new Map((await db.select({ id: jobs.id, code: jobs.code }).from(jobs)).map((j) => [j.id, j.code]));
+  const notes = tables.trabajos ? await db.select({ jobId: jobNotes.jobId, body: jobNotes.body }).from(jobNotes).orderBy(asc(jobNotes.createdAt)) : [];
   const name = new Map([...people, ...exts].map((p) => [p.id, p.name]));
 
   return {
@@ -91,7 +92,7 @@ export async function loadExportData(range: ExportRange = {}, tables: ExportTabl
       c.software,
       c.softwareVersion,
       c.usualFormat,
-      obs.filter((o) => o.clientId === c.id).map((o) => o.body).join(" | ") || null,
+      obs.filter((o) => o.clientId === c.id).map((o) => o.body.replace(/\s*\|\s*/g, " / ")).join(" | ") || null,
     ]),
     jobs: !tables.trabajos ? undefined : jobRows.map(({ job: j, whatsapp, clientName }) => [
       j.code,
@@ -114,6 +115,16 @@ export async function loadExportData(range: ExportRange = {}, tables: ExportTabl
       STATUS_LABEL[j.status],
       j.parentJobId ? (codeById.get(j.parentJobId) ?? null) : null,
       j.correctionRounds,
+      items
+        .filter((i) => i.jobId === j.id && i.doneAt)
+        .map((i) => {
+          const by = i.doneById ?? i.doneByExternoId;
+          return by && name.get(by) ? `${i.code} · ${name.get(by)}` : i.code;
+        })
+        .join("; ") || null,
+      j.university,
+      j.cancelReason,
+      notes.filter((n) => n.jobId === j.id).map((n) => n.body.replace(/\s*\|\s*/g, " / ")).join(" | ") || null,
     ]),
     payments: !tables.pagos ? undefined : paymentRows.map(({ p, code, who }) => [code, p.label && PAYMENT_TYPES.includes(p.label as never) ? p.label : KIND_LABEL[p.kind], p.amount, day(p.paidAt), METHOD_LABEL[p.method], p.operationNumber, p.reason, who]),
   };
@@ -431,7 +442,7 @@ const yes = (v: string) => ["si", "sí", "s", "x", "hecho"].includes(normalizeTe
 
 export type PlanItem = { sheet: string; line: number; label: string; action: string; error?: string; itemLines?: number[] };
 type Line = { doneBy?: { user: string | null; externo: string | null }; serviceItemId: string; code: string; categoryCode: string; prefix: string; name: string; detail: string | null; unit: string; pricingMode: "fijo" | "ciclo"; basePrice: number; factor: number; quantity: number; hours: number; amount: number };
-type ClientOp = { kind: "client"; whatsapp: string; data: Omit<typeof clients.$inferInsert, "id">; note: string | null };
+type ClientOp = { kind: "client"; whatsapp: string; data: Omit<typeof clients.$inferInsert, "id">; notes: string[] };
 type JobOp = {
   kind: "job";
   whatsapp: string;
@@ -439,7 +450,10 @@ type JobOp = {
   prefix: string;
   parentCode: string | null;
   lines: Line[];
-  data: { title: string; complexityExtra: number; cycle: number; course: string | null; professor: string | null; section: string | null; academicTerm: string | null; dueAt: Date; urgency: Urgency; urgencyPct: number; price: number; estimatedHours: number; status: JobStatus; responsibleId: string | null; externoId: string | null; correctionRounds: number };
+  /** El respaldo dice qué ítems están hechos y por quién: no se deducen del estado. */
+  explicitDone: boolean;
+  notes: string[];
+  data: { university: string | null; cancelReason: string | null; title: string; complexityExtra: number; cycle: number; course: string | null; professor: string | null; section: string | null; academicTerm: string | null; dueAt: Date; urgency: Urgency; urgencyPct: number; price: number; estimatedHours: number; status: JobStatus; responsibleId: string | null; externoId: string | null; correctionRounds: number };
 };
 /** release: «Soltó el pedido» en Motivo (RF-61). Trae la nota para quien lo tome, o "". */
 type StatusOp = { kind: "status"; code: string; status: JobStatus; at: Date; who: string; release?: string };
@@ -504,7 +518,7 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
     ops.push({
       kind: "client",
       whatsapp,
-      note: get(r, "Observaciones") || null,
+      notes: get(r, "Observaciones").split(" | ").map((x) => x.trim()).filter(Boolean),
       data: {
         name,
         whatsapp,
@@ -590,6 +604,22 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
       const doneBy = yes(get(x, "Hecho")) ? { user: (who && ctx.person(who)?.id) || null, externo: (who && !ctx.person(who) && ctx.externo(who)?.id) || null } : undefined;
       lines.push({ doneBy, serviceItemId: c.item.id, code: c.item.code, categoryCode: c.cat.code, prefix: c.cat.prefix, name: c.item.name, detail: null, unit: c.item.unit, pricingMode: c.item.pricingMode, basePrice: c.item.basePrice, factor: c.item.pricingMode === "ciclo" ? factor : 1, quantity: q, hours: round2((c.item.hours ?? 0) * q), amount: lineAmount({ basePrice: c.item.basePrice, quantity: q, pricingMode: c.item.pricingMode }, factor) });
     }
+    // Respaldo: «PL-02 · Ana Torres; PL-06». Se marca el primer ítem de ese código aún sin marcar.
+    const doneList = get(r, "Ítems hechos");
+    const explicitDone = mode === "planilla" && "Ítems hechos" in r;
+    for (const part of doneList.split(";").map((x) => x.trim()).filter(Boolean)) {
+      const [rawItem, ...rest] = part.split("·");
+      const itemCode = rawItem.trim().toUpperCase();
+      const who = rest.join("·").trim();
+      const line = lines.find((l) => l.code === itemCode && !l.doneBy);
+      if (!line) {
+        itemError ??= `En «Ítems hechos», ${itemCode} no está entre los ítems del trabajo`;
+        continue;
+      }
+      const user = who ? ctx.person(who) : null;
+      const ext = who && !user ? ctx.externo(who) : null;
+      line.doneBy = { user: user?.id ?? null, externo: ext?.id ?? null };
+    }
     if (code) {
       it.itemLines = itemRows.get(code)?.map(row => row.line);
       itemRows.delete(code);
@@ -632,7 +662,11 @@ export async function buildPlan(sheets: Sheets, mode: "planilla" | "contingencia
       prefix,
       parentCode,
       lines,
+      explicitDone,
+      notes: get(r, "Notas").split(" | ").map((x) => x.trim()).filter(Boolean),
       data: {
+        university: get(r, "Universidad") || null,
+        cancelReason: status === "cancelado" ? get(r, "Motivo de cancelación") || null : null,
         title,
         complexityExtra: price == null ? (extra ?? 0) : 0,
         cycle,
@@ -720,7 +754,7 @@ export async function applyPlan(plan: ImportPlan, meta: { userId: string; mode: 
     const id = crypto.randomUUID();
     clientId.set(op.whatsapp, id);
     q.push(db.insert(clients).values({ id, ...op.data, createdById: meta.userId }));
-    if (op.note) q.push(db.insert(clientObservations).values({ clientId: id, body: op.note, authorId: meta.userId }));
+    for (const body of op.notes) q.push(db.insert(clientObservations).values({ clientId: id, body, authorId: meta.userId }));
   }
 
   const year = yearLima();
@@ -757,7 +791,8 @@ export async function applyPlan(plan: ImportPlan, meta: { userId: string; mode: 
     q.push(
       db.insert(jobs).values({ id, code, year: y, seq, clientId: cId, ...op.data, originalDueAt: op.data.dueAt, takenAt: taken, parentJobId: parent, origin, createdById: meta.userId, finishedAt: op.data.status === "finalizado" ? op.data.dueAt : null }),
     );
-    op.lines.forEach(({ doneBy, ...l }, i) => q.push(db.insert(jobItems).values({ jobId: id, ...l, sortOrder: i, ...(["terminado", "en_revision", "finalizado"].includes(op.data.status) ? { doneAt: op.data.dueAt, doneById: op.data.responsibleId, doneByExternoId: op.data.externoId } : doneBy ? { doneAt: new Date(), doneById: doneBy.user, doneByExternoId: doneBy.externo } : {}) })));
+    op.lines.forEach(({ doneBy, ...l }, i) => q.push(db.insert(jobItems).values({ jobId: id, ...l, sortOrder: i, ...(!op.explicitDone && ["terminado", "en_revision", "finalizado"].includes(op.data.status) ? { doneAt: op.data.dueAt, doneById: op.data.responsibleId, doneByExternoId: op.data.externoId } : doneBy ? { doneAt: op.explicitDone ? op.data.dueAt : new Date(), doneById: doneBy.user, doneByExternoId: doneBy.externo } : {}) })));
+    for (const body of op.notes) q.push(db.insert(jobNotes).values({ jobId: id, body, authorId: meta.userId }));
   }
   if (last !== (counter?.last ?? ctx.s.codeStart - 1)) q.push(db.insert(jobCounters).values({ year, last }).onConflictDoUpdate({ target: jobCounters.year, set: { last: sql`greatest(${jobCounters.last}, ${last})` } }));
 
