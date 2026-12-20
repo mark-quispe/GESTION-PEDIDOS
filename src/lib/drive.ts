@@ -151,6 +151,13 @@ export async function getFile(id: string): Promise<DriveFile | null> {
   return json<DriveFile>(res, "leer el archivo");
 }
 
+/** Transmite el contenido al visor sin exponer la sesión de Drive al navegador. */
+export function readDriveFile(id: string, signal: AbortSignal) {
+  return driveFetch(`${API}/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`, {
+    cache: "no-store", signal,
+  });
+}
+
 /** RF-31: la carpeta existe y no está en la papelera. */
 export async function folderExists(id: string | null | undefined) {
   if (!id) return false;

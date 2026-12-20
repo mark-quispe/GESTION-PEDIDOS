@@ -16,7 +16,7 @@ const securityHeaders = [
       "img-src 'self' data: blob: https://*.googleusercontent.com https://drive.google.com https://*.google.com",
       "font-src 'self' data:",
       "connect-src 'self' https://www.googleapis.com https://*.googleapis.com",
-      "frame-src https://docs.google.com https://drive.google.com https://accounts.google.com",
+      "frame-src blob: https://docs.google.com https://drive.google.com https://accounts.google.com",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self' https://accounts.google.com",
