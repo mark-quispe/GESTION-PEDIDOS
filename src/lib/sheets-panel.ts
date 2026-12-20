@@ -677,7 +677,7 @@ export function buildFicha(ws: ExcelJS.Worksheet, c: PanelContext) {
 
 /* ---------- Envío a Google Sheets (respaldo sobre la hoja ya creada) ---------- */
 
-type Grid = { sheetId: number; title: string; gridProperties?: { rowCount: number; columnCount: number } };
+type Grid = { sheetId: number; title: string; hidden?: boolean; gridProperties?: { rowCount: number; columnCount: number } };
 
 const rgb = (argb?: string) => (argb && argb.length === 8 ? { red: parseInt(argb.slice(2, 4), 16) / 255, green: parseInt(argb.slice(4, 6), 16) / 255, blue: parseInt(argb.slice(6, 8), 16) / 255 } : undefined);
 
@@ -877,7 +877,12 @@ export function regeneratedRequests(wb: ExcelJS.Workbook, grids: Grid[], tabs: {
   // Primero se crean todas las pestañas: las listas de la Ficha y de Registrar apuntan a
   // Cálculos, que va al final, y Sheets rechaza una validación hacia una pestaña que aún no existe.
   const first = (r: unknown) => typeof r === "object" && r !== null && ("deleteSheet" in r || "addSheet" in r);
-  return [...requests.filter(first), ...requests.filter((r) => !first(r))];
+  // Sheets no deja borrar todas las pestañas visibles: en una hoja recién creada solo se ven
+  // Panel, Ficha y Registrar. Se muestra una de las demás mientras tanto; al final se oculta.
+  const kept = grids.filter((g) => !titles.has(g.title));
+  const show = kept.length && kept.every((g) => g.hidden)
+    ? [{ updateSheetProperties: { properties: { sheetId: kept[0].sheetId, hidden: false }, fields: "hidden" } }] : [];
+  return [...show, ...requests.filter(first), ...requests.filter((r) => !first(r))];
 }
 
 /* ---------- Registrar trabajo (como la Ficha: sin ventanas, funciona en el celular) ---------- */
