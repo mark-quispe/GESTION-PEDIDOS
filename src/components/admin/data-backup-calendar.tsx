@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CloudOff, CloudUpload, Download, ExternalLink, History, RotateCcw, Settings2, X } from "lucide-react";
+import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CloudOff, CloudUpload, Download, History, Settings2, Sheet, X } from "lucide-react";
 import { toast } from "sonner";
 import { backupNow } from "@/actions/data";
 import { addDays, dayKey, dayMonth, daysBetween, limaInstant, monthLong, monthStart, timeLima, weekStart } from "@/lib/dates";
@@ -70,24 +70,25 @@ function BackupList({ entries, demo, onRestore }: { entries: Entry[]; demo: bool
         <li key={file?.id ?? i} className="data-backup-row">
           <span className="dt-copy-date">
             <strong>{dateText(day)}</strong>
-            <small>{time || "Hora no registrada"} · {origin}</small>
+            <small>{file ? "Versión guardada · " + origin : (time || "Hora no registrada") + " · " + origin}</small>
           </span>
-          <span className="dt-result" data-state={failed ? "failed" : file ? "ready" : "unknown"}>
+          {(!file || demo) && <span className="dt-result" data-state={failed ? "failed" : file ? "ready" : "unknown"}>
             {failed ? <CircleAlert size={15} /> : file ? <CircleCheck size={15} /> : <CloudOff size={15} />}
             {failed ? "Falló" : file ? "Disponible" : "Sin archivo visible"}
-          </span>
+          </span>}
           {failed && <span className="dt-failure-reason">{reason || "Este intento no tiene un motivo registrado."}</span>}
           {file && !demo && (
             <span className="dt-file-links">
-              <a href={file.link} target="_blank" rel="noreferrer" aria-label={`Abrir en Google Sheets la copia del ${dateText(day)} ${time}`} title="Abrir en Google Sheets">
-                <ExternalLink size={15} /> Google Sheets
+              <a className="dt-sheet-link" href={file.link} target="_blank" rel="noreferrer" aria-label={`Abrir en Google Sheets la copia del ${dateText(day)} ${time}`} title="Abrir en Google Sheets">
+                <Sheet size={16} /> Google Sheets <ArrowUpRight size={13} />
               </a>
-              <a href={"/api/respaldos?id=" + encodeURIComponent(file.id)} aria-label={`Descargar copia del ${dateText(day)} ${time}`} title="Descargar Excel">
+              <a className="dt-download" href={"/api/respaldos?id=" + encodeURIComponent(file.id)} aria-label={`Descargar copia del ${dateText(day)} ${time}`} title="Descargar Excel">
                 <Download size={16} />
               </a>
               {onRestore && <button type="button" className="dt-restore" onClick={() => onRestore(file)}
-                aria-label={`Restaurar la copia del ${dateText(day)} ${time}`} title="Revisar y cargar estos datos en el sistema">
-                <RotateCcw size={15} /> Restaurar
+                aria-label={`Restaurar la versión del ${dateText(day)} ${time}`} title="Revisar y cargar estos datos en el sistema">
+                <History size={17} />
+                <span><strong>Restaurar versión</strong><small>{dateText(day)}{time ? " · " + time : ""}</small></span>
               </button>}
             </span>
           )}

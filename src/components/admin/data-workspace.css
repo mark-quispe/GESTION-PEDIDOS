@@ -91,7 +91,7 @@
   margin-right: auto;
 }
 .dt-month-head strong::first-letter { text-transform: uppercase; }
-.dt-month-head button, .dt-file-links a {
+.dt-month-head button {
   display: inline-grid;
   place-items: center;
   min-width: 32px;
@@ -259,10 +259,10 @@
 }
 .data-backup-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 164px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 11px 8px;
+  padding: 16px 8px;
 }
 .data-backup-row + .data-backup-row { border-top: 1px solid var(--line); }
 .dt-copy-date strong { display: block; font-weight: 500; }
@@ -272,20 +272,39 @@
 .dt-result[data-state="ready"] { color: var(--dt-jade); }
 .dt-result[data-state="failed"] { color: var(--danger); }
 .dt-failure-reason { grid-column: 1 / -1; color: var(--fg-2); font-size: 13px; line-height: 1.45; }
-.dt-file-links { gap: 4px; justify-content: end; }
-.dt-file-links a:first-child { display: inline-flex; justify-content: center; gap: 5px; width: auto; font-size: 13px; font-weight: 500; color: var(--info); }
-.dt-file-links a { color: var(--muted); width: 36px; height: 36px; }
+/* Ver la copia (Google Sheets y descarga) y, aparte, Restaurar versión: otra acción. */
+.dt-file-links { gap: 8px; justify-content: end; flex-wrap: nowrap; }
+.dt-file-links a, .dt-restore { white-space: nowrap; }
+.dt-file-links .dt-sheet-link { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 8px; border-radius: 8px; font-size: 14px; color: var(--fg-2); }
+.dt-sheet-link > svg:first-child { color: var(--success); opacity: .75; }
+.dt-sheet-link > svg:last-child { color: var(--muted); }
+.dt-file-links .dt-download { flex-shrink: 0; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; color: var(--fg-2); background: var(--hover); }
 .dt-restore {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 0 8px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--fg-2);
+  gap: 10px;
+  margin-left: 9px;
+  padding: 8px 14px 8px 12px;
+  border-radius: 10px;
+  background: var(--hover);
+  color: var(--fg);
+  text-align: left;
+  position: relative;
 }
+.dt-restore::before { content: ""; position: absolute; left: -9px; top: 10px; bottom: 10px; width: 1px; background: var(--border); }
+.data-backup-list { container: rows / inline-size; }
+@container rows (max-width: 600px) {
+  .data-backup-row .dt-file-links { grid-column: 1 / -1; justify-content: flex-start; }
+  .data-backup-row .dt-restore { margin-left: auto; }
+  .data-backup-row .dt-restore::before { display: none; }
+}
+@container rows (max-width: 420px) {
+  .data-backup-row .dt-file-links { flex-wrap: wrap; }
+  .data-backup-row .dt-restore { flex: 1 1 100%; margin-left: 0; }
+}
+.dt-restore > svg { flex-shrink: 0; color: var(--fg-2); }
+.dt-restore strong { display: block; font-size: 14px; font-weight: 600; line-height: 1.2; }
+.dt-restore small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); line-height: 1.2; }
 @media (hover: hover) and (pointer: fine) {
   :root:not([data-scroll-active]) .dt-day[data-hover-priority]:enabled .dt-tip { display: block; }
   :root:not([data-scroll-active]) .dt-day[data-hover-priority]:enabled { border-color: var(--muted); }
@@ -341,11 +360,15 @@
   .dt-actions { width: 100%; }
   .dt-actions .data-button { flex: 1 1 auto; }
   .dt-history-foot .dt-history-link, .dt-history-head button { min-height: 44px; }
-  .dt-file-links a { width: 42px; height: 44px; }
+  .dt-file-links .dt-download { width: 44px; height: 44px; }
+  .dt-file-links .dt-sheet-link { min-height: 44px; }
+  .dt-restore { min-height: 44px; }
 }
 @container copies (max-width: 480px) {
   .dt-history .data-backup-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding-inline: 2px; }
-  .dt-history .dt-file-links { grid-column: 1 / -1; justify-content: space-between; }
+  .dt-history .dt-file-links { grid-column: 1 / -1; justify-content: flex-start; }
+  .dt-history .dt-restore { margin-left: auto; }
+  .dt-history .dt-restore::before { display: none; }
 }
 
 /* El portal de Radix hereda el mismo tema que la página. */
@@ -521,7 +544,9 @@
   .dt-range .date-picker-trigger { font-size: 13px; padding-inline: 6px; }
   .dt-range .date-picker-trigger svg { width: 15px; }
   .dt-history-dialog .data-backup-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
-  .dt-history-dialog .dt-file-links { grid-column: 1 / -1; justify-content: space-between; }
+  .dt-history-dialog .dt-file-links { grid-column: 1 / -1; justify-content: flex-start; }
+  .dt-history-dialog .dt-restore { margin-left: auto; }
+  .dt-history-dialog .dt-restore::before { display: none; }
   .dt-modal .sdk-segmented-item { font-size: 13px; }
   .dt-modal .data-config-card { padding: 14px; }
   .dt-modal .data-config-row { overflow-wrap: anywhere; }
