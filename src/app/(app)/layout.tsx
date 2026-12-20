@@ -1,6 +1,7 @@
 import { requireUser } from "@/lib/auth-guard";
 import { getSettings, getSystemStatus } from "@/lib/settings";
 import { rolesLabel } from "@/lib/domain";
+import { ContingencyProvider } from "@/components/layout/contingency-provider";
 import { MobileTabs, Sidebar, type NavUser } from "@/components/layout/app-nav";
 import { DemoBanner, ViewAsBanner } from "@/components/layout/banners";
 import { Toaster } from "@/components/ui/toaster";
@@ -10,7 +11,7 @@ import { isDriveReady } from "@/lib/drive-status";
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
   const settings = await getSettings();
-  const system = user.isAdmin && !user.demo ? await getSystemStatus() : null;
+  const system = user.isAdmin && !user.demo && !user.viewAsEmployee ? await getSystemStatus() : null;
   const navUser: NavUser = {
     name: user.demo ? "Visitante" : user.name,
     roleLabel: user.demo ? "Demo · administrador" : rolesLabel(user.roles),
@@ -24,18 +25,20 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <JobDialogsProvider driveReady={isDriveReady(settings)}>
       {user.demo && <DemoBanner />}
-      <div className="flex min-h-dvh">
-        <Sidebar user={navUser} studioName={settings.studioName} system={system} />
-        <main className="sheet-grid flex min-w-0 flex-1 flex-col">
-          <MobileTabs user={navUser} studioName={settings.studioName} system={system} />
-          {user.viewAsEmployee && (
-            <div className="px-4 pt-4 md:px-9 md:pt-6">
-              <ViewAsBanner />
-            </div>
-          )}
-          {children}
-        </main>
-      </div>
+      <ContingencyProvider sheetId={system?.driveOk ? settings.driveContingencyFileId : null}>
+        <div className="flex min-h-dvh">
+          <Sidebar user={navUser} studioName={settings.studioName} system={system} />
+          <main className="sheet-grid flex min-w-0 flex-1 flex-col">
+            <MobileTabs user={navUser} studioName={settings.studioName} system={system} />
+            {user.viewAsEmployee && (
+              <div className="px-4 pt-4 md:px-9 md:pt-6">
+                <ViewAsBanner />
+              </div>
+            )}
+            {children}
+          </main>
+        </div>
+      </ContingencyProvider>
       <Toaster />
     </JobDialogsProvider>
   );
