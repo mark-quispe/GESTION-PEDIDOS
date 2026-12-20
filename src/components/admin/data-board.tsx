@@ -13,13 +13,16 @@ import { useContingency } from "@/components/layout/contingency-provider";
 import { ContingencyStatus } from "./contingency-status";
 import { BackupCalendar, type BackupData } from "./data-backup-calendar";
 import { ImportDialog } from "./data-transfer";
+import { openPicker } from "./google-picker";
+import { createSharedSheetNow } from "@/actions/data";
+import { NO_SCRIPT_STEPS } from "./data-sheet-template";
 import "./data-skin.css";
 import "./data-workspace.css";
 
 type Panel = "planilla" | "contingencia";
-type Props = BackupData & { drive: DriveState; contingencyId: string | null; sheetStatus: SheetStatus };
+type Props = BackupData & { drive: DriveState; contingencyId: string | null; templateId: string | null; sheetStatus: SheetStatus };
 
-export function DataBoard({ drive, contingencyId, sheetStatus, ...backup }: Props) {
+export function DataBoard({ drive, contingencyId, templateId, sheetStatus, ...backup }: Props) {
   const root = useRef<HTMLDivElement>(null);
   useEntryStagger(root, ".design-card:not(.data-connections), .data-backup-row", ".design-card, .data-backup-list");
   useHoverPriority(root, ".data-button, .dt-tool, .dt-day");
@@ -33,6 +36,38 @@ export function DataBoard({ drive, contingencyId, sheetStatus, ...backup }: Prop
   const latest = backups?.[0];
   const sharedUrl = contingencyId && !demo ? `https://docs.google.com/spreadsheets/d/${contingencyId}/edit` : null;
   const warning = backup.activity.find(event => !event.failed)?.referenceWarning;
+  const [creating, setCreating] = useState(false);
+  const canCreate = connected && !demo && !sharedUrl && !!templateId && sheetStatus !== "missing";
+
+  // Copia la «Planilla base · Trampil» (con el script). La primera vez, la app necesita que
+  // el admin la elija en el selector de Google: con drive.file es lo que le da acceso.
+  async function createShared() {
+    setCreating(true);
+    try {
+      let res = await createSharedSheetNow();
+      if (res.ok && res.data?.needsTemplate) {
+        const doc = await openPicker("spreadsheet", "Elige «Planilla base · Trampil» para copiarla", templateId!);
+        if (!doc) return;
+        if (doc.id !== templateId) {
+          toast.error("Elige la «Planilla base · Trampil».");
+          return;
+        }
+        res = await createSharedSheetNow();
+      }
+      if (!res.ok) toast.error(res.error);
+      else if (res.data?.needsTemplate) toast.error("La app todavía no puede leer la plantilla. Revisa que esté compartida.");
+      else {
+        if (res.data?.warning) toast.warning(res.data.warning);
+        else toast.success("Hoja compartida creada con el menú Trampil.");
+        refreshCounts();
+        router.refresh();
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo crear la hoja compartida.");
+    } finally {
+      setCreating(false);
+    }
+  }
 
   async function copyLink() {
     if (!sharedUrl) return;
@@ -75,8 +110,11 @@ export function DataBoard({ drive, contingencyId, sheetStatus, ...backup }: Prop
               : <p role="status">Conecta Drive para consultar los cambios pendientes.</p>)}
             <p>{sheetStatus === "missing" ? "Restaura la hoja original en Respaldos o revisa los permisos de Drive."
               : sharedUrl ? "Agreguen filas al final de la hoja compartida sin borrar ni reordenar las anteriores. Los respaldos conservan los cambios."
+              : canCreate ? "Crea la hoja compartida para todo el equipo en la carpeta Respaldos. Ya trae el menú Trampil."
               : "El primer respaldo crea una hoja compartida para todo el equipo en la carpeta Respaldos."}</p>
-            {warning && sheetStatus !== "missing" && <p role="status" className="dt-warning">{warning}</p>}
+            {warning && sheetStatus !== "missing" && <p role="status" className="dt-warning">
+              {warning}{warning.includes("menú Trampil") && <> <a href={NO_SCRIPT_STEPS} target="_blank" rel="noreferrer">Ver los pasos</a></>}
+            </p>}
           </div>
         </div>
         <div className="dt-actions">
@@ -89,6 +127,11 @@ export function DataBoard({ drive, contingencyId, sheetStatus, ...backup }: Prop
                 <Copy size={16} />
               </button>
             </>
+          )}
+          {canCreate && (
+            <button className="data-button" type="button" disabled={creating} onClick={createShared}>
+              {creating ? "Creando…" : "Crear hoja compartida"}
+            </button>
           )}
           <button className="data-button fog-button" type="button" data-tool="contingencia" aria-haspopup="dialog" onClick={() => setPanel("contingencia")}>
             {sharedUrl ? "Importar cambios" : "Importar copia anterior"} <ArrowRight size={16} />

@@ -23,7 +23,7 @@ import {
 import { audit } from "@/lib/audit";
 import { addDays, limaInstant, todayLima, yearLima } from "@/lib/dates";
 import { METHODS, METHOD_LABEL, STATUS_LABEL, URGENCIES, URGENCY_LABEL, academicTermFor, cycleFactor, formatPhone, jobCode, lineAmount, normalizePhone, normalizeText, round2 } from "@/lib/domain";
-import { deleteFile, DriveError, ensureBackupsFolder, getFile, listChildren, refreshReferences, setPeruFormat, SHEET_MIME, trashFile, uploadSpreadsheet } from "@/lib/drive";
+import { copySpreadsheet, deleteFile, DriveDisconnectedError, DriveError, ensureBackupsFolder, getFile, listChildren, refreshReferences, setPeruFormat, SHEET_MIME, trashFile, uploadSpreadsheet, type DriveFile } from "@/lib/drive";
 import { getSettings } from "@/lib/settings";
 import { CONTINGENCY, PAYMENT_TYPES, buildContingencyTemplate, referenceRequests, buildDataWorkbook, type ContingencySnapshot, type ExportData, type SheetLists, type SheetRow } from "@/lib/sheets";
 import { listJobs } from "@/lib/queries/jobs";
@@ -329,21 +329,7 @@ async function createBackup(userId: string | null) {
       }
       await refreshReferences(existing.id, grids => referenceRequests(template, grids));
     } else {
-      const created = await uploadSpreadsheet({
-        name: "Planilla de contingencia", parentId: folderId, data: Buffer.from(await template.xlsx.writeBuffer()),
-      });
-      await setPeruFormat(created.id).catch((e) => console.error("Contingencia sin formato peruano", e));
-      // Si coincidieron el cron y un respaldo manual, se publica un único enlace.
-      const saved = await db.update(settings).set({ driveContingencyFileId: created.id }).where(and(
-        eq(settings.id, 1), isNull(settings.driveContingencyFileId), eq(settings.driveRootFolderId, s.driveRootFolderId!),
-      )).returning({ id: settings.id });
-      if (!saved.length) await trashFile(created.id);
-      // El Excel no trae casillas, protecciones ni el formato condicional de Sheets: se aplican
-      // con la misma actualización de cada respaldo, así la hoja nueva queda igual que la anterior.
-      else await refreshReferences(created.id, grids => referenceRequests(template, grids)).catch((e) => {
-        console.error("Contingencia nueva sin botones", e);
-        referenceWarning = "La hoja compartida se creó, pero sin las casillas-botón. Vuelve a hacer un respaldo.";
-      });
+      referenceWarning = (await createSharedSheet(folderId, s.driveRootFolderId!, template, false)).warning;
     }
   } catch (error) {
     // La copia de los datos ya se guardó. Nunca sustituir la hoja como alternativa.
@@ -359,6 +345,53 @@ async function createBackup(userId: string | null) {
     }),
   ]);
   return { backupId: backup.id, removed, referenceWarning };
+}
+
+/** La «Planilla base · Trampil»: una planilla vacía con el script pegado (scripts/planilla/LEEME.md). */
+export function sheetTemplateId() {
+  return process.env.SHEETS_TEMPLATE_ID?.trim() || null;
+}
+
+export const NO_SCRIPT_WARNING = "La hoja compartida se creó sin el menú Trampil. Pega el script siguiendo los pasos.";
+
+/**
+ * Crea la hoja compartida una sola vez. Primero copia la plantilla, que trae el script;
+ * si la app aún no puede leerla, sube la planilla como antes y avisa que falta el script.
+ * Con `strict`, un problema de acceso a la plantilla se devuelve para pedir el Picker.
+ */
+export async function createSharedSheet(folderId: string, rootId: string, template: Awaited<ReturnType<typeof contingencyTemplate>>, strict: boolean) {
+  const name = "Planilla de contingencia";
+  const templateId = sheetTemplateId();
+  let created: DriveFile | null = null;
+  let warning: string | null = null;
+  if (templateId) {
+    try {
+      created = await copySpreadsheet(templateId, { name, parentId: folderId });
+    } catch (error) {
+      if (strict || !(error instanceof DriveError) || error instanceof DriveDisconnectedError) throw error;
+      console.error("No se pudo copiar la plantilla", error);
+    }
+  }
+  if (!created) {
+    created = await uploadSpreadsheet({ name, parentId: folderId, data: Buffer.from(await template.xlsx.writeBuffer()) });
+    if (templateId) warning = NO_SCRIPT_WARNING;
+  }
+  await setPeruFormat(created.id).catch((e) => console.error("Contingencia sin formato peruano", e));
+  // Si coincidieron el cron y un respaldo manual, se publica un único enlace.
+  const saved = await db.update(settings).set({ driveContingencyFileId: created.id }).where(and(
+    eq(settings.id, 1), isNull(settings.driveContingencyFileId), eq(settings.driveRootFolderId, rootId),
+  )).returning({ id: settings.id });
+  if (!saved.length) {
+    await trashFile(created.id);
+    return { id: null, warning: null };
+  }
+  // La copia y el Excel se completan con la misma actualización de cada respaldo:
+  // pestañas, casillas, protecciones, formato condicional y listas de consulta.
+  await refreshReferences(created.id, grids => referenceRequests(template, grids)).catch((e) => {
+    console.error("Contingencia nueva sin botones", e);
+    warning = "La hoja compartida se creó, pero sin las casillas-botón. Vuelve a hacer un respaldo.";
+  });
+  return { id: created.id, warning };
 }
 
 /** Los respaldos que hay en Drive, del más reciente al más antiguo. */

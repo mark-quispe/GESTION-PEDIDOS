@@ -2,7 +2,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { Settings2 } from "lucide-react";
 import { requireUser } from "@/lib/auth-guard";
-import { backupActivity, listBackups } from "@/lib/data-io";
+import { backupActivity, listBackups, sheetTemplateId } from "@/lib/data-io";
 import { DriveDisconnectedError, driveState, getFile } from "@/lib/drive";
 import { getSettings } from "@/lib/settings";
 import { todayLima } from "@/lib/dates";
@@ -54,6 +54,7 @@ export default async function DataPage({ searchParams }: PageProps<"/datos">) {
           activity={activity}
           enabled={s.backupEnabled}
           contingencyId={sheet === "missing" ? null : s.driveContingencyFileId}
+          templateId={sheetTemplateId()}
           sheetStatus={sheet === "disconnected" ? "unknown" : sheet}
           lastBackupOk={s.lastBackupOk}
           demo={me.demo}

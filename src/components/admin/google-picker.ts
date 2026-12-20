@@ -20,6 +20,7 @@ type DocsView = {
   setSelectFolderEnabled(v: boolean): DocsView;
   setMimeTypes(m: string): DocsView;
   setMode(m: unknown): DocsView;
+  setFileIds(ids: string): DocsView;
 };
 type GooglePicker = {
   picker: {
@@ -57,7 +58,7 @@ function loadPicker() {
  * RF-22, RF-28 y RF-34: abre el Google Picker. Elegir un archivo o una carpeta con él
  * es lo que le da a la app permiso sobre ese elemento (drive.file). Devuelve null si se cierra.
  */
-export async function openPicker(kind: "folder" | "spreadsheet", title: string): Promise<PickerDoc | null> {
+export async function openPicker(kind: "folder" | "spreadsheet", title: string, fileId?: string): Promise<PickerDoc | null> {
   const cfg = await getPickerConfig();
   if (!cfg.ok) throw new Error(cfg.error);
   await loadPicker();
@@ -65,7 +66,10 @@ export async function openPicker(kind: "folder" | "spreadsheet", title: string):
   const view =
     kind === "folder"
       ? new g.DocsView(g.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes("application/vnd.google-apps.folder").setMode(g.DocsViewMode.LIST)
-      : new g.DocsView(g.ViewId.SPREADSHEETS).setMode(g.DocsViewMode.LIST);
+      : fileId
+        // Solo ese archivo: elegirlo le da a la app permiso para copiarlo (plantilla con script).
+        ? new g.DocsView(g.ViewId.SPREADSHEETS).setFileIds(fileId).setMode(g.DocsViewMode.LIST)
+        : new g.DocsView(g.ViewId.SPREADSHEETS).setMode(g.DocsViewMode.LIST);
   return new Promise((resolve) => {
     new g.PickerBuilder()
       .addView(view)

@@ -18,6 +18,7 @@ const drive = require("@/lib/drive");
 const Excel = require("exceljs");
 let book, sheetId, refreshCount = 0, unavailable = false, deleted = false;
 const uploads = [];
+let templateCopy = null, copies = 0;
 let version = 1, downloads = 0;
 stub("@/lib/drive", {
   ...drive,
@@ -36,6 +37,14 @@ stub("@/lib/drive", {
       return { id: sheetId };
     }
     return { id: "backup-" + uploads.length };
+  },
+  copySpreadsheet: async (templateId, { name }) => {
+    assert.equal(templateId, "plantilla");
+    assert.equal(name, "Planilla de contingencia");
+    if (!templateCopy) throw new drive.TemplateAccessError();
+    copies++;
+    sheetId = templateCopy;
+    return { id: sheetId };
   },
   refreshReferences: async (id, build) => {
     assert.equal(id, sheetId);
@@ -300,6 +309,21 @@ async function test() {
   unavailable = true;
   assert.match((await runBackup()).referenceWarning, /Sheets desactivado/);
   assert.equal(uploads.filter(name => name === "Planilla de contingencia").length, 1);
-  console.log("OK: respaldo, referencias, cambios simultáneos, pagos, reintentos y bloqueo de conflictos");
+
+  // Plantilla con el script: si la app no puede leerla, el respaldo sube la hoja y avisa;
+  // si puede, la copia (trae el menú Trampil) y no sube nada.
+  unavailable = false;
+  process.env.SHEETS_TEMPLATE_ID = "plantilla";
+  await db.update(settings).set({ driveContingencyFileId: null });
+  assert.match((await runBackup()).referenceWarning, /sin el menú Trampil/);
+  assert.equal(uploads.filter(name => name === "Planilla de contingencia").length, 2);
+  await db.update(settings).set({ driveContingencyFileId: null });
+  templateCopy = "copia";
+  assert.equal((await runBackup()).referenceWarning, null);
+  assert.equal(copies, 1);
+  assert.equal(uploads.filter(name => name === "Planilla de contingencia").length, 2);
+  assert.equal((await db.query.settings.findFirst()).driveContingencyFileId, "copia");
+  delete process.env.SHEETS_TEMPLATE_ID;
+  console.log("OK: respaldo, referencias, cambios simultáneos, pagos, reintentos, bloqueo de conflictos y plantilla con script");
 }
 test().catch(error => { console.error(error); process.exitCode = 1; }).finally(closeLocalDb);

@@ -244,6 +244,27 @@ export async function uploadSpreadsheet(opts: { name: string; parentId: string; 
   return json<DriveFile>(res, "guardar la planilla");
 }
 
+/** La app todavía no puede leer la plantilla: con drive.file hay que elegirla una vez con el Picker. */
+export class TemplateAccessError extends DriveError {
+  constructor() {
+    super("Elige la «Planilla base · Trampil» en el selector de Google para poder copiarla.");
+  }
+}
+
+/**
+ * Copia la plantilla de la planilla de contingencia. Al copiar una hoja de Google se copia
+ * también su script (menú Trampil y casillas-botón), así nadie tiene que pegarlo.
+ */
+export async function copySpreadsheet(templateId: string, opts: { name: string; parentId: string }): Promise<DriveFile> {
+  const res = await driveFetch(`${API}/files/${encodeURIComponent(templateId)}/copy?fields=${FILE_FIELDS}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: opts.name, parents: [opts.parentId], mimeType: SHEET_MIME }),
+  });
+  if (res.status === 404) throw new TemplateAccessError();
+  return json<DriveFile>(res, "copiar la plantilla");
+}
+
 export type SheetGrid = {
   sheetId: number; title: string; hidden?: boolean;
   gridProperties: { rowCount: number; columnCount: number };
