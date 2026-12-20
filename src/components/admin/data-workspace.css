@@ -22,11 +22,13 @@
   text-align: left;
   font-size: 14px;
 }
+.dt-tool .dt-icon { background: #13734b; color: #fff; }
 .dt-tool strong {
   display: block;
   font-size: 17px;
   font-weight: 600;
-  text-transform: uppercase;
+  letter-spacing: -.02em;
+  text-wrap: balance;
   margin-bottom: 4px;
 }
 .dt-tool span span { color: var(--muted); line-height: 1.45; }
@@ -250,7 +252,7 @@
 }
 .data-backup-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 78px;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 164px;
   align-items: center;
   gap: 12px;
   padding: 11px 8px;
@@ -264,6 +266,7 @@
 .dt-result[data-state="failed"] { color: var(--danger); }
 .dt-failure-reason { grid-column: 1 / -1; color: var(--fg-2); font-size: 13px; line-height: 1.45; }
 .dt-file-links { gap: 4px; justify-content: end; }
+.dt-file-links a:first-child { display: inline-flex; justify-content: center; gap: 5px; width: auto; font-size: 13px; font-weight: 500; color: var(--info); }
 .dt-file-links a { color: var(--muted); width: 36px; height: 36px; }
 @media (hover: hover) and (pointer: fine) {
   :root:not([data-scroll-active]) .dt-day[data-hover-priority]:enabled .dt-tip { display: block; }
@@ -315,7 +318,8 @@
   .data-board :is(.dt-emergency, .dt-tool, .dt-backups) { padding: 16px; }
   .data-board .dt-tool, .dt-intro { gap: 10px; }
   .dt-icon { width: 36px; height: 36px; }
-  .dt-tool strong { font-size: 15px; }
+  .dt-tool .dt-icon { background: #13734b; color: #fff; }
+.dt-tool strong { font-size: 15px; }
   .dt-settings { padding: 8px 10px; font-size: 13px; }
   .dt-actions { width: 100%; }
   .dt-actions .data-button { flex: 1 1 auto; }
@@ -324,7 +328,7 @@
 }
 @container copies (max-width: 480px) {
   .dt-history .data-backup-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding-inline: 2px; }
-  .dt-history .dt-file-links { grid-area: 1 / 2 / 3 / 3; }
+  .dt-history .dt-file-links { grid-column: 1 / -1; justify-content: space-between; }
 }
 
 /* El portal de Radix hereda el mismo tema que la página. */
@@ -453,13 +457,17 @@
 .dt-tables input:checked + span { background: var(--dt-active); border-color: var(--dt-active); color: var(--dt-on); }
 .dt-tables strong { margin-left: auto; font-weight: 600; }
 .dt-modal .dt-note, .dt-modal .dt-alert { margin-top: 14px; }
+.dt-sheets { width: 100%; margin-top: 16px; }
+.dt-note a { color: var(--info); text-decoration: underline; text-underline-offset: 3px; }
+.dt-template { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 13px; color: var(--info); }
+.dt-template[aria-disabled="true"] { opacity: .45; }
 .dt-drop {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
   margin-top: 18px;
-  padding: 32px 16px;
+  padding: 16px;
   width: 100%;
   border-radius: 16px;
   border: 2px dashed var(--border-strong);
@@ -467,7 +475,7 @@
   color: var(--fg-2);
 }
 .dt-drop > * { pointer-events: none; }
-.dt-drop strong { font-size: 16px; font-weight: 500; }
+.dt-drop strong { font-size: 14px; font-weight: 500; }
 .dt-drop span, .dt-review small, .dt-review p { font-size: 13px; color: var(--muted); }
 .dt-drop:is([data-dragging="true"],:hover,:focus-visible):enabled {
   border-color: var(--dt-active);
@@ -496,7 +504,7 @@
   .dt-range .date-picker-trigger { font-size: 13px; padding-inline: 6px; }
   .dt-range .date-picker-trigger svg { width: 15px; }
   .dt-history-dialog .data-backup-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
-  .dt-history-dialog .dt-file-links { grid-area: 1 / 2 / 3 / 3; }
+  .dt-history-dialog .dt-file-links { grid-column: 1 / -1; justify-content: space-between; }
   .dt-modal .sdk-segmented-item { font-size: 13px; }
   .dt-modal .data-config-card { padding: 14px; }
   .dt-modal .data-config-row { overflow-wrap: anywhere; }

@@ -76,8 +76,8 @@ function BackupList({ entries, demo }: { entries: Entry[]; demo: boolean }) {
           {failed && <span className="dt-failure-reason">{reason || "Este intento no tiene un motivo registrado."}</span>}
           {file && !demo && (
             <span className="dt-file-links">
-              <a href={file.link} target="_blank" rel="noreferrer" aria-label={`Abrir copia del ${dateText(day)} ${time}`} title="Abrir en Google Sheets">
-                <ExternalLink size={16} />
+              <a href={file.link} target="_blank" rel="noreferrer" aria-label={`Abrir en Google Sheets la copia del ${dateText(day)} ${time}`} title="Abrir en Google Sheets">
+                <ExternalLink size={15} /> Google Sheets
               </a>
               <a href={"/api/respaldos?id=" + encodeURIComponent(file.id)} aria-label={`Descargar copia del ${dateText(day)} ${time}`} title="Descargar Excel">
                 <Download size={16} />
@@ -247,7 +247,7 @@ export function BackupCalendar({ today, enabled, connected, backups, lastBackupO
         <div>
           <h2>Copias de seguridad</h2>
           <p>{simulated ? "Datos de prueba · Últimos 30 días · Hora de Lima" :
-            (enabled ? "Respaldos diarios a las 03:00 (Lima)" : "Respaldos diarios pausados") + " · Conservación de 30 días"}</p>
+            (enabled ? "Google Sheets · Copia diaria a las 03:00 (Lima)" : "Google Sheets · Copias diarias pausadas") + " · Conservación de 30 días"}</p>
         </div>
         <div className="dt-actions">
           {sampleCalendar && <button type="button" className="data-button" onClick={() => {

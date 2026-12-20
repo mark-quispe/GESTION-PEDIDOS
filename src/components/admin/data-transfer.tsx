@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Download, FileSpreadsheet, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
@@ -15,6 +16,10 @@ export type Counts = { clientes: number; trabajos: number; pagos: number };
 type Preset = "mes" | "ano" | "todo";
 type Options = { connected: boolean; close: () => void; demo: boolean };
 const tables = ["clientes", "trabajos", "pagos"] as const;
+
+function DriveSetup({ close }: { close: () => void }) {
+  return <Link href="/datos?tab=drive" scroll={false} onNavigate={close}>Configurar Google Drive</Link>;
+}
 
 export function ExportDialog({ today, initial, connected, demo, close }: Options & { today: string; initial: Counts }) {
   const [saving, save] = useTransition();
@@ -51,7 +56,7 @@ export function ExportDialog({ today, initial, connected, demo, close }: Options
         const r = await exportToSheets({ from, to, ...selected });
         if (!r.ok) return void toast.error(r.error);
         const link = r.data?.link;
-        toast.success("Guardado en Drive · " + r.data?.name, link ? {
+        toast.success("Hoja creada en Google Sheets · " + r.data?.name, link ? {
           action: { label: "Abrir", onClick: () => window.open(link, "_blank", "noopener") },
         } : undefined);
         close();
@@ -66,10 +71,10 @@ export function ExportDialog({ today, initial, connected, demo, close }: Options
       <DialogContent title="Exportar datos" className="design-page dt-modal dt-export" hideClose={saving}
         footer={
           <>
-            <button type="button" className="data-button" disabled={disabled || !connected} onClick={sheets}>
-              <FileSpreadsheet size={16} /> {saving ? "Guardando…" : "Guardar en Drive"}
+            <button type="button" className="data-button fog-button" disabled={disabled || !connected} onClick={sheets}>
+              <FileSpreadsheet size={16} /> {saving ? "Guardando…" : "Guardar en Google Sheets"}
             </button>
-            <a href={disabled ? undefined : "/api/export?" + query} aria-disabled={disabled} className="data-button fog-button">
+            <a href={disabled ? undefined : "/api/export?" + query} aria-disabled={disabled} className="data-button">
               <Download size={16} /> Descargar Excel
             </a>
           </>
@@ -111,7 +116,7 @@ export function ExportDialog({ today, initial, connected, demo, close }: Options
         </fieldset>
         <p className="dt-note" role="status">
           {demo ? "Exportación desactivada en la demo." : !chosen.length ? "Selecciona al menos una categoría."
-            : !counts ? "No se pudo actualizar el recuento." : !connected ? "Conecta Drive para guardar en Google Sheets."
+            : !counts ? "No se pudo actualizar el recuento." : !connected ? <>Para guardar en Google Sheets, completa la conexión. <DriveSetup close={close} /></>
               : "El archivo incluirá una hoja por categoría."}
         </p>
       </DialogContent>
@@ -207,14 +212,7 @@ export function ImportDialog({ mode, connected, demo, close }: Options & { mode:
               {pending ? "Importando…" : `Importar ${preview.valid} ${preview.valid === 1 ? "fila" : "filas"}`}
             </button>
           </>
-        ) : (
-          <>
-            {!contingency && <a href={demo ? undefined : "/api/plantilla"} aria-disabled={demo} className="data-button"><Download size={15} /> Plantilla</a>}
-            <button className="data-button" disabled={!connected || pending || demo} onClick={pick}>
-              <FileSpreadsheet size={16} /> Elegir hoja de Drive
-            </button>
-          </>
-        )}>
+        ) : null}>
         {preview ? (
           <div className="dt-review">
             <strong>{preview.fileName}</strong>
@@ -233,7 +231,11 @@ export function ImportDialog({ mode, connected, demo, close }: Options & { mode:
         ) : (
           <>
             <p>{contingency ? "Elige la copia que usó el equipo durante la interrupción. Revisa los cambios antes de incorporarlos."
-              : "Usa la plantilla para agregar clientes, trabajos y pagos. Podrás revisar las filas antes de importarlas."}</p>
+              : "Elige una hoja de Google Sheets en Drive. Podrás revisar los clientes, trabajos y pagos antes de importarlos."}</p>
+            <button type="button" className="data-button fog-button dt-sheets" disabled={!connected || pending || demo} onClick={pick}>
+              <FileSpreadsheet size={18} /> Elegir hoja de Google Sheets
+            </button>
+            {(demo || !connected) && <p className="dt-note">{demo ? "Importación desactivada en la demo." : <>Para importar desde Google Sheets, completa la conexión. <DriveSetup close={close} /></>}</p>}
             <button type="button" className="dt-drop" disabled={pending || demo} data-dragging={dragging}
               onClick={() => input.current?.click()}
               onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
@@ -244,8 +246,8 @@ export function ImportDialog({ mode, connected, demo, close }: Options & { mode:
                 if (e.dataTransfer.files.length === 1) inspect(e.dataTransfer.files[0]);
                 else setError("Elige un archivo a la vez.");
               }}>
-              <UploadCloud size={30} strokeWidth={1.6} />
-              <strong>{pending ? "Revisando planilla…" : "Arrastra un Excel o elige un archivo"}</strong>
+              <UploadCloud size={20} strokeWidth={1.6} />
+              <strong>{pending ? "Revisando planilla…" : "Elegir o arrastrar un Excel local"}</strong>
               <span>.xlsx · Hasta 4 MB</span>
             </button>
             <input ref={input} type="file" hidden accept=".xlsx" onChange={(e) => {
@@ -253,7 +255,7 @@ export function ImportDialog({ mode, connected, demo, close }: Options & { mode:
               e.target.value = "";
               if (file) inspect(file);
             }} />
-            {(demo || !connected) && <p className="dt-note">{demo ? "Importación desactivada en la demo." : "Conecta Drive para elegir una hoja de Google."}</p>}
+            {!contingency && <a href={demo ? undefined : "/api/plantilla"} aria-disabled={demo} className="dt-template"><Download size={15} /> Descargar plantilla de Excel</a>}
           </>
         )}
         {error && <p className="dt-alert" role="alert">{error}</p>}
