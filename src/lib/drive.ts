@@ -139,13 +139,14 @@ export type DriveFile = {
   webViewLink?: string;
   parents?: string[];
   trashed?: boolean;
+  version?: string;
   createdTime?: string;
 };
 
 const FILE_FIELDS = "id,name,mimeType,size,webViewLink,parents,trashed,createdTime";
 
 export async function getFile(id: string): Promise<DriveFile | null> {
-  const res = await driveFetch(`${API}/files/${encodeURIComponent(id)}?fields=${FILE_FIELDS}&supportsAllDrives=true`);
+  const res = await driveFetch(`${API}/files/${encodeURIComponent(id)}?fields=${FILE_FIELDS},version&supportsAllDrives=true`);
   if (res.status === 404) return null;
   return json<DriveFile>(res, "leer el archivo");
 }

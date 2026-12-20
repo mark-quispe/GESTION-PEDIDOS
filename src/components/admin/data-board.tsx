@@ -9,6 +9,7 @@ import { useHoverPriority } from "@/lib/use-hover-priority";
 import type { DriveState } from "@/lib/drive";
 import { DesignCard } from "./design-page";
 import { DataConnections, type SheetStatus } from "./data-connections";
+import { ContingencyStatus } from "./contingency-status";
 import { BackupCalendar, type BackupData } from "./data-backup-calendar";
 import { ExportDialog, ImportDialog, type Counts } from "./data-transfer";
 import "./data-skin.css";
@@ -63,8 +64,11 @@ export function DataBoard({ counts, drive, contingencyId, sheetStatus, ...backup
           <span className="dt-icon"><FileSpreadsheet /></span>
           <div>
             <h2>Contingencia en Google Sheets</h2>
+            {sharedUrl && (connected
+              ? <ContingencyStatus key={contingencyId} paused={refreshing || panel !== null} />
+              : <p role="status">Conecta Drive para consultar los cambios pendientes.</p>)}
             <p>{sheetStatus === "missing" ? "Restaura la hoja original en Respaldos o revisa los permisos de Drive."
-              : sharedUrl ? "Todo el equipo trabaja en esta hoja. Guarden el enlace y agreguen filas al final, sin borrar ni reordenar las anteriores. Los respaldos conservan los cambios pendientes."
+              : sharedUrl ? "Agreguen filas al final de la hoja compartida sin borrar ni reordenar las anteriores. Los respaldos conservan los cambios."
               : "El primer respaldo crea una hoja compartida para todo el equipo en la carpeta Respaldos."}</p>
             {warning && sheetStatus !== "missing" && <p role="status" className="dt-warning">{warning}</p>}
           </div>
