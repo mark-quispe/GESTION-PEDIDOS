@@ -14,11 +14,12 @@ const { settings, payments, auditLog, jobFiles } = require("@/db/schema");
 const { encrypt } = require("@/lib/crypto");
 class AuthError extends Error {}
 let admin;
-stub("@/lib/auth-guard", { AuthError, assertRealAdmin() {
+stub("@/lib/auth-guard", { AuthError, getCurrentUser: () => admin, assertRealAdmin() {
   if (!admin) throw new AuthError("Solo admin");
   return admin;
 } });
 const { beginReceipt, finishReceipt } = require("@/actions/payment-receipts");
+const { GET } = require("@/app/api/pagos/[id]/comprobante/route");
 const files = new Map();
 global.fetch = async (url, init) => {
   if (url.includes("oauth2.googleapis.com")) return Response.json({ access_token: "test", expires_in: 3600 });
@@ -34,6 +35,9 @@ global.fetch = async (url, init) => {
     return Response.json({ id });
   }
   const file = files.get(new URL(url).pathname.split("/").pop());
+  if (file && new URL(url).searchParams.get("alt") === "media") {
+    return new Response(new Uint8Array(Number(file.size)), { headers: { "Content-Type": file.mimeType } });
+  }
   return file ? Response.json(file) : new Response(null, { status: 404 });
 };
 
@@ -71,6 +75,29 @@ async function run() {
   assert.equal(after.amount, p.amount);
   assert.equal((await db.select().from(jobFiles).where(eq(jobFiles.paymentId, p.id))).length, 1);
   assert.equal((await db.select().from(auditLog).where(eq(auditLog.entityId, p.id))).filter(h => h.summary.includes("comprobante")).length, 1);
-  console.log("OK: permisos, Drive simulado, comprobante, validación, historial y reintentos.");
+  const read = (id = p.id) => GET(new Request("https://example.test"), { params: Promise.resolve({ id }) });
+  assert.equal((await read()).status, 403);
+  admin = { ...admin, isAdmin: true, demo: true };
+  assert.equal((await read()).status, 403);
+  admin = { ...admin, demo: false, viewAsEmployee: true };
+  assert.equal((await read()).status, 403);
+  admin.viewAsEmployee = false;
+  assert.equal((await read(fileId)).status, 404);
+  assert.equal((await read(crypto.randomUUID())).status, 404);
+  const image = await read();
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("content-type"), "image/png");
+  assert.match(image.headers.get("cache-control"), /no-store/);
+  assert.equal((await image.arrayBuffer()).byteLength, 2048);
+  file.mimeType = "text/html";
+  assert.equal((await read()).status, 415);
+  file.mimeType = "application/pdf";
+  assert.equal((await read()).headers.get("content-type"), "application/pdf");
+  file.trashed = true;
+  assert.equal((await read()).status, 404);
+  file.trashed = false;
+  await db.update(jobFiles).set({ deletedAt: new Date() }).where(eq(jobFiles.paymentId, p.id));
+  assert.equal((await read()).status, 404);
+  console.log("OK: visor privado, PDF, permisos, Drive simulado, comprobante, validación, historial y reintentos.");
 }
 run().catch(e => { console.error(e); process.exitCode = 1; }).finally(closeLocalDb);

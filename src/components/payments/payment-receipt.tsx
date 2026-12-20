@@ -3,8 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { FileText, ImagePlus, ReceiptText, X } from "lucide-react";
+import { Expand, FileText, ImagePlus, LoaderCircle, ReceiptText, X, ZoomIn, ZoomOut } from "lucide-react";
 import { toast } from "sonner";
+import { DialogContent, DialogRoot, DialogTrigger } from "@/components/ui/dialog";
+import { METHOD_LABEL } from "@/lib/domain";
+import { formatMoney } from "@/lib/utils";
 import { useJobDialogs } from "@/components/jobs/job-dialogs";
 import { receiptAccept, receiptError } from "@/lib/payment-receipt";
 import type { PaymentRow } from "@/lib/queries/payments";
@@ -14,10 +17,19 @@ export function PaymentReceipt({ payment }: { payment: PaymentRow }) {
   const { driveReady } = useJobDialogs();
   const [saved, setSaved] = useState("");
   const link = payment.receiptLink || saved;
-  if (link) return (
-    <a className="pay-receipt pay-attach" href={link} target="_blank" rel="noreferrer">
-      <ReceiptText size={18} /> Abrir comprobante en Drive ↗
-    </a>
+  if (link && driveReady !== null) return (
+    <DialogRoot>
+      <DialogTrigger className="pay-receipt pay-attach">
+        <ReceiptText size={18} /> Ver comprobante <Expand className="ml-auto" size={16} />
+      </DialogTrigger>
+      <DialogContent
+        className="pay-viewer"
+        title={payment.kind === "devolucion" ? "Comprobante de devolución" : "Comprobante de pago"}
+        description={`${METHOD_LABEL[payment.method]} · ${formatMoney(payment.amount)} · ${payment.code}`}
+      >
+        <ReceiptPreview paymentId={payment.id} />
+      </DialogContent>
+    </DialogRoot>
   );
   if (payment.voidedAt || driveReady === null) return (
     <div className="pay-receipt"><ReceiptText size={18} /> Sin comprobante</div>
@@ -28,6 +40,98 @@ export function PaymentReceipt({ payment }: { payment: PaymentRow }) {
     </Link>
   );
   return <Attach paymentId={payment.id} onSaved={setSaved} />;
+}
+
+const previewErrors: Record<number, string> = {
+  403: "Necesitas una sesión de administrador para ver este comprobante.",
+  404: "El comprobante ya no está disponible en la carpeta del trabajo.",
+  409: "Revisa la conexión con Google Drive en Datos.",
+  415: "El archivo debe ser una imagen o un PDF de hasta 10 MB.",
+};
+
+function ReceiptPreview({ paymentId }: { paymentId: string }) {
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState("");
+  const [preview, setPreview] = useState<{ url: string; pdf: boolean }>();
+  const [zoomWidth, setZoomWidth] = useState<number>();
+  const zoom = !!zoomWidth;
+  const viewport = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let url: string | undefined;
+    async function load() {
+      const response = await fetch(`/api/pagos/${paymentId}/comprobante`, {
+        signal: controller.signal, cache: "no-store",
+      });
+      if (!response.ok) {
+        setError(previewErrors[response.status] ?? "No se pudo leer el comprobante en Drive.");
+        return;
+      }
+      const file = await response.blob();
+      if (controller.signal.aborted) return;
+      const message = receiptError(file.type, file.size);
+      if (message) return setError(message);
+      url = URL.createObjectURL(file);
+      setPreview({ url, pdf: file.type === "application/pdf" });
+    }
+    const initial = window.setTimeout(() => {
+      load().catch(() => {
+        if (!controller.signal.aborted) setError("No se pudo cargar el comprobante. Revisa tu conexión.");
+      }).finally(() => window.clearTimeout(timeout));
+    }, 0);
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setError("Drive tardó demasiado en responder.");
+    }, 30000);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearTimeout(timeout);
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [paymentId, attempt]);
+
+  if (error) return (
+    <div className="pay-preview-status" role="alert">
+      <p>{error}</p>
+      <button type="button" className="pay-control" onClick={() => {
+        setError(""); setPreview(undefined); setZoomWidth(undefined); setAttempt(n => n + 1);
+      }}>Reintentar</button>
+    </div>
+  );
+  if (!preview) return (
+    <div className="pay-preview-status" role="status">
+      <LoaderCircle className="motion-safe:animate-spin" size={24} /> Cargando comprobante…
+    </div>
+  );
+  if (preview.pdf) return (
+    <>
+      <iframe className="pay-preview-pdf" title="Comprobante en PDF" src={preview.url} />
+      <a className="block py-3 text-center text-sm text-info" href={preview.url} download="comprobante.pdf">Descargar PDF</a>
+    </>
+  );
+
+  function toggleZoom() {
+    viewport.current?.scrollTo(0, 0);
+    const image = viewport.current?.querySelector("img");
+    setZoomWidth(!zoom && image ? image.clientWidth * 2 : undefined);
+  }
+
+  return (
+    <div className="pay-preview">
+      <div className="pay-preview-scroll scroll-thin" ref={viewport}>
+        <button className="pay-preview-image" style={{ width: zoomWidth }} type="button" onClick={toggleZoom} aria-pressed={zoom}
+          aria-label={zoom ? "Ajustar captura" : "Ampliar captura"}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- Archivo privado, URL temporal del navegador. */}
+          <img src={preview.url} alt="Captura del comprobante" onError={() => setError("No se pudo mostrar esta imagen.")} />
+        </button>
+      </div>
+      <button type="button" onClick={toggleZoom} className="pay-preview-zoom">
+        {zoom ? <ZoomOut size={17} /> : <ZoomIn size={17} />} {zoom ? "Ajustar" : "Ampliar"}
+      </button>
+    </div>
+  );
 }
 
 function Attach({ paymentId, onSaved }: { paymentId: string; onSaved: (link: string) => void }) {
