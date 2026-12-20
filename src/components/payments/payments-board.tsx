@@ -1,4 +1,5 @@
 "use client";
+import { PaymentReceipt } from "./payment-receipt";
 import { Segmented } from "@/components/ui/segmented";
 
 import { DesignPage } from "@/components/admin/design-page";
@@ -666,16 +667,7 @@ function Detail({
           </p>
         )}
 
-        <div className="pay-receipt">
-          <ReceiptText size={18} />
-          {r.receiptLink ? (
-            <a href={r.receiptLink} target="_blank" rel="noreferrer" className="hover:underline">
-              Abrir comprobante en Drive ↗
-            </a>
-          ) : (
-            "Sin captura del comprobante"
-          )}
-        </div>
+        <PaymentReceipt payment={r} />
         <div>
           <h3>Historial del pago</h3>
           <div className="pay-history text-[13px]">

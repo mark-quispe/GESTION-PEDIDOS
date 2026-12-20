@@ -1,4 +1,6 @@
 "use client";
+import { uploadReceipt } from "@/components/payments/upload-receipt";
+import { receiptAccept, receiptError } from "@/lib/payment-receipt";
 import { JobDialogSurface } from "./job-dialog-surface";
 
 import "./payment-skin.css";
@@ -22,8 +24,17 @@ import { Stepper } from "@/components/ui/stepper";
 import { DropZone } from "@/components/ui/drop-zone";
 import { DatePicker } from "@/components/ui/date-picker";
 
+async function attachAfterRegistration(paymentId: string, file: File) {
+  try {
+    await uploadReceipt(paymentId, file);
+    toast.success("Comprobante guardado en Drive.");
+  } catch {
+    toast.error("El movimiento quedó registrado sin comprobante. Adjunta el archivo desde Pagos.");
+  }
+}
+
 /** Registrar pago (RF-14): ventana flotante (rediseño de Mark, 27/11). Desde la ficha, el trabajo ya viene elegido. */
-export function PaymentSheet({ open, onOpenChange, jobId, driveReady }: { open: boolean; onOpenChange: (v: boolean) => void; jobId: string | null; driveReady: boolean }) {
+export function PaymentSheet({ open, onOpenChange, jobId, driveReady }: { open: boolean; onOpenChange: (v: boolean) => void; jobId: string | null; driveReady: boolean | null }) {
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       {open && <PaymentForm initialJobId={jobId} close={() => onOpenChange(false)} driveReady={driveReady} />}
@@ -44,7 +55,7 @@ function Block({ icon, title, opt, children, className }: { icon: ReactNode; tit
   );
 }
 
-function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string | null; close: () => void; driveReady: boolean }) {
+function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string | null; close: () => void; driveReady: boolean | null }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [jobId, setJobId] = useState(initialJobId);
@@ -81,10 +92,13 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
       if (!jobId) return void toast.error("Elige el trabajo");
       if (!money) return void toast.error("Espera a que se cargue el saldo del trabajo.");
       if (settled) return void toast.error("Este trabajo ya está pagado. No tiene saldo pendiente.");
+      const error = file && receiptError(file.type, file.size);
+      if (error) return void toast.error(error);
       const r = await registerPayment({ jobId, amount, method, paidDate: day, operationNumber: op || undefined, note: note || undefined });
       if (!r.ok) return void toast.error(r.error);
       toast.success(r.data?.confirmed ? `Pago de ${formatMoney(amount)} registrado. Llegó al 50 %: el pedido pasó a Confirmado.` : `Pago de ${formatMoney(amount)} registrado.`);
       close();
+      if (file && r.data) await attachAfterRegistration(r.data.paymentId, file);
       router.refresh();
     });
 
@@ -234,7 +248,7 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
                   />
                 </label>
               </div>
-              <div className="mt-4 border-t border-line pt-4">
+              {driveReady !== null && <div className="mt-4 border-t border-line pt-4">
                 <p className="mb-2 flex items-center gap-2.5 text-[15px] font-medium">
                   <Paperclip className="size-5 text-muted" strokeWidth={1.6} /> Comprobante <span className="font-normal text-muted">(opcional)</span>
                 </p>
@@ -242,11 +256,11 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
                   file={file}
                   onFile={setFile}
                   title="Arrastra o selecciona una imagen"
-                  accept="image/*,application/pdf"
+                  accept={receiptAccept}
                   where={money ? `Drive › ${money.code} › Pagos` : "Drive › Pagos"}
                   disabledHint={driveReady ? null : "Drive sin conectar: la captura se podrá subir cuando el admin lo conecte."}
                 />
-              </div>
+              </div>}
               <label className="mt-4 block border-t border-line pt-4">
                 <span className="mb-2 flex items-center gap-2.5 text-[15px] font-medium">
                   <MessageSquare className="size-5 text-muted" strokeWidth={1.6} /> Observaciones <span className="font-normal text-muted">(opcional)</span>
@@ -357,7 +371,7 @@ function PaymentForm({ initialJobId, close, driveReady }: { initialJobId: string
 
 export type RefundPreset = { jobId: string; amount?: number; reason?: RefundInput["reasonKind"]; cancel?: boolean };
 
-export function RefundDialog({ preset, onClose, driveReady }: { preset: RefundPreset | null; onClose: () => void; driveReady: boolean }) {
+export function RefundDialog({ preset, onClose, driveReady }: { preset: RefundPreset | null; onClose: () => void; driveReady: boolean | null }) {
   return (
     <DialogRoot open={!!preset} onOpenChange={(v) => !v && onClose()}>
       {preset && <RefundForm preset={preset} close={onClose} driveReady={driveReady} />}
@@ -365,7 +379,7 @@ export function RefundDialog({ preset, onClose, driveReady }: { preset: RefundPr
   );
 }
 
-function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close: () => void; driveReady: boolean }) {
+function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close: () => void; driveReady: boolean | null }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [m, setM] = useState<JobMoney | null>(null);
@@ -389,6 +403,8 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
   const save = () =>
     start(async () => {
       if (!reason) return void toast.error("Elige el motivo");
+      const error = file && receiptError(file.type, file.size);
+      if (error) return void toast.error(error);
       const r = await registerRefund({
         jobId: preset.jobId,
         amount,
@@ -403,6 +419,7 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
       if (!r.ok) return void toast.error(r.error);
       toast.success(`Devolución de ${formatMoney(amount)} registrada.`);
       close();
+      if (file && r.data) await attachAfterRegistration(r.data.paymentId, file);
       router.refresh();
     });
 
@@ -631,13 +648,14 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
                   />
                 </label>
               </div>
-              <DropZone
+              {driveReady !== null && <DropZone
+                accept={receiptAccept}
                 file={file}
                 onFile={setFile}
                 title="Adjuntar comprobante (opcional) · captura del Yape, Plin o transferencia"
                 where={`Drive › ${m.code} › Pagos`}
                 disabledHint={driveReady ? null : "Drive sin conectar: la captura se podrá subir cuando el admin lo conecte."}
-              />
+              />}
             </div>
 
             {m.status !== "cancelado" && (

@@ -23,7 +23,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   };
 
   return (
-    <JobDialogsProvider driveReady={isDriveReady(settings)}>
+    <JobDialogsProvider driveReady={system ? isDriveReady(settings) : null}>
       {user.demo && <DemoBanner />}
       <ContingencyProvider sheetId={system?.driveOk ? settings.driveContingencyFileId : null}>
         <div className="flex min-h-dvh">

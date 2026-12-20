@@ -522,6 +522,35 @@
   border-style: dashed;
   padding: 8px 12px;
 }
+.pay-receipt.pay-attach {
+  width: 100%;
+  padding-block: 11px;
+  text-align: left;
+  color: var(--fg);
+  font-weight: 500;
+  gap: 11px;
+  transition: background-color 150ms, border-color 150ms;
+}
+.pay-attach small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.pay-attach svg {
+  color: var(--info);
+}
+.pay-attach:is(:hover, :focus-visible, [data-over="true"]) {
+  border-color: var(--muted);
+  background: var(--hover);
+}
+.pay-receipt.pay-file {
+  flex-wrap: wrap;
+  min-width: 0;
+  border-style: solid;
+  padding-right: 3px;
+}
 .pay-history {
   padding-inline: 6%;
 }

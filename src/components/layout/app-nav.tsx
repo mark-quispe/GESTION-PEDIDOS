@@ -90,25 +90,31 @@ function NavLink({ item, active }: { item: Item; active: boolean }) {
   );
 }
 
-function ContingencySummary() {
-  const { counts, refresh } = useContingency();
+function ContingencySummary({ onImport }: { onImport?: () => void }) {
+  const { counts, refresh, openImport } = useContingency();
   return (
     <div className="nav-contingency" role="status" aria-atomic="true">
       {!counts ? "Consultando…"
         : counts === "error" ? <button type="button" onClick={refresh}>No disponible · Reintentar</button>
         : !counts.valid && !counts.errors ? <span>Sin pendientes</span>
         : (
-          <Link href="/datos#contingencia" prefetch={false}>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            title="Importar cambios de contingencia"
+            onClick={event => onImport ? onImport() : openImport(event.currentTarget)}
+          >
             {counts.valid > 0 && <span className="text-info">{counts.valid} por importar</span>}
             {counts.errors > 0 && <span className="text-danger">{counts.errors} por corregir</span>}
-          </Link>
+            <span className="sr-only">Importar cambios de contingencia</span>
+          </button>
         )}
     </div>
   );
 }
 
 /** Ventanita Sistema del menú admin (RF-20, RF-56). */
-function SystemCard({ status }: { status: SystemStatus }) {
+function SystemCard({ status, onImport }: { status: SystemStatus; onImport?: () => void }) {
   return (
     <section aria-label="Estado del sistema" className="flex flex-col gap-2 rounded-lg border bg-surface px-3 py-2.5">
       <header className="flex items-center justify-between border-b border-line pb-2">
@@ -139,7 +145,7 @@ function SystemCard({ status }: { status: SystemStatus }) {
           <span className="font-mono text-[11px] text-faint">{status.contingency.label}</span>
         )}
       </div>
-      {status.driveOk && status.contingency.href && <ContingencySummary />}
+      {status.driveOk && status.contingency.href && <ContingencySummary onImport={onImport} />}
     </section>
   );
 }
@@ -287,6 +293,9 @@ export function Sidebar({ user, studioName, system }: { user: NavUser; studioNam
 export function MobileTabs({ user, studioName, system }: { user: NavUser; studioName: string; system: SystemStatus | null }) {
   const pathname = usePathname();
   const [more, setMore] = useState(false);
+  const { openImport } = useContingency();
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const importAfterClose = useRef(false);
   const showAdmin = user.isAdmin && !user.viewAsEmployee;
   const extra = showAdmin ? ADMIN : STAFF_EXTRA;
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -320,13 +329,18 @@ export function MobileTabs({ user, studioName, system }: { user: NavUser; studio
           </Link>
         ))}
         <Dialog.Root open={more} onOpenChange={setMore}>
-          <Dialog.Trigger data-current={inMore}>
+          <Dialog.Trigger ref={moreButton} data-current={inMore}>
             <Ellipsis size={22} strokeWidth={2.2} />
             Más
           </Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Overlay className="overlay fixed inset-0 z-50 bg-scrim backdrop-blur-[3px]" />
             <Dialog.Content className="nav-skin mobile-more sheet-up fixed inset-x-0 bottom-0 z-50 mx-auto flex flex-col outline-none"
+              onCloseAutoFocus={() => {
+                // Espera a que Más libere el foco antes de abrir el siguiente diálogo.
+                if (importAfterClose.current && moreButton.current) openImport(moreButton.current);
+                importAfterClose.current = false;
+              }}
               aria-describedby={undefined} onOpenAutoFocus={(event) => {
                 event.preventDefault();
                 closeButton.current?.focus({ preventScroll: true });
@@ -369,7 +383,10 @@ export function MobileTabs({ user, studioName, system }: { user: NavUser; studio
                     </a>
                   )}
                 </nav>
-                {showAdmin && system && <SystemCard status={system} />}
+                {showAdmin && system && <SystemCard status={system} onImport={() => {
+                  importAfterClose.current = true;
+                  setMore(false);
+                }} />}
               </div>
               <footer className="flex items-center justify-between gap-2">
                 <ThemeToggle />
