@@ -174,6 +174,22 @@ function onEdit(e) {
 
 /* ---------------- Registrar trabajo: como la Ficha, sin ventanas ---------------- */
 
+// Al elegir un ítem del tarifario, la cantidad empieza en 1 (se puede cambiar);
+// si se borra el ítem, también su cantidad.
+function cantidadPorDefecto_(hoja, rango) {
+  if (rango.getColumn() > 2 || rango.getLastColumn() < 2) return false;
+  var desde = Math.max(rango.getRow(), REG.itemDesde);
+  var hasta = Math.min(rango.getLastRow(), REG.itemHasta);
+  if (desde > hasta) return false;
+  for (var fila = desde; fila <= hasta; fila++) {
+    var item = String(hoja.getRange("B" + fila).getValue() || "").trim();
+    var cant = hoja.getRange("F" + fila);
+    if (!item) cant.clearContent();
+    else if (cant.getValue() === "" || cant.getValue() == null) cant.setValue(1);
+  }
+  return true;
+}
+
 function registrarEdit_(e, hoja) {
   var a1 = e.range.getA1Notation();
   // El script se instala antes del respaldo que sustituye la plantilla anterior.
@@ -181,6 +197,7 @@ function registrarEdit_(e, hoja) {
   var pago = anterior ? { atajo: "H11", otroMonto: "H12", medio: "H13", operacion: "H14", guardar: "G17" } : REG;
   if (a1 !== REG.aviso) hoja.getRange(REG.aviso).clearContent();
   try {
+    if (cantidadPorDefecto_(hoja, e.range)) return;
     if (a1 === REG.soy) return guardarSoy_(String(e.value || ""));
     // RF-57: al cambiar la urgencia, la entrega pasa al plazo de esa urgencia (luego se puede cambiar a mano).
     if (a1 === REG.urgencia) return entregaPorPlazo_(hoja);
@@ -225,10 +242,12 @@ function formRegistrar_(hoja, pago) {
     cliente = { nuevo: false, nombre: partes[0], whatsapp: soloDigitos_(partes[partes.length - 1]) };
   } else if (nuevoNombre || nuevoWa) {
     if (nuevoWa.length !== 9) throw new Error("El WhatsApp del cliente nuevo debe tener 9 dígitos.");
-    // RF-36: un WhatsApp ya registrado es ese cliente; se avisa en vez de cambiarle el nombre en silencio.
+    // RF-36: un WhatsApp ya registrado es ese cliente. Con el mismo nombre se usa ese cliente;
+    // con otro nombre se avisa en vez de cambiarle el nombre en silencio.
     var ya = clientes_().filter(function (c) { return c.whatsapp === nuevoWa; })[0];
-    if (ya) throw new Error("Ese WhatsApp ya es de " + ya.nombre + ": elígelo en la lista de clientes.");
-    cliente = { nuevo: true, nombre: nuevoNombre, whatsapp: nuevoWa };
+    if (ya && mismoNombre_(ya.nombre, nuevoNombre)) cliente = { nuevo: false, nombre: ya.nombre, whatsapp: nuevoWa };
+    else if (ya) throw new Error("Ese WhatsApp ya es de " + ya.nombre + ": elígelo en la lista de clientes.");
+    else cliente = { nuevo: true, nombre: nuevoNombre, whatsapp: nuevoWa };
   } else throw new Error("Elige al cliente o escribe uno nuevo.");
   var ciclo = Number(v(REG.ciclo));
   if (!(ciclo >= 1 && ciclo <= 10)) throw new Error("Falta el ciclo (1 a 10): cambia el precio de los ítems × ciclo.");
@@ -253,6 +272,11 @@ function formRegistrar_(hoja, pago) {
     items: items, estadoInicial: confirmado ? "Confirmado" : "Cotización", responsable: yo ? soy_() : "",
     adelanto: adelanto, medio: confirmado ? txt(pago.medio) : "", operacion: confirmado ? txt(pago.operacion) : "",
   };
+}
+
+function mismoNombre_(a, b) {
+  var n = function (s) { return String(s || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " "); };
+  return n(a) !== "" && n(a) === n(b);
 }
 
 function limpiarRegistrar_(hoja, pago) {
@@ -511,12 +535,21 @@ function crearTrabajo(f) {
     if (adelanto > 0 && !f.medio) throw new Error("Elige el medio del adelanto.");
     var prefijo = d.prefijos[primero.categoria] || String(f.items[0].item).split("-")[0];
     var codigo = siguienteCodigo_(prefijo);
+    // Todo o nada: si algo falla a mitad, se borran las filas que se alcanzaron a escribir,
+    // para que no quede un cliente suelto que bloquee el siguiente intento.
+    var escritas = [];
+    var agregar = function (hoja, valores) {
+      var fila = agregar_(hoja, valores);
+      escritas.push({ hoja: hoja, fila: fila, valores: valores });
+      return fila;
+    };
+    try {
     // RF-36: nunca dos clientes con el mismo WhatsApp.
-    if (!ya) agregar_(ss.getSheetByName(HOJA.clientes), { "Nombre": nombre, "WhatsApp": formatoCelular_(whatsapp), "Universidad": f.cliente.universidad || "", "Carrera": f.cliente.carrera || "", "Ciclo": Number(f.ciclo) || "" });
+    if (!ya) agregar(ss.getSheetByName(HOJA.clientes), { "Nombre": nombre, "WhatsApp": formatoCelular_(whatsapp), "Universidad": f.cliente.universidad || "", "Carrera": f.cliente.carrera || "", "Ciclo": Number(f.ciclo) || "" });
 
     // «2026-12-22T18:00» del calendario: hora de la planilla (Lima), no la del servidor.
     var jt = ss.getSheetByName(HOJA.trabajos);
-    var fila = agregar_(jt, {
+    var fila = agregar(jt, {
       "Código": codigo, "WhatsApp del cliente": nombre + " · " + formatoCelular_(whatsapp), "Descripción": String(f.descripcion).trim(),
       "Ciclo": Number(f.ciclo) || 5, "Curso": f.curso || "", "Profesor": f.profesor || "", "Sección": f.seccion || "",
       "Fecha de entrega": entrega, "Urgencia": f.urgencia || "Normal", "Responsable": f.responsable || "",
@@ -525,21 +558,27 @@ function crearTrabajo(f) {
     jt.getRange(fila, columna_(jt, "Fecha de entrega")).setNumberFormat("dd/mm/yyyy hh:mm");
     var it = ss.getSheetByName(HOJA.items);
     f.items.forEach(function (x) {
-      agregar_(it, { "Código del trabajo": codigo, "Ítem": x.item, "Cantidad": Math.max(1, Math.round(Number(x.cantidad) || 1)) });
+      agregar(it, { "Código del trabajo": codigo, "Ítem": x.item, "Cantidad": Math.max(1, Math.round(Number(x.cantidad) || 1)) });
     });
     SpreadsheetApp.flush();
 
     // Estado inicial y adelanto: Cotización, Confirmado (por tomar) o En proceso (con responsable), como en la app.
     if (adelanto > 0) {
       var ph = ss.getSheetByName(HOJA.pagos);
-        var pf = agregar_(ph, { "Código del trabajo": codigo, "Tipo": "Adelanto", "Monto": adelanto, "Fecha": hoy_(), "Medio": f.medio || "", "Número de operación": f.operacion || "", "Quién lo registró": quien });
+        var pf = agregar(ph, { "Código del trabajo": codigo, "Tipo": "Adelanto", "Monto": adelanto, "Fecha": hoy_(), "Medio": f.medio || "", "Número de operación": f.operacion || "", "Quién lo registró": quien });
       ph.getRange(pf, columna_(ph, "Fecha")).setNumberFormat("dd/mm/yyyy");
     }
     var nuevoEstado = !confirmado ? "Cotización" : f.responsable ? "En proceso" : "";
     if (nuevoEstado) {
       var eh = ss.getSheetByName(HOJA.estados);
-      var ef = agregar_(eh, { "Código": codigo, "Nuevo estado": nuevoEstado, "Fecha y hora": new Date(), "Quién": nuevoEstado === "En proceso" ? f.responsable : quien });
+      var ef = agregar(eh, { "Código": codigo, "Nuevo estado": nuevoEstado, "Fecha y hora": new Date(), "Quién": nuevoEstado === "En proceso" ? f.responsable : quien });
       eh.getRange(ef, columna_(eh, "Fecha y hora")).setNumberFormat("dd/mm/yyyy hh:mm");
+    }
+    } catch (err) {
+      escritas.reverse().forEach(function (x) {
+        try { quitarFila_(x.hoja, x.fila, x.valores); } catch (ignorar) {}
+      });
+      throw err;
     }
     return { codigo: codigo, mensaje: "Trabajo " + codigo + " creado." };
   });
@@ -678,13 +717,27 @@ function agregar_(hoja, valores) {
   }
   if (!fila) fila = 2;
   if (fila > hoja.getMaxRows()) hoja.insertRowsAfter(hoja.getMaxRows(), 50);
-  Object.keys(valores).forEach(function (k) {
-    var c = cab.indexOf(k);
-    if (c < 0 || valores[k] === "" || valores[k] === undefined || valores[k] === null) return;
-    hoja.getRange(fila, c + 1).setValue(valores[k]);
-  });
+  try {
+    Object.keys(valores).forEach(function (k) {
+      var c = cab.indexOf(k);
+      if (c < 0 || valores[k] === "" || valores[k] === undefined || valores[k] === null) return;
+      hoja.getRange(fila, c + 1).setValue(valores[k]);
+    });
+  } catch (err) {
+    // Una celda rechazada no deja la fila a medias.
+    quitarFila_(hoja, fila, valores);
+    throw err;
+  }
   if (!clave) throw new Error("La hoja «" + hoja.getName() + "» no tiene cabecera.");
   return fila;
+}
+
+/** Borra solo las celdas que escribió agregar_ (las columnas calculadas de la fila quedan). */
+function quitarFila_(hoja, fila, valores) {
+  Object.keys(valores).forEach(function (k) {
+    var c = columna_(hoja, k);
+    if (c > 0) hoja.getRange(fila, c).clearContent();
+  });
 }
 
 function columna_(hoja, cabecera) {
