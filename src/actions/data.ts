@@ -76,8 +76,9 @@ export async function createSharedSheetNow(): Promise<ActionResult<{ needsTempla
 }
 
 /**
- * Rehace la hoja compartida desde la plantilla (trae el script al día). Antes exige que no
- * queden cambios sin importar en la hoja actual; esa hoja va a la papelera de Drive (30 días).
+ * Rehace la hoja compartida desde la plantilla (trae el script al día). Lo que no se haya
+ * importado se descarta (decisión del estudio: lo hace el admin, rara vez y avisando); queda
+ * en la hoja anterior, que va a la papelera de Drive (30 días), y se anota en la auditoría.
  */
 export async function remakeSharedSheet(): Promise<ActionResult<{ needsTemplate: boolean; warning: string | null }>> {
   try {
@@ -88,19 +89,15 @@ export async function remakeSharedSheet(): Promise<ActionResult<{ needsTemplate:
     if (!old) throw new UserError("Aún no hay hoja compartida: créala primero.");
     if (!sheetTemplateId()) throw new UserError("Falta configurar la plantilla (SHEETS_TEMPLATE_ID).");
 
-    // Lo anotado en la hoja actual se perdería: primero hay que importarlo.
+    // Lo que quede sin importar se descarta; solo se cuenta para la auditoría.
+    let discarded: { valid: number; errors: number } | null = null;
     const file = await getFile(old);
     if (file && !file.trashed && file.mimeType === SHEET_MIME) {
       const form = new FormData();
       form.set("mode", "contingencia");
       form.set("shared", "1");
-      const preview = await previewImport(form);
-      if (!preview.ok) throw new UserError("No se pudo revisar la hoja actual: " + preview.error);
-      const { valid, errors } = preview.data!;
-      if (valid + errors > 0) {
-        const parts = [valid ? `${valid} ${valid === 1 ? "cambio sin importar" : "cambios sin importar"}` : "", errors ? `${errors} ${errors === 1 ? "fila por corregir" : "filas por corregir"}` : ""].filter(Boolean);
-        throw new UserError(`La hoja actual tiene ${parts.join(" y ")}. Impórtalos o corrígelos primero para no perderlos.`);
-      }
+      const preview = await previewImport(form).catch(() => null);
+      if (preview?.ok) discarded = { valid: preview.data!.valid, errors: preview.data!.errors };
     }
 
     const folderId = await ensureBackupsFolder();
@@ -123,7 +120,7 @@ export async function remakeSharedSheet(): Promise<ActionResult<{ needsTemplate:
     await tryDrive(() => trashFile(old));
     await audit({
       entity: "configuracion", entityId: "contingencia", action: "rehacer_planilla", userId: user.id,
-      summary: "rehízo la hoja compartida de contingencia desde la plantilla", before: { fileId: old }, after: { fileId: created.id, warning: created.warning },
+      summary: "rehízo la hoja compartida de contingencia desde la plantilla", before: { fileId: old, discarded }, after: { fileId: created.id, warning: created.warning },
     });
     revalidatePath("/", "layout");
     return { ok: true, data: { needsTemplate: false, warning: created.warning } };
