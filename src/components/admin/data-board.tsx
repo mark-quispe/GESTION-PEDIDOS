@@ -14,7 +14,9 @@ import { ContingencyStatus } from "./contingency-status";
 import { BackupCalendar, type BackupData } from "./data-backup-calendar";
 import { ImportDialog } from "./data-transfer";
 import { openPicker } from "./google-picker";
-import { createSharedSheetNow } from "@/actions/data";
+import { createSharedSheetNow, remakeSharedSheet } from "@/actions/data";
+import { DialogClose, DialogContent, DialogRoot } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { NO_SCRIPT_STEPS } from "./data-sheet-template";
 import "./data-skin.css";
 import "./data-workspace.css";
@@ -38,13 +40,16 @@ export function DataBoard({ drive, contingencyId, templateId, sheetStatus, ...ba
   const warning = backup.activity.find(event => !event.failed)?.referenceWarning;
   const [creating, setCreating] = useState(false);
   const canCreate = connected && !demo && !sharedUrl && !!templateId && sheetStatus !== "missing";
+  const canRemake = connected && !demo && !!sharedUrl && !!templateId;
+  const [remakeOpen, setRemakeOpen] = useState(false);
 
   // Copia la «Planilla base · Trampil» (con el script). La primera vez, la app necesita que
   // el admin la elija en el selector de Google: con drive.file es lo que le da acceso.
-  async function createShared() {
+  async function createShared(remake = false) {
+    const run = remake ? remakeSharedSheet : createSharedSheetNow;
     setCreating(true);
     try {
-      let res = await createSharedSheetNow();
+      let res = await run();
       if (res.ok && res.data?.needsTemplate) {
         const doc = await openPicker("spreadsheet", "Elige «Planilla base · Trampil» para copiarla", templateId!);
         if (!doc) return;
@@ -52,13 +57,14 @@ export function DataBoard({ drive, contingencyId, templateId, sheetStatus, ...ba
           toast.error("Elige la «Planilla base · Trampil».");
           return;
         }
-        res = await createSharedSheetNow();
+        res = await run();
       }
       if (!res.ok) toast.error(res.error);
       else if (res.data?.needsTemplate) toast.error("La app todavía no puede leer la plantilla. Revisa que esté compartida.");
       else {
         if (res.data?.warning) toast.warning(res.data.warning);
-        else toast.success("Hoja compartida creada con el menú Trampil.");
+        else toast.success(remake ? "Hoja compartida rehecha con el script al día. La anterior quedó en la papelera de Drive." : "Hoja compartida creada con el menú Trampil.");
+        setRemakeOpen(false);
         refreshCounts();
         router.refresh();
       }
@@ -129,8 +135,13 @@ export function DataBoard({ drive, contingencyId, templateId, sheetStatus, ...ba
             </>
           )}
           {canCreate && (
-            <button className="data-button" type="button" disabled={creating} onClick={createShared}>
+            <button className="data-button" type="button" disabled={creating} onClick={() => createShared()}>
               {creating ? "Creando…" : "Crear hoja compartida"}
+            </button>
+          )}
+          {canRemake && (
+            <button className="data-button" type="button" disabled={creating} onClick={() => setRemakeOpen(true)}>
+              Rehacer hoja
             </button>
           )}
           <button className="data-button fog-button" type="button" data-tool="contingencia" aria-haspopup="dialog" onClick={() => setPanel("contingencia")}>
@@ -138,6 +149,38 @@ export function DataBoard({ drive, contingencyId, templateId, sheetStatus, ...ba
           </button>
         </div>
       </DesignCard>
+      <DialogRoot open={remakeOpen} onOpenChange={(open) => !creating && setRemakeOpen(open)}>
+        {remakeOpen && (
+          <DialogContent
+            title="Rehacer hoja compartida"
+            description="Crea una hoja nueva desde la plantilla, con el script al día."
+            footer={
+              <>
+                <DialogClose asChild>
+                  <Button variant="secondary" disabled={creating}>Cancelar</Button>
+                </DialogClose>
+                <Button variant="primary" disabled={creating} onClick={() => createShared(true)}>
+                  {creating ? "Rehaciendo…" : "Rehacer hoja"}
+                </Button>
+              </>
+            }
+          >
+            <ol className="space-y-2.5 text-sm leading-relaxed">
+              {[
+                "Primero revisa que no queden cambios sin importar. Si hay, te pide importarlos antes.",
+                "Crea la hoja nueva con el menú Trampil y los botones al día, en la carpeta Respaldos.",
+                "La hoja anterior va a la papelera de Drive: se puede recuperar durante 30 días.",
+              ].map((step, i) => (
+                <li key={i} className="flex gap-2.5">
+                  <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border font-mono text-[11px] text-muted">{i + 1}</span>
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ol>
+            <p className="mt-3 text-[13px] text-muted">El enlace cambia: avisa al equipo y usa «Abrir hoja compartida» desde aquí.</p>
+          </DialogContent>
+        )}
+      </DialogRoot>
         <button className="design-card dt-tool" type="button" aria-haspopup="dialog" data-tool="planilla" onClick={() => setPanel("planilla")}>
           <span className="dt-icon"><FileSpreadsheet /></span>
           <span><strong>Importar datos</strong><span>Restaura un respaldo o carga clientes, trabajos y pagos desde otra hoja de Google Sheets o un Excel.</span></span>

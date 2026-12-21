@@ -59,7 +59,7 @@ var REG = {
   soy: "H4", aviso: "B5", codigo: "G2", cliente: "C6", nuevoNombre: "C7", nuevoWhatsapp: "E7", descripcion: "C9",
   ciclo: "C10", urgencia: "C11", entrega: "C12", quien: "C13", estado: "C14",
   atajo: FICHA.atajo, limpiar: FICHA.limpiar, otroMonto: FICHA.otroMonto, medio: FICHA.medio,
-  operacion: FICHA.operacion, guardar: FICHA.guardar, verFicha: "B17",
+  operacion: FICHA.operacion, guardar: FICHA.guardar, verFicha: "B17", limpiarHoja: "B4",
   itemDesde: 21, itemHasta: 32,
 };
 
@@ -201,10 +201,15 @@ function registrarEdit_(e, hoja) {
     if (a1 === REG.soy) return guardarSoy_(String(e.value || ""));
     // RF-57: al cambiar la urgencia, la entrega pasa al plazo de esa urgencia (luego se puede cambiar a mano).
     if (a1 === REG.urgencia) return entregaPorPlazo_(hoja);
-    if (a1 !== pago.guardar && a1 !== REG.limpiar) return;
+    if (a1 !== pago.guardar && a1 !== REG.limpiar && a1 !== REG.limpiarHoja) return;
     var marcado = String(e.value).toUpperCase() === "TRUE";
     if (!marcado) return;
     if (a1 === REG.limpiar) return limpiarMonto_(hoja);
+    // «Limpiar hoja»: borra el trabajo a medio llenar. Lo ya guardado no se toca.
+    if (a1 === REG.limpiarHoja) {
+      limpiarRegistrar_(hoja, pago);
+      return aviso_("Hoja limpia. Puedes empezar otro trabajo.", false, hoja);
+    }
     var r = crearTrabajo(formRegistrar_(hoja, pago));
     limpiarRegistrar_(hoja, pago);
     // «Ver en la Ficha»: deja el trabajo nuevo elegido en la Ficha y el enlace a mano.
@@ -222,7 +227,7 @@ function registrarEdit_(e, hoja) {
   } catch (err) {
     aviso_(err.message || String(err), true, hoja);
   } finally {
-    if (a1 === pago.guardar || a1 === REG.limpiar) e.range.setValue(false);
+    if (a1 === pago.guardar || a1 === REG.limpiar || a1 === REG.limpiarHoja) e.range.setValue(false);
   }
 }
 

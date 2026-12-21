@@ -19,6 +19,7 @@ const Excel = require("exceljs");
 let book, sheetId, refreshCount = 0, unavailable = false, deleted = false;
 const uploads = [];
 let templateCopy = null, copies = 0;
+const trashed = [];
 let version = 1, downloads = 0;
 stub("@/lib/drive", {
   ...drive,
@@ -26,6 +27,7 @@ stub("@/lib/drive", {
   ensureBackupsFolder: async () => "backups",
   listChildren: async () => sheetId ? [{ id: sheetId, name: "Respaldo 2020-01-01" }] : [],
   deleteFile: async () => { deleted = true; },
+  trashFile: async id => { trashed.push(id); },
   getFile: async id => ({ id, version: String(version), parents: ["backups"], mimeType: drive.SHEET_MIME }),
   uploadSpreadsheet: async ({ name, data, fileId }) => {
     assert.equal(fileId, undefined);
@@ -86,7 +88,7 @@ stub("@/lib/drive", {
       assert.deepEqual(restoredPayment(build(old)), { I13: "H13", H14: "H11", H15: "H12", H16: "H14" });
     }
     assert.ok(requests.some(r => r.deleteSheet?.sheetId === scratch));
-    for (const [name, buttons] of [["Ficha", 7], ["Registrar trabajo", 2], ["Panel", 0]]) {
+    for (const [name, buttons] of [["Ficha", 7], ["Registrar trabajo", 3], ["Panel", 0]]) {
       const props = requests.find(r => r.addSheet?.properties.title === name).addSheet.properties;
       assert.equal(props.gridProperties.frozenRowCount, 0);
       assert.notEqual(book.getWorksheet(name).views[0].state, "frozen");
@@ -123,7 +125,7 @@ stub("@/lib/drive", {
   },
 });
 const { runBackup, listBackups } = require("@/lib/data-io");
-const { previewImport, applyImport } = require("@/actions/data");
+const { previewImport, applyImport, remakeSharedSheet } = require("@/actions/data");
 const { GET } = require("@/app/api/contingencia/pendientes/route");
 const pending = tag => GET(new Request("http://localhost/api/contingencia/pendientes", {
   headers: tag ? { "If-None-Match": tag } : {},
@@ -222,6 +224,11 @@ function testAdvance() {
   assert.equal(cells.F21, "");
   pick("B33", "fuera");
   assert.equal(cells.F33, undefined);
+
+  // «Limpiar hoja» borra el trabajo a medio llenar y se desmarca sola.
+  Object.assign(cells, { C7: "julio", E7: "987654321", C9: "Lámina", C10: 3, B21: "VAL-01 · Lámina", F21: 2, H15: 50 });
+  click("B4");
+  assert.deepEqual([cells.C7, cells.E7, cells.C9, cells.C10, cells.H15, cells.B4, cells.C14], ["", "", "", "", "", false, "Cotización"]);
 }
 
 // Registrar trabajo: todo o nada, y un WhatsApp ya registrado con el mismo nombre es ese cliente.
@@ -393,6 +400,26 @@ async function test() {
   assert.equal(copies, 1);
   assert.equal(uploads.filter(name => name === "Planilla de contingencia").length, 2);
   assert.equal((await db.query.settings.findFirst()).driveContingencyFileId, "copia");
+
+  // Rehacer la hoja: con un cambio sin importar no se toca nada.
+  book.getWorksheet("Clientes nuevos").getRow(2).values = ["Cliente rehacer", "912345670"];
+  version++;
+  const blocked = await remakeSharedSheet();
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /1 cambio sin importar/);
+  assert.equal((await db.query.settings.findFirst()).driveContingencyFileId, "copia");
+  assert.equal(copies, 1);
+  assert.deepEqual(trashed, []);
+  // Sin pendientes: copia la plantilla de nuevo y la anterior va a la papelera.
+  book.getWorksheet("Clientes nuevos").spliceRows(2, 1);
+  version++;
+  templateCopy = "copia-2";
+  const remade = await remakeSharedSheet();
+  assert.equal(remade.ok, true, JSON.stringify(remade));
+  assert.equal(copies, 2);
+  assert.deepEqual(trashed, ["copia"]);
+  assert.equal((await db.query.settings.findFirst()).driveContingencyFileId, "copia-2");
+  assert.ok(await db.query.auditLog.findFirst({ where: (a, { eq }) => eq(a.action, "rehacer_planilla") }));
   delete process.env.SHEETS_TEMPLATE_ID;
   console.log("OK: respaldo, referencias, cambios simultáneos, pagos, reintentos, bloqueo de conflictos y plantilla con script");
 }

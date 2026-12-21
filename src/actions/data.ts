@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq, or } from "drizzle-orm";
+import { eq, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { imports } from "@/db/schema";
+import { imports, settings } from "@/db/schema";
 import type { ActionResult } from "@/actions/result";
 import { assertRealAdmin } from "@/lib/auth-guard";
 import { audit } from "@/lib/audit";
@@ -12,7 +12,7 @@ import { fail, UserError } from "@/lib/action-utils";
 import { sha256 } from "@/lib/crypto";
 import { applyPlan, buildPlan, contingencyTemplate, countExport, createSharedSheet, exportToDrive, loadSheetLists, runBackup, sheetTemplateId, type PlanItem } from "@/lib/data-io";
 import { confirmedRows, pendingRows, type Receipt } from "@/lib/contingency";
-import { driveState, ensureBackupsFolder, getSettings, exportSheetAsXlsx, TemplateAccessError } from "@/lib/drive";
+import { driveState, ensureBackupsFolder, getFile, getSettings, exportSheetAsXlsx, SHEET_MIME, TemplateAccessError, trashFile, tryDrive } from "@/lib/drive";
 import { readWorkbook } from "@/lib/sheets";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).optional();
@@ -67,6 +67,63 @@ export async function createSharedSheetNow(): Promise<ActionResult<{ needsTempla
     if (created.id) await audit({
       entity: "configuracion", entityId: "contingencia", action: "crear_planilla", userId: user.id,
       summary: "creó la hoja compartida de contingencia", after: { fileId: created.id, warning: created.warning },
+    });
+    revalidatePath("/", "layout");
+    return { ok: true, data: { needsTemplate: false, warning: created.warning } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/**
+ * Rehace la hoja compartida desde la plantilla (trae el script al día). Antes exige que no
+ * queden cambios sin importar en la hoja actual; esa hoja va a la papelera de Drive (30 días).
+ */
+export async function remakeSharedSheet(): Promise<ActionResult<{ needsTemplate: boolean; warning: string | null }>> {
+  try {
+    const user = await assertRealAdmin();
+    const s = await getSettings();
+    if (driveState(s) !== "conectado") throw new UserError("Conecta Drive y elige la carpeta del estudio.");
+    const old = s.driveContingencyFileId;
+    if (!old) throw new UserError("Aún no hay hoja compartida: créala primero.");
+    if (!sheetTemplateId()) throw new UserError("Falta configurar la plantilla (SHEETS_TEMPLATE_ID).");
+
+    // Lo anotado en la hoja actual se perdería: primero hay que importarlo.
+    const file = await getFile(old);
+    if (file && !file.trashed && file.mimeType === SHEET_MIME) {
+      const form = new FormData();
+      form.set("mode", "contingencia");
+      form.set("shared", "1");
+      const preview = await previewImport(form);
+      if (!preview.ok) throw new UserError("No se pudo revisar la hoja actual: " + preview.error);
+      const { valid, errors } = preview.data!;
+      if (valid + errors > 0) {
+        const parts = [valid ? `${valid} ${valid === 1 ? "cambio sin importar" : "cambios sin importar"}` : "", errors ? `${errors} ${errors === 1 ? "fila por corregir" : "filas por corregir"}` : ""].filter(Boolean);
+        throw new UserError(`La hoja actual tiene ${parts.join(" y ")}. Impórtalos o corrígelos primero para no perderlos.`);
+      }
+    }
+
+    const folderId = await ensureBackupsFolder();
+    const template = await contingencyTemplate(null, await loadSheetLists());
+    const forget = db.update(settings).set({ driveContingencyFileId: null }).where(eq(settings.driveContingencyFileId, old));
+    const putBack = () => db.update(settings).set({ driveContingencyFileId: old }).where(isNull(settings.driveContingencyFileId));
+    await forget;
+    let created;
+    try {
+      created = await createSharedSheet(folderId, s.driveRootFolderId!, template, true);
+    } catch (e) {
+      await putBack();
+      if (e instanceof TemplateAccessError) return { ok: true, data: { needsTemplate: true, warning: null } };
+      throw e;
+    }
+    if (!created.id) {
+      await putBack();
+      throw new UserError("La hoja cambió mientras tanto. Recarga y vuelve a intentarlo.");
+    }
+    await tryDrive(() => trashFile(old));
+    await audit({
+      entity: "configuracion", entityId: "contingencia", action: "rehacer_planilla", userId: user.id,
+      summary: "rehízo la hoja compartida de contingencia desde la plantilla", before: { fileId: old }, after: { fileId: created.id, warning: created.warning },
     });
     revalidatePath("/", "layout");
     return { ok: true, data: { needsTemplate: false, warning: created.warning } };

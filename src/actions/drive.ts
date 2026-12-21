@@ -9,7 +9,7 @@ import type { ActionResult } from "@/actions/result";
 import { assertRealAdmin } from "@/lib/auth-guard";
 import { audit } from "@/lib/audit";
 import { fail, UserError } from "@/lib/action-utils";
-import { FOLDER_MIME, forgetAccessToken, getAccessToken, getFile, shareRoot, tryDrive } from "@/lib/drive";
+import { FOLDER_MIME, forgetAccessToken, getAccessToken, getFile, listRootPermissions, shareRoot, tryDrive } from "@/lib/drive";
 import { users } from "@/db/schema";
 import { getSettings } from "@/lib/settings";
 
@@ -48,6 +48,35 @@ export async function setDriveRoot(folderId: string): Promise<ActionResult> {
     if (changed) for (const u of await db.select({ email: users.email }).from(users).where(eq(users.active, true))) if (u.email !== before.driveAccountEmail) await tryDrive(() => shareRoot(u.email));
     revalidatePath("/", "layout");
     return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/**
+ * RF-22: vuelve a compartir la carpeta raíz con cada usuario activo. Al elegir la carpeta se
+ * intenta sin avisar; aquí se informa qué correo falló y por qué.
+ */
+export async function shareRootWithTeam(): Promise<ActionResult<{ shared: number; failed: string[] }>> {
+  try {
+    await assertRealAdmin();
+    const s = await getSettings();
+    if (!s.driveRootFolderId) throw new UserError("Elige primero la carpeta raíz.");
+    const people = await db.select({ email: users.email }).from(users).where(eq(users.active, true));
+    const have = new Set((await listRootPermissions()).map((p) => p.emailAddress?.toLowerCase()).filter(Boolean));
+    let shared = 0;
+    const failed: string[] = [];
+    for (const { email } of people) {
+      if (email === s.driveAccountEmail || have.has(email.toLowerCase())) continue;
+      try {
+        await shareRoot(email);
+        shared++;
+      } catch (e) {
+        failed.push(`${email}: ${e instanceof Error ? e.message : "error de Drive"}`);
+      }
+    }
+    revalidatePath("/", "layout");
+    return { ok: true, data: { shared, failed } };
   } catch (e) {
     return fail(e);
   }
