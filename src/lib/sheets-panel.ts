@@ -983,7 +983,7 @@ function preserveFormValues(grids: Grid[], scratch: number) {
 
 export const REGISTRAR = "Registrar trabajo";
 /** Limpiar monto y guardar el trabajo con su adelanto. */
-export const REGISTRAR_BUTTONS = PAYMENT_BUTTONS;
+export const REGISTRAR_BUTTONS = [...PAYMENT_BUTTONS, "B4"];
 /** Lo que se puede escribir en Registrar trabajo. Igual que REG en scripts/planilla/Codigo.gs. */
 export const REGISTRAR_INPUTS = ["H4:I4", "C6:F6", "C7:D7", "E7:F7", "C9:F9", "C10", "C11", "C12", "C13", "C14", ...PAYMENT_INPUTS, ...REGISTRAR_BUTTONS, "B21:E32", "F21:F32"];
 const REG_ITEMS = { from: 21, to: 32 } as const;
@@ -1011,6 +1011,9 @@ export function buildRegistrar(ws: ExcelJS.Worksheet, c: PanelContext) {
   const maxSeq = `SUMPRODUCT(MAX((MID(${codes},3,2)=${year})*IFERROR(VALUE(MID(${codes},6,4)),0)))`;
   block(ws, "G2", "I2", f(`IF($B$${from}="","Elige un ítem",${prefix}&${year}&"-"&TEXT(MAX(${lastUsed},${maxSeq})+1,"000"))`), { size: 14, bold: true, color: C.blue, align: "right" });
   block(ws, "G3", "I3", f(`IF($B$${from}="","Código del trabajo","Se creará con este código")`), { color: C.sub, size: 10, align: "right" });
+  // «Limpiar hoja»: casilla-botón que borra un trabajo a medio llenar (lo hace el script).
+  put(ws, "B4", false, { ...button, align: "right" });
+  block(ws, "C4", "E4", f(`IF($B$4=TRUE,"Limpiando…","Limpiar hoja")`), { ...button, align: "left" });
   put(ws, "G4", "Soy", { color: C.sub, bold: true, size: 11 });
   list(block(ws, "H4", "I4", "", edit), c.refs.people, "Quién eres", "No está en la lista del equipo.");
   // Franja de avisos (✓ guardado, ✕ no se guardó).

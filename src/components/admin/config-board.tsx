@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useContext, useRef, useState, useTransition, type ReactNode } from "react";
 import { AlertTriangle, ExternalLink, HardDrive, ImageUp, X } from "lucide-react";
 import { toast } from "sonner";
-import { disconnectDrive, setDriveRoot } from "@/actions/drive";
+import { disconnectDrive, setDriveRoot, shareRootWithTeam } from "@/actions/drive";
 import { saveStudio, setBackupEnabled } from "@/actions/settings";
 import type { DriveState } from "@/lib/drive";
 import { initials } from "@/lib/domain";
@@ -259,6 +259,25 @@ function DriveTab({ drive, meEmail }: { drive: Drive; meEmail: string }) {
       {drive.shared && (
         <Card>
           <Head title="Compartida con" sub="Al dar acceso en Usuarios se comparte sola; al quitarlo, se deja de compartir." aside={<span className="font-mono text-[11px] text-muted">{drive.shared.length} personas</span>} />
+          {!off && drive.shared.some((p) => !p.shared) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
+              <p className="text-[13px] text-muted">Hay personas sin acceso a la carpeta. Compártela de nuevo.</p>
+              <OutlineBtn
+                disabled={pending}
+                onClick={() =>
+                  start(async () => {
+                    const r = await shareRootWithTeam();
+                    if (!r.ok) return void toast.error(r.error);
+                    if (r.data!.failed.length) toast.error(`No se pudo compartir con ${r.data!.failed.join(" · ")}`, { duration: 12000 });
+                    else toast.success(r.data!.shared ? `Carpeta compartida con ${r.data!.shared} ${r.data!.shared === 1 ? "persona" : "personas"}.` : "Ya estaba compartida con todos.");
+                    router.refresh();
+                  })
+                }
+              >
+                Compartir ahora
+              </OutlineBtn>
+            </div>
+          )}
           {drive.shared.map((p) => (
             <div key={p.id} className="flex items-center justify-between gap-3 border-t border-line py-2.5">
               <div className="flex items-center gap-3">
