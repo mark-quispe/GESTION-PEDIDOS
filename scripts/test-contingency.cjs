@@ -177,6 +177,8 @@ function testAdvance() {
     getName: () => "Registrar trabajo",
     getRange: ref => ({
       getSheet: () => sheet, getA1Notation: () => ref,
+      getRow: () => Number(ref.slice(1)), getLastRow: () => Number(ref.slice(1)),
+      getColumn: () => ref.charCodeAt(0) - 64, getLastColumn: () => ref.charCodeAt(0) - 64,
       getValue: () => cells[ref], getDisplayValue: () => String(cells[ref] ?? ""),
       getDisplayValues: () => [["VAL-01", "", "", "", 1]], activate() { cells.focus = ref; },
       clearContent() { cells[ref] = ""; }, setValue(value) { cells[ref] = value; },
@@ -208,11 +210,79 @@ function testAdvance() {
   assert.equal(saved.length, 1);
   assert.deepEqual([saved[0].adelanto, saved[0].medio, saved[0].operacion], [25, "Plin", "00042"]);
   assert.deepEqual([cells.H15, cells.H16, cells.G18, cells.I13], ["", "", false, "Plin"]);
+
+  // Cantidad por defecto: 1 al elegir el ítem, se respeta la que ya hay y se borra con el ítem.
+  const pick = (ref, value) => { cells[ref] = value; script.onEdit({ range: sheet.getRange(ref), value }); };
+  pick("B21", "VAL-01 · Lámina");
+  assert.equal(cells.F21, 1);
+  cells.F21 = 3;
+  pick("B21", "VAL-02 · Panel");
+  assert.equal(cells.F21, 3);
+  pick("B21", "");
+  assert.equal(cells.F21, "");
+  pick("B33", "fuera");
+  assert.equal(cells.F33, undefined);
+}
+
+// Registrar trabajo: todo o nada, y un WhatsApp ya registrado con el mismo nombre es ese cliente.
+function testAtomicCreate() {
+  const script = { Date };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "planilla", "Codigo.gs"), "utf8"), script);
+  const book = {};
+  const makeSheet = (name, headers) => {
+    const rows = [headers];
+    const sheet = {
+      rows, fail: null,
+      getName: () => name,
+      getLastColumn: () => rows[0].length, getMaxRows: () => 100, insertRowsAfter() {},
+      getRange: (r, c, nr = 1, nc = 1) => ({
+        getDisplayValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => String(rows[r - 1 + i]?.[c - 1 + j] ?? ""))),
+        setValue(v) {
+          if (sheet.fail && rows[0][c - 1] === sheet.fail) throw Error("La celda viola la validación");
+          (rows[r - 1] ??= [])[c - 1] = v;
+        },
+        clearContent() { if (rows[r - 1]) rows[r - 1][c - 1] = ""; },
+        setNumberFormat() {},
+      }),
+    };
+    book[name] = sheet;
+    return sheet;
+  };
+  makeSheet("Clientes nuevos", ["Nombre", "WhatsApp", "Universidad", "Carrera", "Ciclo"]);
+  makeSheet("Trabajos nuevos", ["Código", "WhatsApp del cliente", "Descripción", "Ciclo", "Curso", "Profesor", "Sección", "Fecha de entrega", "Urgencia", "Responsable", "Adicional", "Precio final"]);
+  makeSheet("Ítems", ["Código del trabajo", "Ítem", "Cantidad"]);
+  makeSheet("Pagos", ["Código del trabajo", "Tipo", "Monto", "Fecha", "Medio", "Número de operación", "Quién lo registró"]);
+  makeSheet("Cambios de estado", ["Código", "Nuevo estado", "Fecha y hora", "Quién"]);
+  let known = [];
+  Object.assign(script, {
+    SpreadsheetApp: { flush() {}, getActive: () => ({ getSheetByName: n => book[n], getSpreadsheetTimeZone: () => "America/Lima" }) },
+    Utilities: { parseDate: () => new Date(Date.now() + 86400000) },
+    conCandado_: fn => fn(), exigirSoy_: () => "Admin", hoy_: () => new Date(), siguienteCodigo_: () => "LA26-001",
+    clientes_: () => known,
+    datos: () => ({ tarifario: [{ item: "LA-01 · Lámina", categoria: "Láminas", precio: 50, ciclo: false }], factores: {}, urgencias: [], prefijos: { "Láminas": "LA" } }),
+  });
+  const form = { cliente: { nuevo: true, nombre: "julio", whatsapp: "987654321" }, descripcion: "Lámina de prueba", ciclo: 3,
+    entrega: "2030-01-01T10:00", items: [{ item: "LA-01 · Lámina", cantidad: 1 }], estadoInicial: "Cotización" };
+  const filled = name => book[name].rows.slice(1).filter(r => r.some(v => v !== "" && v !== undefined)).length;
+  book["Ítems"].fail = "Cantidad";
+  assert.throws(() => script.crearTrabajo(form), /validación/);
+  assert.deepEqual(["Clientes nuevos", "Trabajos nuevos", "Ítems", "Cambios de estado"].map(filled), [0, 0, 0, 0]);
+  book["Ítems"].fail = null;
+  assert.equal(script.crearTrabajo(form).codigo, "LA26-001");
+  assert.deepEqual(["Clientes nuevos", "Trabajos nuevos", "Ítems"].map(filled), [1, 1, 1]);
+
+  known = [{ nombre: "Julio", whatsapp: "987654321" }];
+  const cells = { C7: "julio ", E7: "987 654 321" };
+  const sheet = { getRange: ref => ({ getValue: () => cells[ref] ?? "", getDisplayValue: () => String(cells[ref] ?? ""), getDisplayValues: () => [] }) };
+  assert.throws(() => script.formRegistrar_(sheet, script.REG), /ciclo/);
+  cells.C7 = "Pedro";
+  assert.throws(() => script.formRegistrar_(sheet, script.REG), /ya es de Julio/);
 }
 
 async function test() {
   testPaymentForm();
   testAdvance();
+  testAtomicCreate();
   await dbReady();
   await db.update(settings).set({ driveRootFolderId: "test", driveRefreshTokenEnc: "test" });
   const first = await runBackup();
