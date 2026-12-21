@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Copy, ExternalLink, FileSpreadsheet, LockKeyhole } from "lucide-react";
+import { AlertTriangle, ArrowRight, Copy, ExternalLink, FileSpreadsheet, LockKeyhole } from "lucide-react";
 import { useEntryStagger } from "@/lib/use-entry-stagger";
 import { useHoverPriority } from "@/lib/use-hover-priority";
 import type { DriveState } from "@/lib/drive";
@@ -29,7 +29,11 @@ export function DataBoard({ drive, contingencyId, templateId, sheetStatus, ...ba
   useEntryStagger(root, ".design-card:not(.data-connections), .data-backup-row", ".design-card, .data-backup-list");
   useHoverPriority(root, ".data-button, .dt-tool, .dt-day");
   const router = useRouter();
-  const { refresh: refreshCounts } = useContingency();
+  const { refresh: refreshCounts, counts } = useContingency();
+  const lost = counts && counts !== "error" ? [
+    counts.valid ? `${counts.valid} ${counts.valid === 1 ? "cambio sin importar" : "cambios sin importar"}` : "",
+    counts.errors ? `${counts.errors} ${counts.errors === 1 ? "fila por corregir" : "filas por corregir"}` : "",
+  ].filter(Boolean).join(" y ") : "";
   const [refreshing, refresh] = useTransition();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [restore, setRestore] = useState<{ id: string; name: string } | null>(null);
@@ -167,8 +171,8 @@ export function DataBoard({ drive, contingencyId, templateId, sheetStatus, ...ba
           >
             <ol className="space-y-2.5 text-sm leading-relaxed">
               {[
-                "Primero revisa que no queden cambios sin importar. Si hay, te pide importarlos antes.",
                 "Crea la hoja nueva con el menú Trampil y los botones al día, en la carpeta Respaldos.",
+                "Si quieres conservar algo de la hoja actual, impórtalo antes.",
                 "La hoja anterior va a la papelera de Drive: se puede recuperar durante 30 días.",
               ].map((step, i) => (
                 <li key={i} className="flex gap-2.5">
@@ -177,6 +181,10 @@ export function DataBoard({ drive, contingencyId, templateId, sheetStatus, ...ba
                 </li>
               ))}
             </ol>
+            <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-warning/40 px-3 py-2 text-[13px] text-warning">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>Todo lo que no se haya importado queda descartado.{lost && ` Ahora mismo se perderán ${lost}.`}</span>
+            </p>
             <p className="mt-3 text-[13px] text-muted">El enlace cambia: avisa al equipo y usa «Abrir hoja compartida» desde aquí.</p>
           </DialogContent>
         )}

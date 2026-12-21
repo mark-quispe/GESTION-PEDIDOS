@@ -401,17 +401,8 @@ async function test() {
   assert.equal(uploads.filter(name => name === "Planilla de contingencia").length, 2);
   assert.equal((await db.query.settings.findFirst()).driveContingencyFileId, "copia");
 
-  // Rehacer la hoja: con un cambio sin importar no se toca nada.
+  // Rehacer la hoja: lo que no se importó se descarta y queda anotado.
   book.getWorksheet("Clientes nuevos").getRow(2).values = ["Cliente rehacer", "912345670"];
-  version++;
-  const blocked = await remakeSharedSheet();
-  assert.equal(blocked.ok, false);
-  assert.match(blocked.error, /1 cambio sin importar/);
-  assert.equal((await db.query.settings.findFirst()).driveContingencyFileId, "copia");
-  assert.equal(copies, 1);
-  assert.deepEqual(trashed, []);
-  // Sin pendientes: copia la plantilla de nuevo y la anterior va a la papelera.
-  book.getWorksheet("Clientes nuevos").spliceRows(2, 1);
   version++;
   templateCopy = "copia-2";
   const remade = await remakeSharedSheet();
@@ -419,7 +410,9 @@ async function test() {
   assert.equal(copies, 2);
   assert.deepEqual(trashed, ["copia"]);
   assert.equal((await db.query.settings.findFirst()).driveContingencyFileId, "copia-2");
-  assert.ok(await db.query.auditLog.findFirst({ where: (a, { eq }) => eq(a.action, "rehacer_planilla") }));
+  const remakeLog = await db.query.auditLog.findFirst({ where: (a, { eq }) => eq(a.action, "rehacer_planilla") });
+  assert.equal(remakeLog.before.discarded.valid, 1);
+  assert.equal(await db.query.clients.findFirst({ where: (c, { eq }) => eq(c.name, "Cliente rehacer") }), undefined);
   delete process.env.SHEETS_TEMPLATE_ID;
   console.log("OK: respaldo, referencias, cambios simultáneos, pagos, reintentos, bloqueo de conflictos y plantilla con script");
 }
