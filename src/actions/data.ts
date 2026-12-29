@@ -12,7 +12,7 @@ import { fail, UserError } from "@/lib/action-utils";
 import { sha256 } from "@/lib/crypto";
 import { applyPlan, buildPlan, contingencyTemplate, countExport, createSharedSheet, exportToDrive, loadSheetLists, runBackup, sheetTemplateId, type PlanItem } from "@/lib/data-io";
 import { confirmedRows, pendingRows, type Receipt } from "@/lib/contingency";
-import { driveState, ensureBackupsFolder, getFile, getSettings, exportSheetAsXlsx, SHEET_MIME, TemplateAccessError, trashFile, tryDrive } from "@/lib/drive";
+import { driveState, ensureRootFolder, getFile, ROOT_FOLDERS, getSettings, exportSheetAsXlsx, SHEET_MIME, TemplateAccessError, trashFile, tryDrive } from "@/lib/drive";
 import { readWorkbook } from "@/lib/sheets";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).optional();
@@ -55,7 +55,7 @@ export async function createSharedSheetNow(): Promise<ActionResult<{ needsTempla
     if (driveState(s) !== "conectado") throw new UserError("Conecta Drive y elige la carpeta del estudio.");
     if (s.driveContingencyFileId) throw new UserError("La hoja compartida ya existe.");
     if (!sheetTemplateId()) throw new UserError("Falta configurar la plantilla (SHEETS_TEMPLATE_ID). Haz un respaldo para crear la hoja sin el menú.");
-    const folderId = await ensureBackupsFolder();
+    const folderId = await ensureRootFolder(ROOT_FOLDERS.contingency);
     const template = await contingencyTemplate(null, await loadSheetLists());
     let created;
     try {
@@ -100,7 +100,7 @@ export async function remakeSharedSheet(): Promise<ActionResult<{ needsTemplate:
       if (preview?.ok) discarded = { valid: preview.data!.valid, errors: preview.data!.errors };
     }
 
-    const folderId = await ensureBackupsFolder();
+    const folderId = await ensureRootFolder(ROOT_FOLDERS.contingency);
     const template = await contingencyTemplate(null, await loadSheetLists());
     const forget = db.update(settings).set({ driveContingencyFileId: null }).where(eq(settings.driveContingencyFileId, old));
     const putBack = () => db.update(settings).set({ driveContingencyFileId: old }).where(isNull(settings.driveContingencyFileId));

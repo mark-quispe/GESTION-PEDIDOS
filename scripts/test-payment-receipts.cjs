@@ -34,7 +34,16 @@ global.fetch = async (url, init) => {
     files.set(id, { ...meta, id });
     return Response.json({ id });
   }
-  const file = files.get(new URL(url).pathname.split("/").pop());
+  const u = new URL(url);
+  // Listados (Trabajos / año): «'padre' in parents», con nombre y tipo opcionales.
+  if (u.pathname.endsWith("/files") && u.searchParams.get("q")) {
+    const q = u.searchParams.get("q");
+    const parent = /'([^']+)' in parents/.exec(q)[1];
+    const name = /name = '([^']+)'/.exec(q)?.[1];
+    const mime = /mimeType = '([^']+)'/.exec(q)?.[1];
+    return Response.json({ files: [...files.values()].filter(f => f.parents?.includes(parent) && (!name || f.name === name) && (!mime || f.mimeType === mime)) });
+  }
+  const file = files.get(u.pathname.split("/").pop());
   if (file && new URL(url).searchParams.get("alt") === "media") {
     return new Response(new Uint8Array(Number(file.size)), { headers: { "Content-Type": file.mimeType } });
   }
@@ -60,6 +69,13 @@ async function run() {
   assert.equal((await finishReceipt(a.data.ticket, otherId)).ok, false);
   const file = files.get(fileId);
   assert.equal(files.get(file.parents[0]).name, "Pagos");
+  // RF-23: la carpeta del trabajo queda en Trabajos / año, dentro de la raíz.
+  const jobFolder = files.get(files.get(file.parents[0]).parents[0]);
+  const yearFolder = files.get(jobFolder.parents[0]);
+  assert.match(yearFolder.name, /^\d{4}$/);
+  assert.equal(files.get(yearFolder.parents[0]).name, "Trabajos");
+  assert.deepEqual(files.get(yearFolder.parents[0]).parents, ["root"]);
+  assert.equal([...files.values()].filter(f => f.name === "Trabajos").length, 1);
   file.size = "7";
   assert.equal((await save()).ok, false);
   file.size = "2048";

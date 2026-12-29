@@ -20,12 +20,20 @@ let book, sheetId, refreshCount = 0, unavailable = false, deleted = false;
 const uploads = [];
 let templateCopy = null, copies = 0;
 const trashed = [];
+let extraChildren = [];
 let version = 1, downloads = 0;
 stub("@/lib/drive", {
   ...drive,
   setPeruFormat: async () => {},
   ensureBackupsFolder: async () => "backups",
-  listChildren: async () => sheetId ? [{ id: sheetId, name: "Respaldo 2020-01-01" }] : [],
+  // Orden de la raíz: en la prueba todo vive en «backups» y no hay carpetas repetidas.
+  ensureRootFolder: async () => "backups",
+  ensureChildFolder: async () => "backups",
+  listChildFolders: async () => [],
+  isInsideRoot: async () => true,
+  moveFile: async () => { throw new Error("no debería mover nada"); },
+  renameFile: async () => { throw new Error("no debería renombrar nada"); },
+  listChildren: async () => [...(sheetId ? [{ id: sheetId, name: "Respaldo 2020-01-01" }] : []), ...extraChildren],
   deleteFile: async () => { deleted = true; },
   trashFile: async id => { trashed.push(id); },
   getFile: async id => ({ id, version: String(version), parents: ["backups"], mimeType: drive.SHEET_MIME }),
@@ -413,6 +421,14 @@ async function test() {
   const remakeLog = await db.query.auditLog.findFirst({ where: (a, { eq }) => eq(a.action, "rehacer_planilla") });
   assert.equal(remakeLog.before.discarded.valid, 1);
   assert.equal(await db.query.clients.findFirst({ where: (c, { eq }) => eq(c.name, "Cliente rehacer") }), undefined);
+
+  // Un respaldo por día: el del mismo día que ya había va a la papelera (los demás no se tocan).
+  const { todayLima } = require("@/lib/dates");
+  extraChildren = [{ id: "viejo-hoy", name: `Respaldo ${todayLima()}` }, { id: "ayer", name: "Respaldo 2999-01-01" }];
+  const daily = await runBackup();
+  assert.deepEqual(trashed, ["copia", "viejo-hoy"]);
+  assert.deepEqual(daily.removed, [`Respaldo ${todayLima()}`]);
+  extraChildren = [];
   delete process.env.SHEETS_TEMPLATE_ID;
   console.log("OK: respaldo, referencias, cambios simultáneos, pagos, reintentos, bloqueo de conflictos y plantilla con script");
 }

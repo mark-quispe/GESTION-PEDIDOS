@@ -66,7 +66,7 @@ El login solo pide nombre y correo. El permiso de Drive es aparte: lo da el admi
 
 1. Importa el repo. Cada push a `main` publica; trabaja siempre en ramas y revisa el preview antes de unir (sección 6).
 2. Variables de entorno: las de `.env.example`, con la `DATABASE_URL` de la rama `main` de Neon. `CRON_SECRET` la usa Vercel para llamar al respaldo.
-3. `vercel.json` programa el respaldo diario (`/api/cron/respaldo`, 03:00 hora de Perú): un Google Sheets por día en "Respaldos" (se guardan 30) y una hoja compartida de contingencia con enlace estable (RF-32, RF-33). Los respaldos solo actualizan Cómo usar, Tarifario, Listas y Clientes registrados. Si la actualización falla, se conserva el respaldo y se muestra un aviso en Datos.
+3. `vercel.json` programa el respaldo diario (`/api/cron/respaldo`, 03:00 hora de Perú): un Google Sheets por día en "Respaldos" (se guardan 30) y una hoja compartida de contingencia en "Contingencia" con enlace estable (RF-32, RF-33). Los respaldos solo actualizan Cómo usar, Tarifario, Listas y Clientes registrados. Si la actualización falla, se conserva el respaldo y se muestra un aviso en Datos.
 
 ## Scripts
 
@@ -92,6 +92,7 @@ El login solo pide nombre y correo. El permiso de Drive es aparte: lo da el admi
 - **Servicios:** las casillas con flechas se guardan solas al dejar de moverlas (0,7 s) y cada cambio queda en el Historial. Cambiar el tarifario no toca los trabajos ya registrados.
 - **Importar (RF-28):** la columna «Ítems» acepta códigos del tarifario («PL-02 x2, PL-06»). Sin ítems, la fila entra como Personalizado con su descripción y precio.
 - **Respaldo:** la hora (03:00) la fija el cron de Vercel; en Configuración se puede pausar, no cambiar la hora. El aviso de Drive lleno se mide en GB.
+- **Carpetas de Drive (29/12):** la estructura está en RF-22. Las carpetas repetidas que quedan vacías al unirlas se renombran «(repetida, ya vacía)» en vez de ir a la papelera: con `drive.file` la app no ve lo que otra persona haya puesto dentro. Si el cron y «Respaldar ahora» crean la misma carpeta a la vez, se queda la más antigua y la recién creada va a la papelera.
 - **Finalizar (pedido de Mark, 27/11):** un trabajo no pasa a Finalizado si le falta cobrar algo. El botón queda desactivado y el servidor lo rechaza. El documento de requerimientos (sección «sin reglas en la v1») debe actualizarse con esta regla.
 - **Correcciones (pedido de Mark, 27/11):** el empleado también registra y hace correcciones. En la ventana de corrección puede elegir «Yo la tomo» aunque no tenga el rol Producción, y luego marca «Corrección hecha». Tomar trabajos nuevos del pozo sigue siendo solo de Producción y del admin.
 - **Confirmar (pedido de Mark, 27/11):** un trabajo solo pasa a Confirmado con al menos el 50 % pagado. En Nuevo trabajo el adelanto mínimo es el 50 %; una cotización se confirma después de registrar ese adelanto.

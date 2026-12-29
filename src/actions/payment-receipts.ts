@@ -8,7 +8,7 @@ import { jobFiles, jobs, payments } from "@/db/schema";
 import { assertRealAdmin } from "@/lib/auth-guard";
 import { assertId, fail, UserError } from "@/lib/action-utils";
 import { decrypt, encrypt } from "@/lib/crypto";
-import { createJobFolders, DriveError, ensurePagosFolder, FOLDER_MIME, getFile, getSettings, startResumableUpload } from "@/lib/drive";
+import { createJobFolders, DriveError, ensurePagosFolder, FOLDER_MIME, getFile, getSettings, isInsideRoot, startResumableUpload } from "@/lib/drive";
 import { isDriveReady } from "@/lib/drive-status";
 import { receiptError, receiptTypes } from "@/lib/payment-receipt";
 import type { ActionResult } from "./result";
@@ -31,19 +31,19 @@ async function movement(paymentId: string) {
   return { payment, job, root: settings.driveRootFolderId! };
 }
 
-// También admite trabajos relacionados dentro de la carpeta del original.
-async function checkFolder(id: string, root: string, parentJobId: string | null) {
+// La carpeta del trabajo está dentro de la raíz: en Trabajos / año, dentro del trabajo
+// original (relacionados) o, si es antigua, directamente en la raíz.
+async function checkFolder(id: string, root: string) {
   const folder = await getFile(id);
-  if (folder && !folder.trashed && folder.mimeType === FOLDER_MIME) {
-    if (folder.parents?.includes(root)) return;
-    if (parentJobId) {
-      const parent = await db.query.jobs.findFirst({ where: eq(jobs.id, parentJobId), columns: { driveFolderId: true } });
-      if (parent?.driveFolderId && folder.parents?.includes(parent.driveFolderId)) {
-        return checkFolder(parent.driveFolderId, root, null);
-      }
-    }
-  }
+  if (folder && !folder.trashed && folder.mimeType === FOLDER_MIME && (await isInsideRoot(folder, root))) return;
   throw new UserError("Revisa la carpeta del trabajo en Drive. Debe estar dentro de la carpeta raíz del estudio.");
+}
+
+/** La subcarpeta Pagos está directamente dentro de la carpeta del trabajo. */
+async function checkPagos(id: string, jobFolder: string) {
+  const folder = await getFile(id);
+  if (folder && !folder.trashed && folder.mimeType === FOLDER_MIME && folder.parents?.includes(jobFolder)) return;
+  throw new UserError("Revisa la carpeta Pagos del trabajo en Drive.");
 }
 
 function uploadFailure(e: unknown) {
@@ -63,12 +63,12 @@ export async function beginReceipt(paymentId: string, mimeType: string, size: nu
     })) throw new UserError("Este movimiento ya tiene comprobante. Actualiza Pagos.");
     if (!job.driveFolderId && job.parentJobId) {
       const parent = await db.query.jobs.findFirst({ where: eq(jobs.id, job.parentJobId), columns: { driveFolderId: true } });
-      if (parent?.driveFolderId) await checkFolder(parent.driveFolderId, root, null);
+      if (parent?.driveFolderId) await checkFolder(parent.driveFolderId, root);
     }
     const folder = job.driveFolderId ?? (await createJobFolders({ ...job, description: job.description ?? job.title ?? "" })).folderId;
-    await checkFolder(folder, root, job.parentJobId);
+    await checkFolder(folder, root);
     const parentId = await ensurePagosFolder(job.id);
-    await checkFolder(parentId, folder, null);
+    await checkPagos(parentId, folder);
     const label = payment.kind === "devolucion" ? "Devolución" : "Pago";
     const name = `${job.code} - ${label} ${payment.method} - ${crypto.randomUUID().slice(0, 8)}.${receiptTypes.get(mimeType)}`;
     const url = await startResumableUpload({ name, mimeType, size, parentId, origin });
@@ -93,7 +93,7 @@ export async function finishReceipt(ticket: string, fileId: string): Promise<Act
     }
     const { payment, job, root } = await movement(upload.paymentId);
     if (!job.driveFolderId || job.drivePagosId !== upload.parentId) throw new UserError("La carpeta de pagos cambió. Actualiza la página.");
-    const [file] = await Promise.all([getFile(fileId), checkFolder(job.driveFolderId, root, job.parentJobId), checkFolder(upload.parentId, job.driveFolderId, null)]);
+    const [file] = await Promise.all([getFile(fileId), checkFolder(job.driveFolderId, root), checkPagos(upload.parentId, job.driveFolderId)]);
     if (!file || file.trashed || !file.parents?.includes(upload.parentId) || file.name !== upload.name ||
         file.mimeType !== upload.mimeType || Number(file.size) !== upload.size) {
       throw new UserError("Drive no pudo verificar el comprobante. Revisa el archivo.");

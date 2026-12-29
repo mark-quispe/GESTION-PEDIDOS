@@ -118,10 +118,10 @@ export function DataBoard({ drive, contingencyId, templateId, sheetStatus, ...ba
             {sharedUrl && (connected
               ? <ContingencyStatus />
               : <p role="status">Conecta Drive para consultar los cambios pendientes.</p>)}
-            <p>{sheetStatus === "missing" ? "Restaura la hoja original en Respaldos o revisa los permisos de Drive."
+            <p>{sheetStatus === "missing" ? "Restaura la hoja original en Contingencia o revisa los permisos de Drive."
               : sharedUrl ? "Agreguen filas al final de la hoja compartida sin borrar ni reordenar las anteriores. Los respaldos conservan los cambios."
-              : canCreate ? "Crea la hoja compartida para todo el equipo en la carpeta Respaldos. Ya trae el menú Trampil."
-              : "El primer respaldo crea una hoja compartida para todo el equipo en la carpeta Respaldos."}</p>
+              : canCreate ? "Crea la hoja compartida para todo el equipo en la carpeta Contingencia. Ya trae el menú Trampil."
+              : "El primer respaldo crea una hoja compartida para todo el equipo en la carpeta Contingencia."}</p>
             {warning && sheetStatus !== "missing" && <p role="status" className="dt-warning">
               {warning}{warning.includes("menú Trampil") && <> <a href={NO_SCRIPT_STEPS} target="_blank" rel="noreferrer">Ver los pasos</a></>}
             </p>}
@@ -171,7 +171,7 @@ export function DataBoard({ drive, contingencyId, templateId, sheetStatus, ...ba
           >
             <ol className="space-y-2.5 text-sm leading-relaxed">
               {[
-                "Crea la hoja nueva con el menú Trampil y los botones al día, en la carpeta Respaldos.",
+                "Crea la hoja nueva con el menú Trampil y los botones al día, en la carpeta Contingencia.",
                 "Si quieres conservar algo de la hoja actual, impórtalo antes.",
                 "La hoja anterior va a la papelera de Drive: se puede recuperar durante 30 días.",
               ].map((step, i) => (

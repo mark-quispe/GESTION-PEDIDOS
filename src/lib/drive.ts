@@ -342,6 +342,7 @@ type JobForFolder = {
   code: string;
   description: string;
   parentJobId: string | null;
+  year: number;
   client: { name: string };
 };
 
@@ -349,12 +350,14 @@ type JobForFolder = {
 export async function createJobFolders(job: JobForFolder) {
   const s = await getSettings();
   if (driveState(s) === "sin_conectar" || driveState(s) === "sin_carpeta") throw new DriveNotConfiguredError();
-  let parentId = s.driveRootFolderId!;
+  let parentId: string | null = null;
   // RF-40: el relacionado va dentro de la carpeta del original.
   if (job.parentJobId) {
     const parent = await db.query.jobs.findFirst({ where: eq(jobs.id, job.parentJobId), columns: { driveFolderId: true } });
     if (parent?.driveFolderId && (await folderExists(parent.driveFolderId))) parentId = parent.driveFolderId;
   }
+  // RF-23: los demás, en Trabajos / año del trabajo.
+  parentId ??= await ensureChildFolder(await ensureChildFolder(s.driveRootFolderId!, ROOT_FOLDERS.jobs), String(job.year));
   const folderId = await createFolder(folderName(job.code, job.client.name, job.description), parentId);
   const [recibido, avances, entregaFinal] = await Promise.all([
     createFolder("Recibido", folderId),
@@ -380,12 +383,80 @@ export async function ensurePagosFolder(jobId: string) {
 
 export const folderUrl = (id: string) => `https://drive.google.com/drive/folders/${id}`;
 
-/** Carpeta "Respaldos" dentro de la raíz (RF-32). */
+/* ---------- Orden de la carpeta raíz ----------
+ * <raíz>/Contingencia   la hoja compartida
+ * <raíz>/Respaldos      un respaldo por día
+ * <raíz>/Exportaciones  lo exportado a Google Sheets
+ * <raíz>/Trabajos/AAAA  una carpeta por trabajo (los relacionados, dentro del original)
+ */
+
+const quote = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+
+/** Subcarpetas con ese nombre que la app puede ver, de la más antigua a la más nueva. */
+export function listChildFolders(parentId: string, name: string) {
+  return listChildren(parentId, `mimeType = '${FOLDER_MIME}' and name = ${quote(name)}`);
+}
+
+/**
+ * Subcarpeta con ese nombre: usa la existente y solo la crea si no hay ninguna. Si otro
+ * proceso la creó a la vez, se queda con la más antigua y manda a la papelera la recién
+ * creada (está vacía: nadie más conoce su id).
+ */
+export async function ensureChildFolder(parentId: string, name: string) {
+  const found = (await listChildFolders(parentId, name))[0]?.id;
+  if (found) return found;
+  const id = await createFolder(name, parentId);
+  const keep = (await listChildFolders(parentId, name))[0]?.id ?? id;
+  if (keep !== id) await trashFile(id).catch((e) => console.error("No se pudo quitar la carpeta repetida", e));
+  return keep;
+}
+
+export const ROOT_FOLDERS = { contingency: "Contingencia", backups: "Respaldos", exports: "Exportaciones", jobs: "Trabajos" } as const;
+
+/** Subcarpeta fija de la raíz (Contingencia, Exportaciones, Trabajos). */
+export async function ensureRootFolder(name: string) {
+  const s = await getSettings();
+  if (!s.driveRootFolderId) throw new DriveNotConfiguredError();
+  return ensureChildFolder(s.driveRootFolderId, name);
+}
+
+/** Mueve un archivo o carpeta a otra carpeta. Conserva su id, sus enlaces y su contenido. */
+export async function moveFile(id: string, to: string) {
+  const file = await getFile(id);
+  if (!file) throw new DriveError("Drive no encontró el archivo que se iba a mover.");
+  if (file.parents?.length === 1 && file.parents[0] === to) return;
+  const params = new URLSearchParams({ addParents: to, supportsAllDrives: "true", fields: "id" });
+  const from = (file.parents ?? []).filter((p) => p !== to);
+  if (from.length) params.set("removeParents", from.join(","));
+  const res = await driveFetch(`${API}/files/${encodeURIComponent(id)}?${params}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: "{}" });
+  await json(res, "mover el archivo");
+}
+
+export async function renameFile(id: string, name: string) {
+  const res = await driveFetch(`${API}/files/${encodeURIComponent(id)}?supportsAllDrives=true&fields=id`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+  });
+  await json(res, "renombrar el archivo");
+}
+
+/** El archivo está dentro de la raíz, directo o en subcarpetas (hasta 5 niveles). */
+export async function isInsideRoot(file: DriveFile, rootId: string) {
+  let parents = file.parents ?? [];
+  for (let depth = 0; depth < 5 && parents.length; depth++) {
+    if (parents.includes(rootId)) return true;
+    const up = await getFile(parents[0]);
+    if (!up || up.trashed) return false;
+    parents = up.parents ?? [];
+  }
+  return false;
+}
+
+/** Carpeta "Respaldos" dentro de la raíz (RF-32). Si se perdió su id, reusa la que ya está. */
 export async function ensureBackupsFolder() {
   const s = await getSettings();
   if (!s.driveRootFolderId) throw new DriveNotConfiguredError();
   if (s.driveBackupsFolderId && (await folderExists(s.driveBackupsFolderId))) return s.driveBackupsFolderId;
-  const id = await createFolder("Respaldos", s.driveRootFolderId);
+  const id = await ensureChildFolder(s.driveRootFolderId, ROOT_FOLDERS.backups);
   const saved = await db.update(settings).set({ driveBackupsFolderId: id }).where(and(
     eq(settings.id, 1), eq(settings.driveRootFolderId, s.driveRootFolderId),
     s.driveBackupsFolderId ? eq(settings.driveBackupsFolderId, s.driveBackupsFolderId) : isNull(settings.driveBackupsFolderId),
