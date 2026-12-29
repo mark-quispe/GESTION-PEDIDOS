@@ -23,7 +23,7 @@ import {
 import { audit } from "@/lib/audit";
 import { addDays, limaInstant, todayLima, yearLima } from "@/lib/dates";
 import { METHODS, METHOD_LABEL, STATUS_LABEL, URGENCIES, URGENCY_LABEL, academicTermFor, cycleFactor, formatPhone, jobCode, lineAmount, normalizePhone, normalizeText, round2 } from "@/lib/domain";
-import { copySpreadsheet, deleteFile, DriveDisconnectedError, DriveError, ensureBackupsFolder, getFile, listChildren, refreshReferences, setPeruFormat, SHEET_MIME, trashFile, uploadSpreadsheet, type DriveFile } from "@/lib/drive";
+import { copySpreadsheet, deleteFile, DriveDisconnectedError, DriveError, ensureBackupsFolder, ensureChildFolder, ensureRootFolder, FOLDER_MIME, getFile, isInsideRoot, listChildFolders, listChildren, moveFile, renameFile, ROOT_FOLDERS, refreshReferences, setPeruFormat, SHEET_MIME, trashFile, uploadSpreadsheet, type DriveFile } from "@/lib/drive";
 import { getSettings } from "@/lib/settings";
 import { CONTINGENCY, PAYMENT_TYPES, buildContingencyTemplate, referenceRequests, buildDataWorkbook, type ContingencySnapshot, type ExportData, type SheetLists, type SheetRow } from "@/lib/sheets";
 import { listJobs } from "@/lib/queries/jobs";
@@ -228,12 +228,12 @@ export async function loadHistoryRows(from: string) {
   return rows.map((r) => [dayTime(r.at), r.who ?? "Sistema", r.code, r.entity, r.action, r.summary]);
 }
 
-/** RF-27: exporta como Google Sheets dentro de la carpeta raíz. */
+/** RF-27: exporta como Google Sheets en la carpeta «Exportaciones», dentro de la raíz. */
 export async function exportToDrive(range: ExportRange, tables: ExportTables) {
-  const s = await getSettings();
+  const folderId = await ensureRootFolder(ROOT_FOLDERS.exports);
   const data = await buildDataWorkbook(await loadExportData(range, tables), { lists: await loadSheetLists() });
   const suffix = range.from || range.to ? ` (${range.from ?? "inicio"} a ${range.to ?? "hoy"})` : "";
-  return uploadSpreadsheet({ name: `Exportación ${todayLima()}${suffix}`, parentId: s.driveRootFolderId!, data });
+  return uploadSpreadsheet({ name: `Exportación ${todayLima()}${suffix}`, parentId: folderId, data });
 }
 
 /** Una misma plantilla para el respaldo, las actualizaciones de diseño y la vista local. */
@@ -269,7 +269,7 @@ async function lastCodes() {
   };
 }
 
-/** RF-32 y RF-33: respaldo diario en «Respaldos» (30 días) y la única planilla de contingencia. */
+/** RF-32 y RF-33: respaldo diario en «Respaldos» (30 días) y la única planilla de contingencia, en «Contingencia». */
 export async function runBackup(userId: string | null = null) {
   try {
     return await createBackup(userId);
@@ -290,6 +290,11 @@ export async function runBackup(userId: string | null = null) {
 
 async function createBackup(userId: string | null) {
   const today = todayLima();
+  // Primero ordena lo que ya hay: así el respaldo cae en la carpeta que queda.
+  const organized = await organizeDrive().catch((e) => {
+    console.error("No se pudo ordenar la carpeta de Drive", e);
+    return [] as string[];
+  });
   const folderId = await ensureBackupsFolder();
   const s = await getSettings();
   const lists = await loadSheetLists();
@@ -300,7 +305,7 @@ async function createBackup(userId: string | null) {
       lines: [
         "Copia de clientes, trabajos y pagos tal como estaban al hacer el respaldo. Sirve para consultar: busca con los filtros de cada encabezado.",
         "En «Trabajos», lo pagado y lo pendiente se calculan desde «Pagos». En rojo suave, los atrasados; en gris, los finalizados y cancelados.",
-        "Si el sistema está caído, lo nuevo se anota en la «Planilla de contingencia» de esta misma carpeta, no aquí.",
+        "Si el sistema está caído, lo nuevo se anota en la «Planilla de contingencia» de la carpeta Contingencia, no aquí.",
       ],
     },
   }) });
@@ -316,6 +321,10 @@ async function createBackup(userId: string | null) {
     if (m && m[1] < cutoff) {
       await deleteFile(f.id);
       removed.push(f.name);
+    } else if (m && m[1] === today && f.id !== backup.id) {
+      // Un respaldo por día: el nuevo reemplaza al anterior del mismo día (queda en la papelera).
+      await trashFile(f.id);
+      removed.push(f.name);
     }
   }
 
@@ -324,12 +333,12 @@ async function createBackup(userId: string | null) {
     const template = await contingencyTemplate(s.driveContingencyFileId, lists);
     if (s.driveContingencyFileId) {
       const existing = await getFile(s.driveContingencyFileId);
-      if (!existing || existing.trashed || existing.mimeType !== SHEET_MIME || !existing.parents?.includes(folderId)) {
-        throw new DriveError("Revisa la hoja original y sus permisos en la carpeta Respaldos.");
+      if (!existing || existing.trashed || existing.mimeType !== SHEET_MIME || !(await isInsideRoot(existing, s.driveRootFolderId!))) {
+        throw new DriveError("Revisa la hoja original y sus permisos en la carpeta Contingencia.");
       }
       await refreshReferences(existing.id, grids => referenceRequests(template, grids));
     } else {
-      referenceWarning = (await createSharedSheet(folderId, s.driveRootFolderId!, template, false)).warning;
+      referenceWarning = (await createSharedSheet(await ensureRootFolder(ROOT_FOLDERS.contingency), s.driveRootFolderId!, template, false)).warning;
     }
   } catch (error) {
     // La copia de los datos ya se guardó. Nunca sustituir la hoja como alternativa.
@@ -341,10 +350,74 @@ async function createBackup(userId: string | null) {
     audit({
       entity: "configuracion", entityId: "respaldo", action: "respaldo", userId,
       summary: userId ? "hizo un respaldo a mano" : "se completó el respaldo automático",
-      after: { backupId: backup.id, referenceWarning },
+      after: { backupId: backup.id, referenceWarning, ...(organized.length ? { organized } : {}) },
     }),
   ]);
-  return { backupId: backup.id, removed, referenceWarning };
+  return { backupId: backup.id, removed, referenceWarning, organized };
+}
+
+/**
+ * Deja la carpeta raíz como manda RF-23 y RF-33. Es idempotente y solo toca lo que la app
+ * puede ver (drive.file: lo que ella creó o el admin eligió):
+ * - une las carpetas fijas repetidas en la más antigua (la vacía se renombra, no se borra:
+ *   la app no ve los archivos que otra persona haya puesto ahí);
+ * - lleva la hoja compartida a Contingencia, las exportaciones sueltas a Exportaciones y
+ *   las carpetas de trabajos que están en la raíz a Trabajos / año.
+ * Mover conserva ids y enlaces, así que nada guardado en la base se rompe.
+ */
+export async function organizeDrive(): Promise<string[]> {
+  const s = await getSettings();
+  const root = s.driveRootFolderId;
+  if (!root) return [];
+  const done: string[] = [];
+
+  for (const name of Object.values(ROOT_FOLDERS)) {
+    const same = await listChildFolders(root, name);
+    if (same.length < 2) continue;
+    const keep = (name === ROOT_FOLDERS.backups && same.find((f) => f.id === s.driveBackupsFolderId)) || same[0];
+    for (const other of same) {
+      if (other.id === keep.id) continue;
+      const children = await listChildren(other.id);
+      for (const child of children) await moveFile(child.id, keep.id);
+      await renameFile(other.id, `${name} (repetida, ya vacía)`);
+      done.push(`unió ${children.length} ${children.length === 1 ? "archivo" : "archivos"} de una carpeta «${name}» repetida`);
+    }
+    if (name === ROOT_FOLDERS.backups && keep.id !== s.driveBackupsFolderId) {
+      await db.update(settings).set({ driveBackupsFolderId: keep.id }).where(eq(settings.id, 1));
+    }
+  }
+
+  if (s.driveContingencyFileId) {
+    const sheet = await getFile(s.driveContingencyFileId);
+    if (sheet && !sheet.trashed) {
+      const target = await ensureChildFolder(root, ROOT_FOLDERS.contingency);
+      if (!sheet.parents?.includes(target)) {
+        await moveFile(sheet.id, target);
+        done.push("llevó la hoja compartida a Contingencia");
+      }
+    }
+  }
+
+  const exports = (await listChildren(root, `mimeType = '${SHEET_MIME}' and name contains 'Exportación '`)).filter((f) => f.name.startsWith("Exportación "));
+  if (exports.length) {
+    const target = await ensureChildFolder(root, ROOT_FOLDERS.exports);
+    for (const f of exports) await moveFile(f.id, target);
+    done.push(`llevó ${exports.length} ${exports.length === 1 ? "exportación" : "exportaciones"} a Exportaciones`);
+  }
+
+  const loose = new Set((await listChildren(root, `mimeType = '${FOLDER_MIME}'`)).map((f) => f.id));
+  const jobFolders = (await db.select({ folder: jobs.driveFolderId, year: jobs.year }).from(jobs))
+    .filter((j): j is { folder: string; year: number } => !!j.folder && loose.has(j.folder));
+  if (jobFolders.length) {
+    const jobsRoot = await ensureChildFolder(root, ROOT_FOLDERS.jobs);
+    const years = new Map<number, string>();
+    for (const j of jobFolders) {
+      if (!years.has(j.year)) years.set(j.year, await ensureChildFolder(jobsRoot, String(j.year)));
+      await moveFile(j.folder, years.get(j.year)!);
+    }
+    done.push(`llevó ${jobFolders.length} ${jobFolders.length === 1 ? "carpeta de trabajo" : "carpetas de trabajos"} a Trabajos`);
+  }
+  return done;
 }
 
 /** La «Planilla base · Trampil»: una planilla vacía con el script pegado (scripts/planilla/LEEME.md). */
