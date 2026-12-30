@@ -190,7 +190,7 @@ export function ProductionBoard({ data, tarifario, meId, embedded = false }: { d
           { value: "todos", label: "Todos" }, { value: "equipo", label: "Equipo" }, { value: "externos", label: "Externos" },
         ]} />
         <div className="mt-4 overflow-x-auto">
-          <table className="production-table w-full min-w-[760px] border-separate border-spacing-y-1 text-left text-sm">
+          <table className="production-table w-full min-w-[600px] border-separate border-spacing-y-1 text-left text-sm">
             <thead><tr>
               <th scope="col"><button type="button" onClick={() => setOrder(order === "nombre" ? "actividad" : "nombre")}>Persona</button></th>
               <th scope="col" className="text-center">EN CURSO</th>

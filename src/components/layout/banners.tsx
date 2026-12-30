@@ -27,7 +27,7 @@ export function ViewAsBanner() {
   return (
     <div role="status" className="banner-lift flex flex-wrap items-center gap-3 rounded-lg border border-info-line bg-info-soft px-4 py-2.5 text-[13px]">
       <Eye className="size-4 text-info" />
-      <span className="min-w-0 flex-1 text-fg-2">Vista de empleado. Ves lo mismo que el equipo. Lo que registres queda a tu nombre.</span>
+      <span className="min-w-0 flex-1 basis-[220px] text-fg-2">Vista de empleado. Ves lo mismo que el equipo. Lo que registres queda a tu nombre.</span>
       <button
         type="button"
         disabled={pending}
@@ -41,7 +41,7 @@ export function ViewAsBanner() {
       >
         <ArrowLeft className="size-3.5" />
         Volver a administrador
-        <span className="font-mono text-[11px] text-faint">⇧ E</span>
+        <span className="hidden font-mono text-[11px] text-faint md:inline">⇧ E</span>
       </button>
     </div>
   );

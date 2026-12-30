@@ -19,7 +19,8 @@ export const authConfig = {
       if (["/images/architecture-concept.png", "/images/architecture-model.png", "/images/architecture-model-day.png", "/images/casa-patio-light.png", "/images/casa-patio-dark.png"].includes(request.nextUrl.pathname)) return true;
       const isLoggedIn = !!auth?.user;
       const isEntry = request.nextUrl.pathname.startsWith("/entrar");
-      if (isEntry) return isLoggedIn ? Response.redirect(new URL("/", request.nextUrl)) : true;
+      // Con ?error= se queda en /entrar aunque haya sesión: si la cuenta perdió el acceso, mandarla al Inicio hace un bucle.
+      if (isEntry) return isLoggedIn && !request.nextUrl.searchParams.has("error") ? Response.redirect(new URL("/", request.nextUrl)) : true;
       return isLoggedIn;
     },
     jwt({ token, user }) {
