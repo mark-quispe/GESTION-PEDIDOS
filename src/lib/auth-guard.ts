@@ -60,7 +60,8 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
 /** Para páginas: manda a /entrar si no hay usuario, y al Inicio si el rol no alcanza. */
 export async function requireUser(need?: "admin"): Promise<CurrentUser> {
   const user = await getCurrentUser();
-  if (!user) redirect("/entrar");
+  // Sesión de alguien sin acceso (se lo quitaron o ya no existe): a /entrar con aviso, sin bucle.
+  if (!user) redirect("/entrar?error=sesion");
   if (need === "admin" && (!user.isAdmin || user.viewAsEmployee)) redirect("/");
   return user;
 }

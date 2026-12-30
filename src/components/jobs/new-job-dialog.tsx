@@ -409,7 +409,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
 
               <Section id={0} n="01" title={newClient ? "Cliente nuevo" : "Cliente"}>
                 {client ? (
-                  <ClientCard c={client} onChange={cont ? undefined : () => setClient(null)} />
+                  <ClientCard c={ctx ? { ...client, jobs: ctx.client.jobs, debt: ctx.client.debt } : client} onChange={cont ? undefined : () => setClient(null)} />
                 ) : (
                   <div data-field="clientId" className="-m-1.5 rounded-xl p-1.5">
                     <ClientPicker onPick={setClient} newClient={newClient} setNewClient={setNewClient} error={errors.clientId || errors.newClient} optional={courseFields} optionalSummary={optionalSummary} />

@@ -916,7 +916,7 @@ function StatusSteps({ job, history }: { job: JobJSON; history: HistoryEntry[] }
           const current = i === cur && job.status !== "finalizado";
           const last = i === STATUS_STEPS.length - 1;
 
-          const label = step === "en_proceso" && job.status === "correcciones" ? `Correcciones ${Math.min(job.correctionRounds, 2)} de 2` : STATUS_LABEL[step].replace(" por el cliente", "");
+          const label = step === "en_proceso" && job.status === "correcciones" ? `Corrección ${Math.min(job.correctionRounds, 2)}/2` : STATUS_LABEL[step].replace(" por el cliente", "");
           const fin = job.status === "finalizado" && step === "finalizado";
           const date = current ? `desde ${dayMonth(job.statusChangedAt)}` : done && dates[step] ? dayMonth(dates[step]!) : step === "en_revision" ? "por el cliente" : "";
           // Confirmado y En proceso se confundían (Mark, 28/11): debajo se aclara si está por tomar o quién lo tiene.
@@ -928,7 +928,7 @@ function StatusSteps({ job, history }: { job: JobJSON; history: HistoryEntry[] }
               </>
             ) : current && step === "terminado" ? (
             <>
-              <span className="text-warning">listo para enviar</span> · {date}
+              <span className="text-warning">por enviar</span> · {date}
             </>
           ) : current && step === "en_proceso" && holder ? (
               <>
@@ -1022,7 +1022,7 @@ function DataGrid({ job, me, late, closed, factor }: { job: JobJSON; me: Me; lat
             </span>
             <span className="inline-flex items-center gap-1.5">
               <UserRound className="size-4 text-muted" />
-              {job.externo ? job.externo.name : job.responsible ? job.responsible.name : job.status === "cotizacion" ? "Cuando se confirme" : <span className="text-warning">Por tomar</span>}
+              {job.externo ? job.externo.name : job.responsible ? job.responsible.name : job.status === "cotizacion" ? "Cuando se confirme" : job.status === "cancelado" ? "Nadie (anulado)" : <span className="text-warning">Por tomar</span>}
             </span>
             <span className={cn("rounded-full px-2 py-0.5 text-[13px] font-medium", job.urgency === "urgente" ? "bg-danger/15 text-danger" : job.urgency === "alta" ? "bg-warning/15 text-warning" : "bg-line text-fg-2")}>
               {job.urgency === "urgente" ? "Urgente" : job.urgency === "alta" ? "Alta" : "Normal"}
@@ -1051,6 +1051,8 @@ function DataGrid({ job, me, late, closed, factor }: { job: JobJSON; me: Me; lat
               <span>{job.responsible.id === me.id ? "Tú · " + job.responsible.name : job.responsible.name}</span>
             ) : job.status === "cotizacion" ? (
               <span className="font-normal text-faint">Cuando se confirme</span>
+            ) : job.status === "cancelado" ? (
+              <span className="font-normal text-faint">Nadie (anulado)</span>
             ) : (
               <span className="text-warning">Por tomar</span>
             )}
@@ -1318,7 +1320,7 @@ function PaymentRow({ p, after, me, menuOpen, setMenu, onVoid }: { p: JobJSON["p
               {refund ? "− " : ""}
               {formatMoney(p.amount)}
             </span>
-            {after !== null && <span className="mt-0.5 text-xs whitespace-nowrap text-faint tabular-nums">queda cobrado {formatMoney(after)}</span>}
+            {after !== null && <span className="mt-0.5 text-xs whitespace-nowrap text-faint tabular-nums">lleva cobrado {formatMoney(after)}</span>}
           </span>
           {me.isAdmin && !voided && (
             <span className="relative" onKeyDown={(e) => e.key === "Escape" && menuOpen && setMenu(false)}>

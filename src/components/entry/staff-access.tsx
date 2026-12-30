@@ -38,7 +38,7 @@ export function StaffAccess({ devUsers, error, noAccessEmail }: StaffAccessProps
           <CircleAlert size={18} aria-hidden="true" />
           {noAccessEmail ? (
             <p><strong>{noAccessEmail}</strong> no tiene acceso. Pídele al administrador que te agregue al equipo o entra con otra cuenta.</p>
-          ) : <p>{error === "demo" ? "La demo no está disponible ahora." : "No se pudo entrar. Inténtalo de nuevo."}</p>}
+          ) : <p>{error === "demo" ? "La demo no está disponible ahora." : error === "sesion" ? "Tu sesión ya no tiene acceso. Vuelve a entrar o pídele acceso al administrador." : "No se pudo entrar. Inténtalo de nuevo."}</p>}
         </div>
       )}
       <form action={enterWithGoogle}>
