@@ -9,7 +9,7 @@ import type { ActionResult } from "@/actions/result";
 import { assertRealAdmin } from "@/lib/auth-guard";
 import { audit } from "@/lib/audit";
 import { fail, UserError } from "@/lib/action-utils";
-import { FOLDER_MIME, forgetAccessToken, getAccessToken, getFile, listRootPermissions, shareRoot, tryDrive } from "@/lib/drive";
+import { ensureRootFolder, FOLDER_MIME, forgetAccessToken, getAccessToken, getFile, listRootPermissions, moveFile, ROOT_FOLDERS, shareRoot, tryDrive } from "@/lib/drive";
 import { users } from "@/db/schema";
 import { getSettings } from "@/lib/settings";
 
@@ -37,13 +37,18 @@ export async function setDriveRoot(folderId: string): Promise<ActionResult> {
     if (!folder || folder.mimeType !== FOLDER_MIME || folder.trashed) throw new UserError("Elige una carpeta de Drive.");
     const before = await getSettings();
     const changed = before.driveRootFolderId !== folder.id;
+    // La hoja compartida se conserva al cambiar de carpeta: el equipo sigue usando el mismo enlace (29/12).
+    const sheet = changed && before.driveContingencyFileId ? await tryDrive(() => getFile(before.driveContingencyFileId!)) : null;
+    const keepSheet = sheet && !sheet.trashed ? sheet : null;
     await batch([
       db
         .update(settings)
-        .set({ driveRootFolderId: folder.id, driveRootFolderName: folder.name, ...(changed ? { driveBackupsFolderId: null, driveContingencyFileId: null } : {}) })
+        .set({ driveRootFolderId: folder.id, driveRootFolderName: folder.name, ...(changed ? { driveBackupsFolderId: null, ...(keepSheet ? {} : { driveContingencyFileId: null }) } : {}) })
         .where(eq(settings.id, 1)),
       audit({ entity: "configuracion", entityId: "drive", action: "carpeta", summary: `eligió la carpeta raíz «${folder.name}»`, before: before.driveRootFolderName, after: folder.name, userId: user.id }),
     ]);
+    // Si no se puede mover, la hoja sigue funcionando desde la carpeta anterior con el mismo enlace.
+    if (keepSheet) await tryDrive(async () => moveFile(keepSheet.id, await ensureRootFolder(ROOT_FOLDERS.contingency)));
     // RF-22: la carpeta nueva se comparte con todos los que tienen acceso.
     if (changed) for (const u of await db.select({ email: users.email }).from(users).where(eq(users.active, true))) if (u.email !== before.driveAccountEmail) await tryDrive(() => shareRoot(u.email));
     revalidatePath("/", "layout");
