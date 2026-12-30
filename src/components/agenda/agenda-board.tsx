@@ -148,9 +148,11 @@ export function AgendaBoard({
     icon: ReactNode;
     ring: string;
     num: string;
+    sub?: string;
   }[] = [
     {
       label: "En curso",
+      sub: "a tiempo",
       n: kpis.curso,
       icon: <Layers className="size-6" strokeWidth={1.7} />,
       ring: "bg-info/15 text-info",
@@ -158,13 +160,16 @@ export function AgendaBoard({
     },
     {
       label: "Por tomar",
+      sub: "a tiempo",
       n: kpis.tomar,
       icon: <Clock3 className="size-6" strokeWidth={1.7} />,
       ring: "bg-warning/15 text-warning",
       num: "text-warning",
     },
     {
+      // Distinto de Trabajos (29/12): aquí no entran cotizaciones y los atrasados van aparte; Finalizados depende de la vista.
       label: "Finalizados",
+      sub: view === "mes" ? "este mes" : "esta semana",
       n: kpis.finalizados,
       icon: <CircleCheck className="size-6" strokeWidth={1.7} />,
       ring: "bg-success/15 text-success",
@@ -212,7 +217,7 @@ export function AgendaBoard({
               <Card key={k.label} onClick={k.label === "Atrasados" ? () => setLateOpen(true) : undefined} type={k.label === "Atrasados" ? "button" : undefined} style={{ "--i": i } as React.CSSProperties} className="agenda-kpi text-left enter flex items-center gap-4 rounded-xl border bg-surface px-5 py-4">
                 <span className={cn("grid size-12 shrink-0 place-items-center rounded-full", k.ring)}>{k.icon}</span>
                 <span>
-                  <span className="block text-[15px] text-fg-2">{k.label}</span>
+                  <span className="block text-[15px] text-fg-2">{k.label}{k.sub && <span className="block text-[12.5px] whitespace-nowrap text-muted">{k.sub}</span>}</span>
                   <span className={cn("number-pop mt-1 block text-[26px] font-semibold tabular-nums", k.num)}>{k.n}</span>
                 </span>
               </Card>

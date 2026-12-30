@@ -28,8 +28,13 @@ export function ItemPicker({
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   // Con Personalizado arriba, el resaltado arranca en el primer ítem del tarifario (Enter agrega ese).
-  const first = tarifario.some((t) => t.isCustom) ? 1 : 0;
+  // Al buscar, Personalizado va solo al final: lo que coincide queda primero (29/12).
+  const hasCustom = tarifario.some((t) => t.isCustom);
+  const firstFor = (text: string) => (hasCustom && !text.trim() ? 1 : 0);
+  const first = firstFor(q);
   const [hi, setHi] = useState(first);
+  // La lista se abre hacia arriba si abajo no entra (por ejemplo, al final de la ventana).
+  const [up, setUp] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -57,10 +62,16 @@ export function ItemPicker({
       .slice(0, 40);
   }, [q, tarifario]);
   // Personalizado arriba y abajo de la lista, para tenerlo a mano sin bajar (Mark, 28/11; RF-68 lo pedía solo al final).
-  const all = custom ? [custom, ...results, custom] : results;
+  const all = custom ? (q.trim() ? [...results, custom] : [custom, ...results, custom]) : results;
 
   useEffect(() => {
-    if (open) input.current?.focus();
+    if (!open) return;
+    input.current?.focus();
+    const rect = box.current?.getBoundingClientRect();
+    if (rect) {
+      const below = window.innerHeight - rect.bottom;
+      setUp(below < 340 && rect.top > below);
+    }
   }, [open]);
 
   // Clic fuera del tarifario: se cierra (Mark, 27/11).
@@ -93,7 +104,7 @@ export function ItemPicker({
   const pick = (t: TarifaItem) => {
     onPick(t);
     setQ("");
-    setHi(first);
+    setHi(firstFor(""));
     setOpen(false);
     requestAnimationFrame(() => addButton.current?.focus());
   };
@@ -118,7 +129,7 @@ export function ItemPicker({
             onFocus={() => setOpen(true)}
             onChange={(e) => {
               setQ(e.target.value);
-              setHi(first);
+              setHi(firstFor(e.target.value));
               setOpen(true);
             }}
             placeholder="Buscar en el tarifario…"
@@ -141,7 +152,7 @@ export function ItemPicker({
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
-            setHi(first);
+            setHi(firstFor(e.target.value));
           }}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") {
@@ -167,7 +178,7 @@ export function ItemPicker({
           <ChevronDown className="size-5 rotate-180" />
         </button>
       </label>
-      <div className="tarifario-panel pop-in absolute top-[calc(100%+6px)] right-0 left-0 z-30 overflow-hidden rounded-xl border bg-surface shadow-[0_16px_40px_rgba(0,0,0,0.3)]">
+      <div className={cn("tarifario-panel pop-in absolute right-0 left-0", up ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]", "z-30 overflow-hidden rounded-xl border bg-surface shadow-[0_16px_40px_rgba(0,0,0,0.3)]")}>
       <p className="px-3 pt-2 pb-1 font-mono text-[11px] text-faint">
         {q ? `«${q}» · ${results.length} ítems` : "Tarifario"}
       </p>

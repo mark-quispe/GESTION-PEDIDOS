@@ -44,12 +44,16 @@ type Group = { key: string; label: string; danger?: boolean; rows: JobRow[] };
 
 function groups(rows: JobRow[]): Group[] {
   const endOfWeek = addDays(weekStart(todayLima()), 6);
-  const open = rows.filter((r) => !isClosed(r)).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  const all = rows.filter((r) => !isClosed(r)).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  // Cotizaciones y trabajos en revisión dependen del cliente (adelanto o aprobación): van en su propio grupo (29/12).
+  const waiting = all.filter((r) => !r.late && (r.status === "cotizacion" || r.status === "en_revision"));
+  const open = all.filter((r) => !waiting.includes(r));
   const closed = rows.filter(isClosed).sort((a, b) => (b.finishedAt ?? b.dueAt).localeCompare(a.finishedAt ?? a.dueAt));
   return [
     { key: "late", label: "Atrasados", danger: true, rows: open.filter((r) => r.late) },
     { key: "week", label: "Esta semana", rows: open.filter((r) => !r.late && dayKey(r.dueAt) <= endOfWeek) },
     { key: "next", label: "Próximos", rows: open.filter((r) => !r.late && dayKey(r.dueAt) > endOfWeek) },
+    { key: "waiting", label: "Esperando al cliente", rows: waiting },
     { key: "closed", label: "Finalizados y cancelados", rows: closed },
   ].filter((g) => g.rows.length > 0);
 }
@@ -247,7 +251,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const [q, setQ] = useState(initialQ);
-  const [expandedGroups, setExpandedGroups] = useState<string[]>(initialFilter && initialFilter !== "todos" ? ["late", "next", "closed"] : []);
+  const [expandedGroups, setExpandedGroups] = useState<string[]>(initialFilter && initialFilter !== "todos" ? ["late", "next", "waiting", "closed"] : []);
   const collapseTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   useEffect(() => () => {
     Object.values(collapseTimers.current).forEach(clearTimeout);
@@ -294,7 +298,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
               key={k.k}
               onClick={() => {
                 Object.values(collapseTimers.current).forEach(clearTimeout);
-                setExpandedGroups(filter === k.k ? [] : ["late", "next", "closed"]);
+                setExpandedGroups(filter === k.k ? [] : ["late", "next", "waiting", "closed"]);
                 setFilter(filter === k.k ? "todos" : k.k);
               }}
               aria-pressed={filter === k.k}
@@ -345,7 +349,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
               key={f.k}
               onClick={() => {
                 Object.values(collapseTimers.current).forEach(clearTimeout);
-                setExpandedGroups(f.k === "todos" ? [] : ["late", "next", "closed"]);
+                setExpandedGroups(f.k === "todos" ? [] : ["late", "next", "waiting", "closed"]);
                 setFilter(f.k);
               }}
               aria-pressed={filter === f.k}
@@ -389,7 +393,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
             style={{ "--i": gi + 4 } as React.CSSProperties}
           >
             <h2 className={cn("flex items-center gap-3 px-5 pt-3.5 pb-2 text-[18px] font-semibold", g.danger ? "text-danger" : "text-fg")}>
-              {g.key === "closed" || g.key === "next" || g.key === "late" ? (
+              {g.key === "closed" || g.key === "next" || g.key === "late" || g.key === "waiting" ? (
                 <button
                   type="button"
                   onClick={() => setExpandedGroups((v) => v.includes(g.key) ? v.filter((key) => key !== g.key) : [...v, g.key])}
@@ -409,8 +413,8 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
             <div
               id={`jobs-group-${g.key}`}
               className="jobs-group-content"
-              data-collapsed={(g.key === "closed" || g.key === "next" || g.key === "late") && !expandedGroups.includes(g.key)}
-              inert={(g.key === "closed" || g.key === "next" || g.key === "late") && !expandedGroups.includes(g.key)}
+              data-collapsed={(g.key === "closed" || g.key === "next" || g.key === "late" || g.key === "waiting") && !expandedGroups.includes(g.key)}
+              inert={(g.key === "closed" || g.key === "next" || g.key === "late" || g.key === "waiting") && !expandedGroups.includes(g.key)}
             >
             <div className="min-h-0 overflow-hidden">
             <div className="jobs-rows">
@@ -465,7 +469,7 @@ export function JobsBoard({ rows, canTake, last, initialQ = "", respName, isAdmi
               key={f.k}
               onClick={() => {
                 Object.values(collapseTimers.current).forEach(clearTimeout);
-                setExpandedGroups(f.k === "todos" ? [] : ["late", "next", "closed"]);
+                setExpandedGroups(f.k === "todos" ? [] : ["late", "next", "waiting", "closed"]);
                 setFilter(f.k);
               }}
               aria-pressed={filter === f.k}

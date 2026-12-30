@@ -690,6 +690,12 @@ function RefundForm({ preset, close, driveReady }: { preset: RefundPreset; close
                 {m.status === "confirmado" && !cancel && after <= 0.004 && (
                   <p className="mt-1.5 font-medium text-warning">• Es el único pago: el trabajo volverá a Cotización y saldrá de Por tomar.</p>
                 )}
+                {/* Devolver más de lo pagado de más deja una deuda: se avisa antes de guardar (29/12). */}
+                {!cancel && m.status !== "cancelado" && amount > 0 && after < m.total - 0.004 && (amount > over + 0.004 || reason === "pago_de_mas") && (
+                  <p className="mt-1.5 font-medium text-warning">
+                    • {reason === "pago_de_mas" && over <= 0.004 ? "Este trabajo no tiene pagos de más. " : ""}Después de devolver faltará cobrar {formatMoney(round2(m.total - Math.max(0, after)))}.
+                  </p>
+                )}
               </div>
             </div>
           </div>
