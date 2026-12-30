@@ -738,7 +738,7 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
                   ))}
                 </dl>
               </SideCard>
-              <div className="new-job-actions mt-auto flex flex-wrap gap-2 pt-2">
+              <div className="new-job-actions mt-auto flex flex-wrap gap-2 pt-2 max-lg:hidden">
                 <Button size="md" onClick={() => setSummary(summaryData)} disabled={lines.length === 0}>
                   <FileText /> Resumen
                 </Button>
@@ -759,6 +759,25 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
               <p className="text-[12.5px] leading-snug text-faint">Si ya tiene un trabajo abierto parecido, te preguntamos si es el mismo antes de crearlo.</p>
             </aside>
           </div>
+          {/* Celular: Guardar siempre a la vista, sin bajar hasta el final del formulario (29/12). */}
+          <footer className="new-job-mobile-bar flex items-center gap-2 border-t border-line bg-surface px-3 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] lg:hidden">
+            <Button size="md" onClick={() => setSummary(summaryData)} disabled={lines.length === 0} aria-label="Resumen">
+              <FileText />
+            </Button>
+            <Button size="md" variant="secondary" onClick={close}>
+              Descartar
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              className="flex-1"
+              onClick={() => submit()}
+              disabled={pending || halfShort}
+              title={halfShort ? `Para confirmar, el adelanto debe ser al menos ${formatMoney(round2(total / 2))} (50 %)` : undefined}
+            >
+              {pending ? "Guardando…" : status === "cotizacion" ? "Guardar cotización" : advanceValue > 0 ? "Crear trabajo y adelanto" : "Crear trabajo"}
+            </Button>
+          </footer>
         </D.Content>
       </D.Portal>
 
