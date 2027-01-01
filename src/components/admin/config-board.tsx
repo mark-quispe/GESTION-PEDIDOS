@@ -110,10 +110,15 @@ export function ConfigBoard({ tab, flash, meEmail, drive, studio, backup }: { ta
 
 /* ---------- Google Drive ---------- */
 
-function DriveTab({ drive, meEmail }: { drive: Drive; meEmail: string }) {
+function DriveTab({ drive: init, meEmail }: { drive: Drive; meEmail: string }) {
   const setPickerOpen = useContext(DrivePickerContext);
   const router = useRouter();
   const [pending, start] = useTransition();
+  // La carpeta recién elegida se muestra al instante: la ventana no esperaba al refresco y seguía con la anterior.
+  const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
+  const drive: Drive = picked
+    ? { ...init, rootName: picked.name, rootUrl: `https://drive.google.com/drive/folders/${picked.id}`, state: init.state === "sin_carpeta" ? "conectado" : init.state }
+    : init;
   const chooseFolder = () => {
     // Libera el foco antes de la transición, sin esperar al cierre del selector.
     setPickerOpen?.(true);
@@ -123,6 +128,7 @@ function DriveTab({ drive, meEmail }: { drive: Drive; meEmail: string }) {
         if (!doc) return;
         const r = await setDriveRoot(doc.id);
         if (!r.ok) return void toast.error(r.error);
+        setPicked({ id: doc.id, name: doc.name });
         toast.success(`Carpeta raíz: ${doc.name}`);
         router.refresh();
       } catch (e) {

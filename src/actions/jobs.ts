@@ -120,7 +120,7 @@ async function nextSeq(year: number, start: number) {
 
 /* ---------- Nuevo trabajo (RF-08, RF-57 a RF-60, RF-64, RF-68) ---------- */
 
-export async function createJob(input: CreateJobInput): Promise<ActionResult<{ code: string; id: string }>> {
+export async function createJob(input: CreateJobInput): Promise<ActionResult<{ code: string; id: string; advancePaymentId: string | null }>> {
   try {
     const user = await assertRole();
     const parsed = createJobSchema.safeParse(input);
@@ -240,9 +240,12 @@ export async function createJob(input: CreateJobInput): Promise<ActionResult<{ c
       queries.push(
         audit({ entity: "trabajo", entityId: v.continuesJobId, jobId: v.continuesJobId, action: "continuar", summary: `se retomó en ${code} · ${v.title}`, userId: user.id }),
       );
+    // El id del adelanto vuelve al navegador para adjuntarle la captura (RF-43).
+    const advancePaymentId = confirmed && v.advance ? crypto.randomUUID() : null;
     if (confirmed && v.advance) {
       queries.push(
         db.insert(payments).values({
+          id: advancePaymentId!,
           jobId: id,
           amount: v.advance.amount,
           method: v.advance.method,
@@ -260,7 +263,7 @@ export async function createJob(input: CreateJobInput): Promise<ActionResult<{ c
     }
     await batch(queries as [ (typeof queries)[number], ...(typeof queries)[number][] ]);
     done();
-    return { ok: true, data: { code, id } };
+    return { ok: true, data: { code, id, advancePaymentId } };
   } catch (e) {
     return fail(e);
   }

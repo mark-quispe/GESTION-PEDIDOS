@@ -48,6 +48,17 @@ import { DropZone } from "@/components/ui/drop-zone";
 import { ClientCard, ClientPicker, type NewClient } from "@/components/jobs/client-picker";
 import { LinesEditor, lineTotal, type Line } from "@/components/jobs/lines-editor";
 import { ClientSummaryDialog, type SummaryData } from "@/components/jobs/client-summary";
+import { queueJobFiles } from "@/components/jobs/upload-job-file";
+import { uploadReceipt } from "@/components/payments/upload-receipt";
+
+async function attachAdvanceReceipt(paymentId: string, file: File) {
+  try {
+    await uploadReceipt(paymentId, file);
+    toast.success("Captura del adelanto guardada en Drive.");
+  } catch (e) {
+    toast.error(`El adelanto quedó registrado sin captura: ${e instanceof Error ? e.message : "no se pudo subir"}. Adjúntala desde Pagos.`);
+  }
+}
 
 export type NewJobPrefill = {
   client?: ClientHit;
@@ -254,7 +265,11 @@ function NewJobForm({ data, prefill, close }: { data: NewJobData; prefill: NewJo
         return;
       }
       toast.success(`${r.data!.code} creado${status === "cotizacion" ? " como cotización" : ""}.`);
-      if (files.length || receipt) toast.message("Los archivos se suben cuando Drive esté conectado.");
+      // RF-24: los archivos se suben a Recibido desde la ficha, con su avance y reintento.
+      if (data.driveReady) {
+        queueJobFiles(r.data!.id, files);
+        if (receipt && r.data!.advancePaymentId) void attachAdvanceReceipt(r.data!.advancePaymentId, receipt);
+      } else if (files.length || receipt) toast.message("Drive sin conectar: sube los archivos desde la ficha cuando el admin lo conecte.");
       close();
       router.push(`/trabajos/${r.data!.code}`);
       router.refresh();

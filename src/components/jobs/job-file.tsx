@@ -75,6 +75,7 @@ import { useJobDialogs } from "@/components/jobs/job-dialogs";
 import { ClientSummaryDialog, type SummaryData } from "@/components/jobs/client-summary";
 import { CancelDialog, CorrectionDialog, EditDialog, ReleaseDialog, VoidPaymentDialog } from "@/components/jobs/job-file-dialogs";
 import type { HistoryEntry, JobJSON, LinkedBlock, Me } from "@/components/jobs/types";
+import { JobFolders } from "@/components/jobs/job-folders";
 
 type Studio = { name: string; whatsapp: string | null; facebook: string | null; instagram: string | null; logoUrl?: string | null };
 type Tab = "resumen" | "archivos" | "notas" | "historial";
@@ -1784,11 +1785,6 @@ function RelatedSection({ job }: { job: JobJSON }) {
 /* ---------- Archivos (RF-24, RF-25, RF-31) ---------- */
 
 function FilesTab({ job, me, driveReady, linked }: { job: JobJSON; me: Me; driveReady: boolean; linked: LinkedBlock[] }) {
-  const folders = [
-    { key: "recibido", n: "01", name: "Recibido", hint: "lo que mandó el cliente" },
-    { key: "avances", n: "02", name: "Avances", hint: "" },
-    { key: "entrega_final", n: "03", name: "Entrega final", hint: "" },
-  ] as const;
   return (
     <div className="enter flex flex-col gap-4">
       {!driveReady ? (
@@ -1821,39 +1817,8 @@ function FilesTab({ job, me, driveReady, linked }: { job: JobJSON; me: Me; drive
           )}
         </div>
       )}
-      {folders.filter((folder) => driveReady || job.files.some((file) => file.folder === folder.key)).map((f) => {
-        const files = job.files.filter((x) => x.folder === f.key);
-        return (
-          <section key={f.key} className={cn(!driveReady && "opacity-60")}>
-            <div className="mb-2 flex items-center justify-between">
-              <h3 className="flex items-baseline gap-2 text-sm font-medium">
-                
-                {f.name}
-                <span className="font-mono text-[11px] font-normal text-muted">{files.length}</span>
-                
-              </h3>
-            </div>
-            {files.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-border-strong px-4 py-4 text-center text-xs text-faint">
-                {driveReady ? `Arrastra aquí ${f.key === "entrega_final" ? "la entrega final" : "los archivos"} o usa Subir aquí` : "Sin carpeta"}
-              </p>
-            ) : (
-              <div className="overflow-hidden rounded-lg border bg-surface">
-                {files.map((x, i) => (
-                  <a key={x.id} href={x.webViewLink ?? "#"} target="_blank" rel="noreferrer" className={cn("row flex items-center gap-3 px-4 py-2.5 text-[13px]", i > 0 && "border-t border-line")}>
-                    <span className="w-10 font-mono text-[10px] text-muted">{x.name.split(".").pop()?.toUpperCase()}</span>
-                    <span className="min-w-0 flex-1 truncate">{x.name}</span>
-                    <span className="text-xs text-faint">
-                      {x.uploadedBy?.name ?? "—"} · {dayMonth(x.createdAt)}
-                    </span>
-                  </a>
-                ))}
-              </div>
-            )}
-          </section>
-        );
-      })}
-      
+      <JobFolders job={job} me={me} driveReady={driveReady} />
+
       {linked.map((l) => (
         <LinkedFold key={l.id} l={l} count={l.files.length} unit={l.files.length === 1 ? "archivo" : "archivos"}>
           {l.files.length === 0 ? (
